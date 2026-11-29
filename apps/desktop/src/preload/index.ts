@@ -118,6 +118,7 @@ const api: DesktopApi = {
   },
   osu: {
     lookupUser: (userId) => invoke(IPC.osuLookupUser, userId),
+    lookupUserByName: (username) => invoke(IPC.osuLookupUserByName, username),
     lookupBeatmaps: (input) => invoke(IPC.osuLookupBeatmaps, input),
   },
 };

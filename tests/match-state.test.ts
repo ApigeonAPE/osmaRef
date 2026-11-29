@@ -503,6 +503,28 @@ describe('match state machine', () => {
     expect(state.currentSlotLabel).toBeNull();
   });
 
+  it('keeps a closed or aborted session out of active when undoing', () => {
+    let state = session(3);
+    state = applyAction(state, {
+      kind: 'ban',
+      teamId: TEAM_ONE,
+      slotLabel: 'NM1',
+      beatmapId: 1,
+      byUserId: 1,
+      at: at(1),
+    });
+
+    const closed = closeRoomSession(state, at(2));
+    const undoneClosed = undoLast(closed, at(3));
+    expect(undoneClosed.status).toBe('closed');
+    expect(undoneClosed.phase).toBe(closed.phase);
+
+    const aborted = MatchSessionSchema.parse({ ...state, status: 'aborted', phase: 'aborted' });
+    const undoneAborted = undoLast(aborted, at(4));
+    expect(undoneAborted.status).toBe('aborted');
+    expect(undoneAborted.phase).toBe('aborted');
+  });
+
   it('ends with a review flag when the flow runs out before the target', () => {
     const shortFlow: MatchFlow = {
       id: 'short',

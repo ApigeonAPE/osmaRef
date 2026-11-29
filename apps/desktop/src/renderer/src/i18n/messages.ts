@@ -222,6 +222,8 @@ export const zhCN: Record<string, string> = {
   'Per-beatmap mode': '按谱面选择模式',
   '{count} team(s)': '{count} 支队伍',
   'Delete tournament': '删除赛事',
+  'Delete team "{name}"? {count} matches referencing it will be removed.':
+    '删除队伍“{name}”？将同时移除引用它的 {count} 场比赛。',
   'Team VS': 'Team VS',
   'id {id}, rev {revision}, updated {date}': 'id {id}，修订 {revision}，更新于 {date}',
   'exported to {path}': '已导出到 {path}',
@@ -341,7 +343,9 @@ export const zhCN: Record<string, string> = {
   next: '下一张',
   played: '已游玩',
   'user lookup failed for #{id}: {message}': '无法获取 #{id} 的用户名：{message}',
+  'user lookup failed for {name}: {message}': '无法获取 {name} 的用户信息：{message}',
   Retry: '重试',
+  'Settings could not be loaded.': '设置加载失败',
   'not found': '不存在',
   'lookup failed': '获取失败',
   '+ Rule': '+ 规则',

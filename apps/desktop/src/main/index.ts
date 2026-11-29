@@ -18,6 +18,7 @@ import { UpdateManager, updatesSupported } from './update';
 
 let mainWindow: BrowserWindow | null = null;
 let windowState: WindowStateStore | null = null;
+let quitting = false;
 
 // Keep all writable state under a stable, plain directory. Chromium caches do not
 // belong in a roaming profile, and the scoped package name is a poor Windows path.
@@ -149,10 +150,28 @@ async function bootstrap(): Promise<void> {
     if (process.platform !== 'darwin') app.quit();
   });
 
-  app.on('will-quit', () => {
+  app.on('will-quit', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
     logger.runtime('info', 'app', 'osmaRef shutting down');
-    void connections.shutdown();
-    store.close();
+    void connections
+      .shutdown()
+      .catch((error: unknown) => {
+        logger.runtime(
+          'warn',
+          'app',
+          `shutdown failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      })
+      .finally(() => {
+        try {
+          store.close();
+        } catch (error) {
+          logger.runtime('warn', 'app', `store close failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        app.quit();
+      });
   });
 }
 

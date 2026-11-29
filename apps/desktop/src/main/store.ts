@@ -176,7 +176,22 @@ class SqliteStore implements AppStore {
   }
 
   deleteTournament(id: string): void {
-    this.db.prepare('DELETE FROM tournaments WHERE id = ?').run(id);
+    const removeSession = this.db.prepare('DELETE FROM sessions WHERE id = ?');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = this.db.prepare('SELECT id, data FROM sessions').all() as {
+        id: string;
+        data: string;
+      }[];
+      for (const row of rows) {
+        if (parseSession(row.data)?.tournamentId === id) removeSession.run(row.id);
+      }
+      this.db.prepare('DELETE FROM tournaments WHERE id = ?').run(id);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   listSessions(): MatchSession[] {

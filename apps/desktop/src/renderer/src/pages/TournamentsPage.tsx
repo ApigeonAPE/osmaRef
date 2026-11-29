@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   AUTOMATION_TRIGGERS,
   BUILTIN_WIN_BY_RULE_ID,
@@ -65,6 +65,26 @@ function isPoolPlaceholderIssue(issue: ValidationIssue): boolean {
   if (field === 'category') return issue.message === 'slot category is empty';
   if (field === 'beatmapId') return issue.message === 'beatmap id must be a positive number';
   return false;
+}
+
+function pruneTournamentReferences(tournament: Tournament): void {
+  const teamIds = new Set(tournament.teams.map((team) => team.id));
+  for (const stage of tournament.stages) {
+    for (const group of stage.groups) {
+      group.teamIds = group.teamIds.filter((teamId) => teamIds.has(teamId));
+    }
+    const groupIds = new Set(stage.groups.map((group) => group.id));
+    stage.matches = stage.matches.filter((match) => {
+      if (match.type === 'match') {
+        return teamIds.has(match.teamRedId) && teamIds.has(match.teamBlueId);
+      }
+      match.teamIds = [...new Set(match.teamIds.filter((teamId) => teamIds.has(teamId)))];
+      return match.teamIds.length > 0;
+    });
+    for (const match of stage.matches) {
+      if (match.groupId !== null && !groupIds.has(match.groupId)) match.groupId = null;
+    }
+  }
 }
 
 function slotModLabel(slot: Stage['slots'][number]): string {
@@ -142,6 +162,8 @@ export function TournamentsPage() {
   const toast = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Tournament | null>(null);
+  const draftRef = useRef<Tournament | null>(null);
+  draftRef.current = draft;
   const [dirty, setDirty] = useState(false);
   const [activeStageId, setActiveStageId] = useState<string | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('basics');
@@ -154,7 +176,6 @@ export function TournamentsPage() {
   const [mayumiDownloading, setMayumiDownloading] = useState<string | null>(null);
   const [mayumiError, setMayumiError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [pendingIds, setPendingIds] = useState<Set<number>>(new Set());
   const [memberInput, setMemberInput] = useState<Record<number, string>>({});
   const [mappoolRequest, setMappoolRequest] = useState(0);
 
@@ -189,28 +210,6 @@ export function TournamentsPage() {
       return next;
     });
     setDirty(true);
-  };
-
-  const resolveName = async (id: number, apply: (username: string) => void) => {
-    if (!Number.isInteger(id) || id <= 0) return;
-    setPendingIds((previous) => new Set(previous).add(id));
-    try {
-      const user = await window.osmaRef.osu.lookupUser(id);
-      apply(user.username);
-    } catch (cause) {
-      toast.error(
-        t('user lookup failed for #{id}: {message}', {
-          id,
-          message: errorText(cause),
-        }),
-      );
-    } finally {
-      setPendingIds((previous) => {
-        const next = new Set(previous);
-        next.delete(id);
-        return next;
-      });
-    }
   };
 
   const select = (id: string) => {
@@ -255,11 +254,29 @@ export function TournamentsPage() {
       setMappoolRequest((value) => value + 1);
       return;
     }
+    const referenceIssues = validateTournamentReferences(payload).filter(
+      (issue) => !isPoolPlaceholderIssue(issue),
+    );
+    if (referenceIssues.length > 0) {
+      const issue = referenceIssues[0]!;
+      const stageIndex = issue.path[0] === 'stages' ? issue.path[1] : null;
+      if (typeof stageIndex === 'number') {
+        const stage = payload.stages[stageIndex];
+        if (stage) setActiveStageId(stage.id);
+        setWorkspaceView('stages');
+      } else {
+        setWorkspaceView('teams');
+      }
+      toast.error(`${t('Configuration issues')}: ${issue.path.join('.')}: ${issue.message}`);
+      return;
+    }
     setBusy(true);
     try {
       const saved = await model.saveTournament(payload);
-      setDraft(structuredClone(saved));
-      setDirty(false);
+      if (draftRef.current === draft) {
+        setDraft(structuredClone(saved));
+        setDirty(false);
+      }
       toast.success(t('saved as revision {revision}', { revision: saved.revision }));
     } catch (cause) {
       toast.error(errorText(cause));
@@ -291,7 +308,7 @@ export function TournamentsPage() {
     setBusy(true);
     try {
       await window.osmaRef.tournaments.remove(draft.id);
-      await model.refreshTournaments();
+      await Promise.all([model.refreshTournaments(), model.refreshSessions()]);
       setDirty(false);
       setSelectedId(null);
       setDraft(null);
@@ -306,7 +323,7 @@ export function TournamentsPage() {
     if (!window.confirm(t('Delete "{name}"? This cannot be undone.', { name: entry.name }))) return;
     try {
       await window.osmaRef.tournaments.remove(entry.id);
-      await model.refreshTournaments();
+      await Promise.all([model.refreshTournaments(), model.refreshSessions()]);
       if (selectedId === entry.id) {
         setDirty(false);
         setSelectedId(null);
@@ -416,7 +433,7 @@ export function TournamentsPage() {
         <>
           <header className="page-head">
             <div className="detail-head">
-              <button type="button" className="ghost small" onClick={closeDetail}>
+              <button type="button" className="ghost small" disabled={busy} onClick={closeDetail}>
                 ← {t('Back')}
               </button>
               <h1>{draft.name}</h1>
@@ -428,6 +445,7 @@ export function TournamentsPage() {
               <button
                 type="button"
                 className="ghost danger"
+                disabled={busy}
                 onClick={() => void removeTournament()}
               >
                 {t('Delete tournament')}
@@ -461,7 +479,8 @@ export function TournamentsPage() {
                   </div>
                 ) : null}
 
-                <div className="workspace-grid">
+                <fieldset className="editor-fieldset" disabled={busy}>
+                  <div className="workspace-grid">
                   <nav className="workspace-nav">
                     {WORKSPACE_VIEWS.map((view) => (
                       <button
@@ -573,8 +592,6 @@ export function TournamentsPage() {
                         edit={edit}
                         memberInput={memberInput}
                         setMemberInput={setMemberInput}
-                        pendingIds={pendingIds}
-                        resolveName={resolveName}
                       />
                     ) : null}
 
@@ -597,6 +614,7 @@ export function TournamentsPage() {
                     ) : null}
                   </div>
                 </div>
+                </fieldset>
               </>
             )}
           </div>
@@ -818,17 +836,15 @@ function TeamsEditor({
   edit,
   memberInput,
   setMemberInput,
-  pendingIds,
-  resolveName,
 }: {
   draft: Tournament;
   edit: (mutator: (tournament: Tournament) => void) => void;
   memberInput: Record<number, string>;
-  setMemberInput: (value: Record<number, string>) => void;
-  pendingIds: Set<number>;
-  resolveName: (id: number, apply: (username: string) => void) => Promise<void>;
+  setMemberInput: Dispatch<SetStateAction<Record<number, string>>>;
 }) {
   const { t } = useI18n();
+  const toast = useToast();
+  const [pendingTeams, setPendingTeams] = useState<Set<number>>(new Set());
 
   const addTeam = () => {
     const nextId = draft.teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
@@ -845,20 +861,61 @@ function TeamsEditor({
 
   const addMember = async (team: Team) => {
     const raw = (memberInput[team.id] ?? '').trim();
-    if (!raw) return;
-    const userId = Number(raw.replace(/^#/, ''));
-    if (!Number.isInteger(userId) || userId <= 0) return;
-    let username = '';
-    await resolveName(userId, (name) => {
-      username = name;
-    });
-    edit((next) => {
-      const target = next.teams.find((entry) => entry.id === team.id);
-      if (!target || target.members.some((member) => member.userId === userId)) return;
-      target.members.push({ userId, username });
-    });
-    setMemberInput({ ...memberInput, [team.id]: '' });
+    if (!raw || pendingTeams.has(team.id)) return;
+    const numeric = /^\d+$/.test(raw.replace(/^#/, ''))
+      ? Number(raw.replace(/^#/, ''))
+      : null;
+    const userId = numeric !== null && Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+    setPendingTeams((previous) => new Set(previous).add(team.id));
+    try {
+      let user;
+      try {
+        user =
+          userId !== null
+            ? await window.osmaRef.osu.lookupUser(userId)
+            : await window.osmaRef.osu.lookupUserByName(raw);
+      } catch (cause) {
+        if (userId === null || raw.startsWith('#')) throw cause;
+        user = await window.osmaRef.osu.lookupUserByName(raw);
+      }
+      edit((next) => {
+        const target = next.teams.find((entry) => entry.id === team.id);
+        if (!target || target.members.some((member) => member.userId === user.userId)) return;
+        target.members.push({ userId: user.userId, username: user.username });
+      });
+      setMemberInput((previous) => ({ ...previous, [team.id]: '' }));
+    } catch (cause) {
+      toast.error(
+        userId !== null
+          ? t('user lookup failed for #{id}: {message}', {
+              id: userId,
+              message: errorText(cause),
+            })
+          : t('user lookup failed for {name}: {message}', {
+              name: raw,
+              message: errorText(cause),
+            }),
+      );
+    } finally {
+      setPendingTeams((previous) => {
+        const next = new Set(previous);
+        next.delete(team.id);
+        return next;
+      });
+    }
   };
+
+  const affectedMatches = (teamId: number): number =>
+    draft.stages.reduce(
+      (total, stage) =>
+        total +
+        stage.matches.filter((match) =>
+          match.type === 'match'
+            ? match.teamRedId === teamId || match.teamBlueId === teamId
+            : match.teamIds.includes(teamId),
+        ).length,
+      0,
+    );
 
   return (
     <Section
@@ -923,7 +980,23 @@ function TeamsEditor({
               <button
                 type="button"
                 className="ghost small danger"
-                onClick={() => edit((next) => (next.teams = next.teams.filter((entry) => entry.id !== team.id)))}
+                onClick={() => {
+                  const count = affectedMatches(team.id);
+                  if (
+                    !window.confirm(
+                      t('Delete team "{name}"? {count} matches referencing it will be removed.', {
+                        name: team.name,
+                        count,
+                      }),
+                    )
+                  ) {
+                    return;
+                  }
+                  edit((next) => {
+                    next.teams = next.teams.filter((entry) => entry.id !== team.id);
+                    pruneTournamentReferences(next);
+                  });
+                }}
               >
                 ×
               </button>
@@ -955,7 +1028,8 @@ function TeamsEditor({
                 allowUsername
                 className="compact-input"
                 value={memberInput[team.id] ?? ''}
-                onChange={(value) => setMemberInput({ ...memberInput, [team.id]: value })}
+                disabled={pendingTeams.has(team.id)}
+                onChange={(value) => setMemberInput((previous) => ({ ...previous, [team.id]: value }))}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                   event.preventDefault();
@@ -966,7 +1040,7 @@ function TeamsEditor({
               <button
                 type="button"
                 className="ghost small"
-                disabled={pendingIds.size > 0 || !(memberInput[team.id] ?? '').trim()}
+                disabled={pendingTeams.has(team.id) || !(memberInput[team.id] ?? '').trim()}
                 onClick={() => void addMember(team)}
               >
                 {t('+ player')}
@@ -1179,6 +1253,7 @@ function StagesEditor({
               onClick={() => {
                 edit((next) => {
                   next.stages = next.stages.filter((stage) => stage.id !== activeStage.id);
+                  pruneTournamentReferences(next);
                 });
                 onSelectStage(null);
               }}

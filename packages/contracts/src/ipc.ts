@@ -602,6 +602,8 @@ export interface DesktopApi {
   osu: {
     /** Resolves a username from an osu! user id through the companion server. */
     lookupUser(userId: number): Promise<OsuUserSummary>;
+    /** Resolves an osu! user id from a username through the companion server. */
+    lookupUserByName(username: string): Promise<OsuUserSummary>;
     /** Fetches title/artist/difficulty/mapper metadata for beatmap ids. */
     lookupBeatmaps(input: {
       ids: number[];
@@ -688,6 +690,7 @@ export const IPC = {
   authLogout: 'auth:logout',
   authStatus: 'auth:status',
   osuLookupUser: 'osu:lookup-user',
+  osuLookupUserByName: 'osu:lookup-user-by-name',
   osuLookupBeatmaps: 'osu:lookup-beatmaps',
 
   event: 'osmaRef:event',

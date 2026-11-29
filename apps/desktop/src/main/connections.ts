@@ -41,6 +41,7 @@ import {
 import {
   adjustWins,
   amendResult,
+  DomainError,
   applyAction as applySessionAction,
   DEFAULT_QUICK_BEST_OF,
   buildQuickTournament,
@@ -171,6 +172,8 @@ export class ConnectionManager {
   private readonly statuses = new Map<ConnectionKind, ConnectionState>();
   private readonly closingSessions = new Set<string>();
   private readonly verifyingRooms = new Set<string>();
+  /** Session ids whose tournament was deleted; never persist them again. */
+  private readonly discardedSessions = new Set<string>();
 
   private activeSessionId: string | null = null;
   private serverUser: { userId: number; username: string } | null = null;
@@ -1889,6 +1892,9 @@ export class ConnectionManager {
 
   async undo(sessionId: string): Promise<MatchSession> {
     const session = this.requireSession(sessionId);
+    if (session.status === 'closed' || session.status === 'aborted') {
+      throw new DomainError('SESSION_NOT_ACTIVE', `cannot undo a ${session.status} session`);
+    }
     const next = this.updateSnapshotResult(undoLast(session, new Date().toISOString()));
     this.persistSession(next);
     this.appendEvent(next, 'manual_adjustment', 'undo of the last action');
@@ -1982,18 +1988,20 @@ export class ConnectionManager {
     }
 
     if (outcome.ok && outcome.actions.includes('closeRoom')) {
-      const latest = this.store.getSession(session.id) ?? session;
-      if (latest.status !== 'closed') {
-        const closed = closeRoomSession(latest, new Date().toISOString());
-        this.persistSession(closed);
-        this.snapshots.delete(session.id);
-        this.channels.delete(session.id);
-        if (this.activeSessionId === session.id) this.activeSessionId = null;
-        this.appendEvent(closed, 'room_left', 'room closed by !mp close');
-        this.emit({ type: 'session_updated', session: closed });
-        session = closed;
-      } else {
-        session = latest;
+      const latest = this.store.getSession(session.id);
+      if (latest) {
+        if (latest.status !== 'closed') {
+          const closed = closeRoomSession(latest, new Date().toISOString());
+          this.persistSession(closed);
+          this.snapshots.delete(session.id);
+          this.channels.delete(session.id);
+          if (this.activeSessionId === session.id) this.activeSessionId = null;
+          this.appendEvent(closed, 'room_left', 'room closed by !mp close');
+          this.emit({ type: 'session_updated', session: closed });
+          session = closed;
+        } else {
+          session = latest;
+        }
       }
     }
 
@@ -2095,6 +2103,27 @@ export class ConnectionManager {
     }
   }
 
+  /** Session ids that would be removed with a tournament. */
+  tournamentSessionIds(tournamentId: string): string[] {
+    return this.store
+      .listSessions()
+      .filter((session) => session.tournamentId === tournamentId)
+      .map((session) => session.id);
+  }
+
+  /** Drops local room state after the corresponding tournament was deleted. */
+  discardTournamentSessions(sessionIds: string[]): void {
+    for (const sessionId of sessionIds) {
+      this.snapshots.delete(sessionId);
+      this.channels.delete(sessionId);
+      this.ircScores.delete(sessionId);
+      this.closingSessions.delete(sessionId);
+      this.verifyingRooms.delete(sessionId);
+      this.discardedSessions.add(sessionId);
+      if (this.activeSessionId === sessionId) this.activeSessionId = null;
+    }
+  }
+
   async shutdown(): Promise<void> {
     this.stopChatPolling();
     for (const off of this.unsubscribers.splice(0)) off();
@@ -2132,7 +2161,8 @@ export class ConnectionManager {
         this.verifyingRooms.delete(session.id);
       }
     }
-    const current = this.store.getSession(session.id) ?? session;
+    const current = this.store.getSession(session.id);
+    if (!current) return;
     if (current.status !== 'active' && current.status !== 'finished') return;
     const closed = closeRoomSession(current, new Date().toISOString());
     this.persistSession(closed);
@@ -2833,6 +2863,7 @@ export class ConnectionManager {
   }
 
   private persistSession(session: MatchSession): void {
+    if (this.discardedSessions.has(session.id)) return;
     this.store.saveSession(session);
   }
 
@@ -2843,6 +2874,7 @@ export class ConnectionManager {
     payload?: unknown,
     options: { id?: string; actorUserId?: number | null; category?: SessionEventCategory } = {},
   ): void {
+    if (this.discardedSessions.has(session.id)) return;
     const event: SessionEvent = {
       id: options.id ?? randomUUID(),
       sessionId: session.id,
@@ -3165,12 +3197,16 @@ export class ConnectionManager {
   private onChat(envelope: ChatEnvelope, source: 'irc' | 'referee_hub'): void {
     const sessionId = [...this.channels.entries()].find(([, channel]) => channel === envelope.channelId)?.[0];
     if (!sessionId && source === 'irc' && !/^#mp_\d+$/i.test(envelope.channelId)) {
-      void this.ensureIrcChatSession(envelope.channelId, envelope.username).then((created) => {
-        if (!created) return;
-        const createdMessage = this.toChatMessage(envelope, created.id, source);
-        this.appendChatLog(created, createdMessage);
-        this.emit({ type: 'chat_message', message: createdMessage });
-      });
+      void this.ensureIrcChatSession(envelope.channelId, envelope.username)
+        .then((created) => {
+          if (!created) return;
+          const createdMessage = this.toChatMessage(envelope, created.id, source);
+          this.appendChatLog(created, createdMessage);
+          this.emit({ type: 'chat_message', message: createdMessage });
+        })
+        .catch((error: unknown) => {
+          this.diagnose('warn', 'chat', `could not add IRC channel ${envelope.channelId}: ${errorMessage(error)}`);
+        });
       return;
     }
     const message = this.toChatMessage(envelope, sessionId ?? null, source);
@@ -3179,15 +3215,31 @@ export class ConnectionManager {
     this.emit({ type: 'chat_message', message });
   }
 
-  private async ensureIrcChatSession(channel: string, username: string): Promise<MatchSession | null> {
-    const existing = this.store
-      .listSessions()
-      .find(
-        (session) =>
-          session.chatOnly && session.transport === 'irc' && session.roomId === channel,
-      );
-    if (existing) return existing;
+  private readonly chatSessionTasks = new Map<string, Promise<MatchSession | null>>();
+
+  private ensureIrcChatSession(channel: string, username: string): Promise<MatchSession | null> {
+    const key = channel.toLowerCase();
+    const pending = this.chatSessionTasks.get(key);
+    if (pending) return pending;
+    let task: Promise<MatchSession | null>;
+    task = this.createIrcChatSession(channel, username).finally(() => {
+      if (this.chatSessionTasks.get(key) === task) this.chatSessionTasks.delete(key);
+    });
+    this.chatSessionTasks.set(key, task);
+    return task;
+  }
+
+  private async createIrcChatSession(channel: string, username: string): Promise<MatchSession | null> {
     try {
+      const existing = this.store
+        .listSessions()
+        .find(
+          (session) =>
+            session.chatOnly &&
+            session.transport === 'irc' &&
+            session.roomId?.toLowerCase() === channel.toLowerCase(),
+        );
+      if (existing) return existing;
       const snapshot = this.chatChannelSnapshot(channel, channel);
       const bestOf = 9;
       const tournament = buildQuickTournament({

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { safeStorage } from 'electron';
 
@@ -52,14 +52,25 @@ export class TokenVault {
       return;
     }
     if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-      // Never persist bearer/refresh tokens unencrypted.
-      this.removeFile();
+      // Never persist bearer/refresh tokens unencrypted. Keep the previous
+      // sealed file untouched so a temporary keychain failure does not sign
+      // the user out on the next launch.
+      console.warn('[osmaRef] osu! token not persisted: secure storage is unavailable');
       return;
     }
+    const temporary = `${this.file}.tmp`;
     try {
-      writeFileSync(this.file, await safeStorage.encryptStringAsync(JSON.stringify(tokens)));
-    } catch {
-      this.removeFile();
+      writeFileSync(temporary, await safeStorage.encryptStringAsync(JSON.stringify(tokens)));
+      renameSync(temporary, this.file);
+    } catch (error) {
+      console.warn(
+        `[osmaRef] osu! token not persisted: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      try {
+        rmSync(temporary, { force: true });
+      } catch {
+        // best effort
+      }
     }
   }
 
@@ -86,8 +97,11 @@ export class TokenVault {
       ) {
         this.tokens = parsed;
       }
-    } catch {
-      this.removeFile();
+    } catch (error) {
+      console.warn(
+        `[osmaRef] could not decrypt the osu! token file: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      // Keep the file: a transient keychain failure must not destroy credentials.
       this.tokens = null;
     }
   }

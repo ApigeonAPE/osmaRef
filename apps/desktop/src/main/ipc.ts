@@ -178,7 +178,9 @@ export function registerIpc(ctx: IpcContext): void {
   });
   handle(IPC.tournamentsRemove, async (id) => {
     const tournament = ctx.store.getTournament(String(id));
+    const sessionIds = ctx.connections.tournamentSessionIds(String(id));
     ctx.store.deleteTournament(String(id));
+    ctx.connections.discardTournamentSessions(sessionIds);
     await ctx.covers.remove(String(id));
     ctx.logger.runtime(
       'info',
@@ -328,6 +330,11 @@ export function registerIpc(ctx: IpcContext): void {
 
   handle(IPC.osuLookupUser, (userId) =>
     ctx.server.lookupUser(parse(z.number().int().positive(), userId, 'user id')),
+  );
+  handle(IPC.osuLookupUserByName, (username) =>
+    ctx.server.lookupUserByName(
+      parse(z.string().trim().min(1).max(64), username, 'username'),
+    ),
   );
   handle(IPC.osuLookupBeatmaps, async (input) => {
     const request = parse(

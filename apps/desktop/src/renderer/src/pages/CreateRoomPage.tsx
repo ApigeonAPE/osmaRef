@@ -34,7 +34,8 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
     selectedMatches.find((entry) => entry.match.id === matchId) ?? null;
 
   useEffect(() => {
-    if (!tournamentId && model.tournaments[0]) setTournamentId(model.tournaments[0].id);
+    if (tournamentId && model.tournaments.some((entry) => entry.id === tournamentId)) return;
+    setTournamentId(model.tournaments[0]?.id ?? '');
   }, [model.tournaments, tournamentId]);
 
   useEffect(() => {

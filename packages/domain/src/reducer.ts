@@ -301,6 +301,8 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
     }
   }
 
+  const status =
+    session.status === 'closed' || session.status === 'aborted' ? session.status : 'active';
   const next: MatchSession = {
     ...session,
     actions: session.actions.slice(0, -1),
@@ -308,12 +310,12 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
     results,
     wins,
     needsReview,
-    status: 'active',
+    status,
     currentSlotLabel: null,
     currentBeatmapId: null,
     updatedAt: at,
   };
-  next.phase = nextPhase(next);
+  if (status === 'active') next.phase = nextPhase(next);
   next.triggerCounts = recomputeTriggerCounts(next);
   return MatchSessionSchema.parse(next);
 }

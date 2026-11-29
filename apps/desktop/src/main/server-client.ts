@@ -18,6 +18,17 @@ interface TokenResponse {
   expiresAt: string;
 }
 
+class ServerRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(message);
+    this.name = 'ServerRequestError';
+  }
+}
+
 /**
  * Client for the companion server.
  *
@@ -133,7 +144,17 @@ export class ServerClient {
         tokens = this.deps.getTokens();
       } catch (error) {
         this.diag('warn', 'auth', `token refresh failed: ${errorMessage(error)}`);
-        return this.anonymous();
+        const authFailure =
+          error instanceof ServerRequestError &&
+          (error.code === 'invalid_refresh' ||
+            error.code === 'reauth_required' ||
+            (error.status === 401 && error.code === null));
+        if (authFailure) return this.anonymous();
+        // A network failure or server outage says nothing about the stored
+        // credentials. Keep reporting the last known account instead of
+        // silently signing the user out.
+        const current = this.deps.getTokens() ?? tokens;
+        return current ? this.toStatus(current) : this.anonymous();
       }
     }
     return tokens ? this.toStatus(tokens) : this.anonymous();
@@ -154,6 +175,10 @@ export class ServerClient {
 
   async lookupUser(userId: number): Promise<{ userId: number; username: string }> {
     return this.osu.getUser(userId);
+  }
+
+  async lookupUserByName(username: string): Promise<{ userId: number; username: string }> {
+    return this.osu.getUserByName(username);
   }
 
   private refresh(): Promise<string> {
@@ -228,7 +253,7 @@ export class ServerClient {
       const error = (payload as { error?: { message?: string; code?: string } } | null)?.error;
       const message = error?.message ?? `server request failed (${response.status})`;
       this.diag('warn', 'server', `${options.method ?? 'GET'} ${path}: ${response.status} ${message}`);
-      throw new Error(message);
+      throw new ServerRequestError(message, response.status, error?.code ?? null);
     }
     return payload as T;
   }

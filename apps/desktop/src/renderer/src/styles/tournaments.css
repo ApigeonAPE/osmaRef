@@ -140,6 +140,14 @@
   min-width: 0;
 }
 
+.editor-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-inline-size: 0;
+}
+
 .workspace-grid {
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
