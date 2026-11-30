@@ -6,7 +6,9 @@ import { Modal } from '../ui';
 export function JoinRoomDialog({
   onClose,
   onJoined,
-  initialTransport = 'referee_hub',
+  // Referee Hub needs multiplayer.write_manage, no longer requested.
+  // initialTransport = 'referee_hub',
+  initialTransport = 'irc',
 }: {
   onClose: () => void;
   onJoined: (session: MatchSession) => void;
@@ -67,6 +69,7 @@ export function JoinRoomDialog({
           <button
             type="button"
             className={transport === 'referee_hub' ? 'active' : ''}
+            disabled
             onClick={() => setTransport('referee_hub')}
           >
             lazer

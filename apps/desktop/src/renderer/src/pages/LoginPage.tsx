@@ -108,8 +108,11 @@ export function LoginPage() {
     setBusy('hub');
     try {
       await window.osmaRef.connection.disconnect('referee_hub');
-      await window.osmaRef.connection.connectHub();
+      const state = await window.osmaRef.connection.connectHub();
       await model.refreshAll();
+      const hub = state.connections.find((entry) => entry.kind === 'referee_hub');
+      // Connection is disabled until the client can request multiplayer.write_manage.
+      if (hub?.status !== 'connected') return;
       toast.success(t('Referee Hub reconnected'));
     } catch (cause) {
       toast.error(errorText(cause));
@@ -125,9 +128,8 @@ export function LoginPage() {
       const state = await window.osmaRef.connection.connectHub();
       await model.refreshAll();
       const chat = state.connections.find((entry) => entry.kind === 'chat');
-      if (chat?.status !== 'connected') {
-        throw new Error(chat?.detail ?? t('Chat did not reconnect'));
-      }
+      // Connection is disabled until the client can request multiplayer.write_manage.
+      if (chat?.status !== 'connected') return;
       toast.success(t('Chat reconnected'));
     } catch (cause) {
       toast.error(errorText(cause));

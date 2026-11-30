@@ -130,6 +130,9 @@ interface ChatTarget {
 }
 
 export class ConnectionManager {
+  // Referee Hub needs multiplayer.write_manage, which the client no longer
+  // requests. Set to true once a bot account can authorize those scopes.
+  private readonly hubEnabled = false;
   private readonly store: AppStore;
   private readonly settings: SettingsStore;
   private readonly winby: WinByStore;
@@ -300,17 +303,19 @@ export class ConnectionManager {
 
     const settings = this.settings.get();
     // Hub and IRC are independent; start both without letting one block the other.
-    const hubTask = this.autoConnectHub();
+    // The Referee Hub needs multiplayer.write_manage, which is no longer
+    // requested, so auto-connect stays commented out until a bot account exists.
+    // const hubTask = this.autoConnectHub();
 
     if (!settings.ircAutoConnect || !settings.ircUsername || this.irc) {
-      await hubTask;
+      // await hubTask;
       return this.getAppState();
     }
 
     const password = this.settings.getIrcPassword();
     if (!password) {
       this.diagnose('info', 'irc', 'auto-connect skipped: no stored IRC password');
-      await hubTask;
+      // await hubTask;
       return this.getAppState();
     }
 
@@ -328,19 +333,19 @@ export class ConnectionManager {
     } catch (error) {
       this.diagnose('warn', 'irc', `auto-connect failed: ${errorMessage(error)}`);
     }
-    await hubTask;
+    // await hubTask;
     return this.getAppState();
   }
 
-  private async autoConnectHub(): Promise<void> {
-    if (this.hub) return;
-    try {
-      const status = await this.server.status();
-      if (status.authenticated) await this.connectHub();
-    } catch (error) {
-      this.diagnose('warn', 'referee_hub', `auto-connect failed: ${errorMessage(error)}`);
-    }
-  }
+  // private async autoConnectHub(): Promise<void> {
+  //   if (this.hub) return;
+  //   try {
+  //     const status = await this.server.status();
+  //     if (status.authenticated) await this.connectHub();
+  //   } catch (error) {
+  //     this.diagnose('warn', 'referee_hub', `auto-connect failed: ${errorMessage(error)}`);
+  //   }
+  // }
 
   async connectIrc(input: {
     username: string;
@@ -502,6 +507,7 @@ export class ConnectionManager {
   }
 
   async connectHub(): Promise<AppState> {
+    if (!this.hubEnabled) return this.getAppState();
     if (this.hub && this.statuses.get('referee_hub')?.status === 'connected') {
       if (!this.socket?.isOpen) {
         this.chatReconnectEnabled = true;

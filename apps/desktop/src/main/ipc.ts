@@ -301,14 +301,15 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.authLogin, async () => {
     const status = await ctx.server.login();
     await ctx.connections.refreshServerStatus();
-    if (status.authenticated) {
-      // Signing in exists for the Referee Hub; connect it without another click.
-      try {
-        await ctx.connections.connectHub();
-      } catch (error) {
-        console.warn('[osmaRef] automatic Referee Hub connection failed:', error);
-      }
-    }
+    // Referee Hub connection is disabled while the client cannot request
+    // multiplayer.write_manage; restore this block to re-enable it.
+    // if (status.authenticated) {
+    //   try {
+    //     await ctx.connections.connectHub();
+    //   } catch (error) {
+    //     console.warn('[osmaRef] automatic Referee Hub connection failed:', error);
+    //   }
+    // }
     return status;
   });
   handle(IPC.authLogout, async () => {

@@ -19,7 +19,9 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   const [quickBeatmap, setQuickBeatmap] = useState('');
   const [quickRuleset, setQuickRuleset] = useState(0);
   const [quickMatchType, setQuickMatchType] = useState<'head_to_head' | 'team_versus'>('team_versus');
-  const [quickTransport, setQuickTransport] = useState<'irc' | 'referee_hub'>('referee_hub');
+  // Referee Hub needs multiplayer.write_manage, no longer requested.
+  // const [quickTransport, setQuickTransport] = useState<'irc' | 'referee_hub'>('referee_hub');
+  const [quickTransport, setQuickTransport] = useState<'irc' | 'referee_hub'>('irc');
   const [quickMax, setQuickMax] = useState(4);
 
   const [busy, setBusy] = useState<string | null>(null);
@@ -203,7 +205,10 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                   onChange={(event) => setQuickTransport(event.target.value as 'irc' | 'referee_hub')}
                 >
                   <option value="irc">stable</option>
-                  <option value="referee_hub">lazer</option>
+                  {/* Referee Hub needs multiplayer.write_manage, no longer requested. */}
+                  <option value="referee_hub" disabled>
+                    lazer
+                  </option>
                 </select>
               </Field>
             </div>
