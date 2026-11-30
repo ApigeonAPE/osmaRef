@@ -3,6 +3,7 @@ import { ModelProvider, useModel } from './useOsmaRef';
 import { I18nProvider, useI18n } from './i18n';
 import { SettingsProvider } from './settings';
 import { ToastProvider } from './toast';
+import { UpdateDialog } from './UpdateDialog';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { CreateRoomPage } from './pages/CreateRoomPage';
@@ -29,6 +30,7 @@ export function App() {
           <ModelProvider>
             <Shell />
           </ModelProvider>
+          <UpdateDialog />
         </ToastProvider>
       </I18nProvider>
     </SettingsProvider>

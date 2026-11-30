@@ -13,7 +13,7 @@ import { useToast } from '../toast';
 import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
 import { useI18n } from '../i18n';
-import { Field, Modal, Section, formatDateTime } from '../ui';
+import { Field, Modal, Section, formatBytes, formatDateTime } from '../ui';
 
 const harmonyLicense = (harmonyLicenseRaw.split('\u0000')[0] ?? '').trim();
 
@@ -755,16 +755,4 @@ function WinBySection() {
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }

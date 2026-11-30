@@ -38,8 +38,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       window.osmaRef.app.onEvent((event) => {
         if (event.type === 'toast') {
           show(event.message, event.kind);
-        } else if (event.type === 'update_available') {
-          show(t('osmaRef {version} is available', { version: event.version }));
         } else if (event.type === 'update_downloaded') {
           show(t('Update ready to install'), 'success');
         } else if (event.type === 'update_error') {

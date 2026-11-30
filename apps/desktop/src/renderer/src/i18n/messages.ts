@@ -310,6 +310,8 @@ export const zhCN: Record<string, string> = {
   'Checking…': '检查中…',
   'Download': '下载',
   'Restart to install': '重启安装',
+  'Update available': '有可用更新',
+  'Later': '稍后',
   'osmaRef is up to date': 'osmaRef 已是最新版本',
   'This build does not support updates': '此版本不支持自动更新',
   'osmaRef {version} is available': 'osmaRef {version} 可供更新',

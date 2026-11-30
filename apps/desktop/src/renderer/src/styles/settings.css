@@ -199,7 +199,6 @@
   gap: 10px;
   min-width: 140px;
 }
-
 .update-progress-track {
   flex: 1 1 auto;
   height: 4px;
@@ -213,4 +212,70 @@
   border-radius: 999px;
   background: var(--pink);
   transition: width 0.2s ease;
+}
+
+.update-offer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.update-offer-version {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.update-offer-size {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.update-notes {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.update-notes.rich {
+  white-space: normal;
+}
+
+.update-notes.rich :is(p, ul, ol, blockquote, pre, h1, h2, h3, h4) {
+  margin: 0 0 8px;
+}
+
+.update-notes.rich > :last-child {
+  margin-bottom: 0;
+}
+
+.update-notes.rich :is(ul, ol) {
+  padding-left: 18px;
+}
+
+.update-notes.rich li + li {
+  margin-top: 2px;
+}
+
+.update-notes.rich :is(h1, h2, h3, h4) {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.update-notes.rich a {
+  color: var(--pink-text);
+}
+
+.update-notes.rich :is(code, tt) {
+  font-family: inherit;
+  color: var(--text);
+  word-break: break-all;
 }

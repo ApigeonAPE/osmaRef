@@ -11,6 +11,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @osmaref/desktop",
+    "dev:install": "npm run dev:install -w @osmaref/desktop",
     "build": "npm run build -w @osmaref/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.tests.json --noEmit",
     "test": "vitest run",

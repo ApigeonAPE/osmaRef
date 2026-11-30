@@ -10,9 +10,15 @@ import type { SettingsStore } from './settings';
  * The NSIS installer ships `resources/app-update.yml`, while the portable zip
  * does not. Its absence is the only reliable way to tell the two builds apart
  * at runtime, and it doubles as the updater feed itself.
+ *
+ * `npm run dev:install` makes a development build behave like the installed
+ * NSIS app: the updater reads `dev-app-update.yml` and the running version is
+ * reported as 0.0.0, so any published release is offered as an update.
  */
+export const devInstall = !app.isPackaged && process.env.OSMAREF_DEV_INSTALL === '1';
+
 export const updatesSupported =
-  app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'));
+  (app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))) || devInstall;
 
 const NO_RELEASE_ERROR_CODES = new Set([
   'ERR_UPDATER_NO_PUBLISHED_VERSIONS',
@@ -50,6 +56,19 @@ export class UpdateManager {
   ) {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
+    if (devInstall) {
+      autoUpdater.forceDevUpdateConfig = true;
+      // Electron's app.getVersion() cannot be overridden, but the updater keeps
+      // its own copy of the running version. Lowering it makes the published
+      // release look newer than this build. `semver` has no typings here, so
+      // reuse the constructor of the instance the updater already created.
+      const SemVer = autoUpdater.currentVersion.constructor as new (
+        version: string,
+      ) => typeof autoUpdater.currentVersion;
+      (autoUpdater as { currentVersion: typeof autoUpdater.currentVersion }).currentVersion =
+        new SemVer('0.0.0');
+      this.logger.runtime('info', 'update', 'dev install mode: current version is 0.0.0');
+    }
     autoUpdater.logger = {
       info: (message?: unknown) => this.logger.runtime('info', 'update', String(message ?? '')),
       warn: (message?: unknown) => this.logger.runtime('warn', 'update', String(message ?? '')),
