@@ -75,7 +75,7 @@ export const zhCN: Record<string, string> = {
   Match: '比赛',
   'Match type': '对局类型',
   Stage: '阶段',
-  'Open room': '创建房间',
+  'Create': '创建房间',
   'opening…': '创建中…',
   'Quick room': '快速房间',
   'Configured match': '已配置比赛',

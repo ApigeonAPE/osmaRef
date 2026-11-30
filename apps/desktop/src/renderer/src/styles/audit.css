@@ -186,6 +186,124 @@
   flex: 1;
 }
 
+.match-pick-section {
+  background: var(--bg-soft);
+}
+
+.match-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.match-pick-day {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.match-pick-day-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.match-pick-date {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+
+.match-pick-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+
+.match-pick-clock {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-pick-relative {
+  grid-column: 1;
+  grid-row: 2;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-pick-clock.soon,
+.match-pick-relative.soon {
+  color: var(--green-text);
+}
+
+.match-pick-clock.live,
+.match-pick-relative.live {
+  color: var(--red-text);
+}
+
+.match-pick-title {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.match-pick-title .slot-tag {
+  min-width: 0;
+  margin-right: 0;
+}
+
+.match-pick-team {
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match-pick-team.red {
+  color: var(--red-text);
+}
+
+.match-pick-team.blue {
+  color: var(--blue-text);
+}
+
+.match-pick-vs {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
 .match-info {
   display: grid;
   gap: 14px;

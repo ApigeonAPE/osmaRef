@@ -1,19 +1,18 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_QUICK_BEST_OF } from '@osmaref/domain';
 import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
-import { Field } from '../ui';
+import { Field, Section } from '../ui';
 import { IdInput } from '../components/IdInput';
-import { MatchInfo } from '../components/MatchInfo';
 import { useToast } from '../toast';
 
 export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) => void }) {
   const model = useModel();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const toast = useToast();
   const [mode, setMode] = useState<'configured' | 'quick'>('configured');
   const [tournamentId, setTournamentId] = useState('');
-  const [matchId, setMatchId] = useState('');
+  const [stageId, setStageId] = useState('');
 
   const [quickName, setQuickName] = useState('Quick room');
   const [quickBeatmap, setQuickBeatmap] = useState('');
@@ -27,13 +26,27 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   const [busy, setBusy] = useState<string | null>(null);
 
   const selectedTournament = model.tournaments.find((entry) => entry.id === tournamentId) ?? null;
-  const selectedMatches = selectedTournament
-    ? selectedTournament.stages.flatMap((stage) =>
-        stage.matches.map((match, index) => ({ stage, match, index })),
-      )
-    : [];
-  const selectedMatch =
-    selectedMatches.find((entry) => entry.match.id === matchId) ?? null;
+  const selectedStage =
+    selectedTournament?.stages.find((stage) => stage.id === stageId) ?? null;
+  const stageMatches = useMemo(() => {
+    if (!selectedStage) return [];
+    return selectedStage.matches
+      .map((match, index) => ({ match, index }))
+      .sort(
+        (left, right) =>
+          Date.parse(left.match.scheduledAt) - Date.parse(right.match.scheduledAt),
+      );
+  }, [selectedStage]);
+  const dayGroups = useMemo(() => {
+    const groups: { date: string; entries: (typeof stageMatches)[number][] }[] = [];
+    for (const entry of stageMatches) {
+      const date = formatUtc(entry.match.scheduledAt).slice(0, 10);
+      const last = groups[groups.length - 1];
+      if (last && last.date === date) last.entries.push(entry);
+      else groups.push({ date, entries: [entry] });
+    }
+    return groups;
+  }, [stageMatches]);
 
   useEffect(() => {
     if (tournamentId && model.tournaments.some((entry) => entry.id === tournamentId)) return;
@@ -41,13 +54,9 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   }, [model.tournaments, tournamentId]);
 
   useEffect(() => {
-    const match = selectedMatches.find((entry) => entry.match.id === matchId)?.match ?? selectedMatches[0]?.match;
-    if (!match) {
-      setMatchId('');
-      return;
-    }
-    if (match.id !== matchId) setMatchId(match.id);
-  }, [selectedMatches, matchId]);
+    if (selectedStage) return;
+    setStageId(selectedTournament?.stages[0]?.id ?? '');
+  }, [selectedTournament, selectedStage]);
 
   const run = async (label: string, action: () => Promise<unknown>) => {
     setBusy(label);
@@ -60,10 +69,13 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
     }
   };
 
-  const openRoom = async () => {
-    if (!tournamentId || !matchId) return;
+  const openRoom = async (targetMatchId: string) => {
+    if (!tournamentId || !targetMatchId) return;
     await run('open', async () => {
-      const created = await window.osmaRef.sessions.open({ tournamentId, matchId });
+      const created = await window.osmaRef.sessions.open({
+        tournamentId,
+        matchId: targetMatchId,
+      });
       await model.refreshSessions();
       onCreated(created.id);
     });
@@ -132,24 +144,17 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                   ))}
                 </select>
               </Field>
-              <Field label={t('Match')}>
-                <select value={matchId} onChange={(event) => setMatchId(event.target.value)}>
-                  {selectedMatches.map(({ stage, match: entry, index }) => {
-                    const red =
-                      entry.type === 'match'
-                        ? selectedTournament?.teams.find((team) => team.id === entry.teamRedId)?.name
-                        : null;
-                    const blue =
-                      entry.type === 'match'
-                        ? selectedTournament?.teams.find((team) => team.id === entry.teamBlueId)?.name
-                        : null;
-                    return (
-                      <option key={entry.id} value={entry.id}>
-                        {stage.name} #{index + 1}{' '}
-                        {entry.type === 'match' ? `${red ?? '?'} vs ${blue ?? '?'}` : t('Lobby')}
-                      </option>
-                    );
-                  })}
+              <Field label={t('Stage')}>
+                <select
+                  value={stageId}
+                  disabled={!selectedTournament?.stages.length}
+                  onChange={(event) => setStageId(event.target.value)}
+                >
+                  {(selectedTournament?.stages ?? []).map((stage) => (
+                    <option key={stage.id} value={stage.id}>
+                      {stage.name}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <Field label={t('Platform')}>
@@ -162,20 +167,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                   <option value="lazer">lazer</option>
                 </select>
               </Field>
-              <button
-                type="button"
-                className="primary"
-                disabled={busy !== null || !tournamentId || !matchId}
-                onClick={() => void openRoom()}
-              >
-                {busy === 'open' ? t('opening…') : t('Open room')}
-              </button>
             </div>
-            {model.tournaments.length === 0 ? (
-              <p className="muted small">{t('No tournaments configured.')}</p>
-            ) : selectedTournament && selectedMatches.length === 0 ? (
-              <p className="muted small">{t('No matches configured.')}</p>
-            ) : null}
           </>
         ) : (
           <>
@@ -234,13 +226,113 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
           </>
         )}
       </div>
-      {mode === 'configured' && selectedTournament && selectedMatch ? (
-        <MatchInfo
-          tournament={selectedTournament}
-          stage={selectedMatch.stage}
-          match={selectedMatch.match}
-        />
+      {mode === 'configured' ? (
+        <Section title={t('Match')} className="match-pick-section">
+          {model.tournaments.length === 0 ? (
+            <p className="muted small">{t('No tournaments configured.')}</p>
+          ) : stageMatches.length === 0 ? (
+            <p className="muted small">{t('No matches configured.')}</p>
+          ) : (
+            <div className="match-pick-list">
+              {dayGroups.map((group) => (
+                <div key={group.date} className="match-pick-day">
+                  <span className="match-pick-date">{group.date}</span>
+                  <div className="match-pick-day-items">
+                    {group.entries.map(({ match: entry, index }) => {
+                      const red =
+                        entry.type === 'match'
+                          ? selectedTournament?.teams.find((team) => team.id === entry.teamRedId)
+                              ?.name
+                          : null;
+                      const blue =
+                        entry.type === 'match'
+                          ? selectedTournament?.teams.find((team) => team.id === entry.teamBlueId)
+                              ?.name
+                          : null;
+                      const tone = timeTone(entry.scheduledAt);
+                      return (
+                        <div key={entry.id} className="match-pick">
+                          <div className="match-pick-main">
+                            <span className={`match-pick-clock${tone ? ` ${tone}` : ''}`}>
+                              {formatUtc(entry.scheduledAt).slice(11)}
+                            </span>
+                            <span className={`match-pick-relative${tone ? ` ${tone}` : ''}`}>
+                              {formatRelative(entry.scheduledAt, language)}
+                            </span>
+                            <span className="match-pick-title">
+                              <span className="slot-tag">#{index + 1}</span>
+                              {entry.type === 'match' ? (
+                                <>
+                                  <span className="match-pick-team red">{red ?? '?'}</span>
+                                  <span className="match-pick-vs">vs</span>
+                                  <span className="match-pick-team blue">{blue ?? '?'}</span>
+                                </>
+                              ) : (
+                                entry.teamIds.map((teamId, teamIndex) => (
+                                  <Fragment key={teamId}>
+                                    {teamIndex > 0 ? (
+                                      <span className="match-pick-vs">vs</span>
+                                    ) : null}
+                                    <span className="match-pick-team">
+                                      {selectedTournament?.teams.find(
+                                        (team) => team.id === teamId,
+                                      )?.name ?? `Team ${teamId}`}
+                                    </span>
+                                  </Fragment>
+                                ))
+                              )}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ghost small"
+                            disabled={busy !== null}
+                            onClick={() => void openRoom(entry.id)}
+                          >
+                            {busy === 'open' ? t('opening…') : t('Create')}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
       ) : null}
     </div>
   );
+}
+
+function timeTone(iso: string): 'soon' | 'live' | '' {
+  const target = Date.parse(iso);
+  if (Number.isNaN(target)) return '';
+  const diff = target - Date.now();
+  if (diff > 0 && diff <= 15 * 60_000) return 'soon';
+  if (diff <= 0 && diff >= -60 * 60_000) return 'live';
+  return '';
+}
+
+function formatRelative(iso: string, locale: string): string {
+  const target = Date.parse(iso);
+  if (Number.isNaN(target)) return '';
+  const diff = target - Date.now();
+  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ['day', 86_400_000],
+    ['hour', 3_600_000],
+    ['minute', 60_000],
+    ['second', 1_000],
+  ];
+  for (const [unit, size] of units) {
+    if (Math.abs(diff) >= size) return formatter.format(Math.round(diff / size), unit);
+  }
+  return formatter.format(0, 'second');
+}
+
+function formatUtc(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
