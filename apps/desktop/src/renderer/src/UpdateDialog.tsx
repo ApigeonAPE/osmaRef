@@ -4,7 +4,6 @@ import { Modal, formatBytes } from './ui';
 
 interface AvailableUpdate {
   version: string;
-  size: number;
   notes: string | null;
 }
 
@@ -20,19 +19,25 @@ export function UpdateDialog() {
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [transferred, setTransferred] = useState(0);
+  const [total, setTotal] = useState(0);
 
   useEffect(
     () =>
       window.osmaRef.app.onEvent((event) => {
         if (event.type === 'update_available') {
-          setUpdate({ version: event.version, size: event.size, notes: event.notes });
+          setUpdate({ version: event.version, notes: event.notes });
           setDownloading(false);
           setDownloaded(false);
           setProgress(0);
+          setTransferred(0);
+          setTotal(0);
           setOpen(true);
         } else if (event.type === 'update_progress') {
           setDownloading(true);
           setProgress(event.percent);
+          setTransferred(event.transferred);
+          setTotal(event.total);
         } else if (event.type === 'update_downloaded') {
           setDownloading(false);
           setDownloaded(true);
@@ -101,7 +106,11 @@ export function UpdateDialog() {
     >
       <div className="update-offer">
         <span className="update-offer-version">{`v${update.version}`}</span>
-        {update.size ? <span className="update-offer-size">{formatBytes(update.size)}</span> : null}
+        {total > 0 && (downloading || downloaded) ? (
+          <span className="update-offer-size">
+            {downloading ? `${formatBytes(transferred)} / ${formatBytes(total)}` : formatBytes(total)}
+          </span>
+        ) : null}
       </div>
       {downloading ? (
         <div className="update-progress">
