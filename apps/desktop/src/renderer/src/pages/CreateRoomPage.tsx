@@ -24,6 +24,13 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   const [quickMax, setQuickMax] = useState(4);
 
   const [busy, setBusy] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const selectedTournament = model.tournaments.find((entry) => entry.id === tournamentId) ?? null;
   const selectedStage =
@@ -37,16 +44,21 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
           Date.parse(left.match.scheduledAt) - Date.parse(right.match.scheduledAt),
       );
   }, [selectedStage]);
+  const visibleMatches = useMemo(() => {
+    if (showAll) return stageMatches;
+    const cutoff = now.getTime() - 60 * 60 * 1000;
+    return stageMatches.filter((entry) => Date.parse(entry.match.scheduledAt) >= cutoff);
+  }, [stageMatches, showAll, now]);
   const dayGroups = useMemo(() => {
     const groups: { date: string; entries: (typeof stageMatches)[number][] }[] = [];
-    for (const entry of stageMatches) {
+    for (const entry of visibleMatches) {
       const date = formatUtc(entry.match.scheduledAt).slice(0, 10);
       const last = groups[groups.length - 1];
       if (last && last.date === date) last.entries.push(entry);
       else groups.push({ date, entries: [entry] });
     }
     return groups;
-  }, [stageMatches]);
+  }, [visibleMatches]);
 
   useEffect(() => {
     if (tournamentId && model.tournaments.some((entry) => entry.id === tournamentId)) return;
@@ -104,7 +116,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   };
 
   return (
-    <div className="page">
+    <div className={mode === 'configured' ? 'page page-fill' : 'page'}>
       <header className="page-head">
         <div>
           <h1>{t('Create room')}</h1>
@@ -227,11 +239,27 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
         )}
       </div>
       {mode === 'configured' ? (
-        <Section title={t('Match')} className="match-pick-section">
+        <Section
+          title={`${t('Match')} | ${formatUtc(now.toISOString())}`}
+          className="match-pick-section"
+          actions={
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={showAll}
+                onChange={(event) => setShowAll(event.target.checked)}
+              />
+              <span className="switch-track" />
+              {t('Show all')}
+            </label>
+          }
+        >
           {model.tournaments.length === 0 ? (
             <p className="muted small">{t('No tournaments configured.')}</p>
           ) : stageMatches.length === 0 ? (
             <p className="muted small">{t('No matches configured.')}</p>
+          ) : visibleMatches.length === 0 ? (
+            <p className="muted small">{t('No upcoming matches')}</p>
           ) : (
             <div className="match-pick-list">
               {dayGroups.map((group) => (

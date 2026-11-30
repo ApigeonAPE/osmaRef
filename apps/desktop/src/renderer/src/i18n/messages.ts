@@ -393,6 +393,7 @@ export const zhCN: Record<string, string> = {
   Message: '消息',
   'No tournaments configured.': '尚未配置赛事。',
   'No matches configured.': '尚未配置比赛。',
+  'No upcoming matches': '没有待进行的比赛',
 
   // --- match results -------------------------------------------------------
   'Match results': '比赛结果',
