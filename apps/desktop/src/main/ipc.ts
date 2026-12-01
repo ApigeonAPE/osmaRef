@@ -33,6 +33,7 @@ import type { ConnectionManager } from './connections';
 import type { TournamentImporter } from './importer';
 import type { MayumiClient } from './mayumi-client';
 import type { MayumiSession } from './mayumi-session';
+import type { MayumiSync } from './mayumi-sync';
 import type { AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
 import type { CoverCache } from './covers';
@@ -47,6 +48,7 @@ export interface IpcContext {
   importer: TournamentImporter;
   mayumi: MayumiClient;
   mayumiSession: MayumiSession;
+  mayumiSync: MayumiSync;
   covers: CoverCache;
   updates: UpdateManager;
   winby: WinByStore;
@@ -244,7 +246,33 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.sessionsApplyAction, (input) =>
     ctx.connections.applyAction(parse(ApplyActionInputSchema, input, 'apply action')),
   );
-  handle(IPC.sessionsSyncMatch, (sessionId) => ctx.connections.syncMatch(String(sessionId)));
+  handle(IPC.sessionsSyncMatch, async (sessionId) => {
+    const session = await ctx.connections.syncMatch(String(sessionId));
+    void ctx.mayumiSync
+      .pushSession(session)
+      .then((result) => {
+        if (
+          result.status === 'forbidden' ||
+          result.status === 'network' ||
+          result.status === 'conflict' ||
+          result.status === 'error'
+        ) {
+          emit({
+            type: 'toast',
+            kind: 'error',
+            message: result.message ?? `Mayumi sync failed (${result.status}).`,
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        ctx.logger.runtime(
+          'warn',
+          'mayumi',
+          `match sync failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    return session;
+  });
   handle(IPC.sessionsSkipScore, (input) =>
     ctx.connections.skipScore(parse(SkipScoreInputSchema, input, 'skip score')),
   );

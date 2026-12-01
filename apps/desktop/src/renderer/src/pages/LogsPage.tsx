@@ -126,7 +126,7 @@ export function LogsPage() {
 
   if (model.lobbyLogs.length === 0) {
     return (
-      <div className="page">
+      <div className="page logs-page">
         <header className="page-head">
           <h1>{t('Lobby logs')}</h1>
         </header>
@@ -136,7 +136,7 @@ export function LogsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page logs-page">
       <header className="page-head">
         <div>
           <h1>{t('Lobby logs')}</h1>

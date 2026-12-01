@@ -22,6 +22,8 @@ const signedOut = (): MayumiSessionStatus => ({
  */
 export class MayumiSession {
   private loginTask: Promise<MayumiSessionStatus> | null = null;
+  private statusCache: { value: MayumiSessionStatus; at: number } | null = null;
+  private readonly statusTtlMs = 30_000;
 
   constructor(private readonly getParent: () => BrowserWindow | null) {}
 
@@ -29,17 +31,35 @@ export class MayumiSession {
     return electronSession.fromPartition(PARTITION);
   }
 
+  /** Current uuid, or null when the user has not signed in. */
+  async cookie(): Promise<string | null> {
+    return (await this.readCookie())?.value ?? null;
+  }
+
   async status(): Promise<MayumiSessionStatus> {
+    if (this.statusCache && Date.now() - this.statusCache.at < this.statusTtlMs) {
+      return this.statusCache.value;
+    }
     const cookie = await this.readCookie();
-    if (!cookie) return signedOut();
-    return this.verify(cookie.value, cookie.expirationDate);
+    if (!cookie) {
+      this.statusCache = null;
+      return signedOut();
+    }
+    const value = await this.verify(cookie.value, cookie.expirationDate);
+    this.statusCache = { value, at: Date.now() };
+    return value;
   }
 
   async login(): Promise<MayumiSessionStatus> {
     if (this.loginTask) return this.loginTask;
-    this.loginTask = this.openLoginWindow().finally(() => {
-      this.loginTask = null;
-    });
+    this.loginTask = this.openLoginWindow()
+      .then((value) => {
+        this.statusCache = { value, at: Date.now() };
+        return value;
+      })
+      .finally(() => {
+        this.loginTask = null;
+      });
     return this.loginTask;
   }
 
@@ -48,6 +68,7 @@ export class MayumiSession {
     await Promise.all(
       cookies.map((cookie) => this.partition().cookies.remove(BASE_URL, cookie.name)),
     );
+    this.statusCache = null;
     return signedOut();
   }
 

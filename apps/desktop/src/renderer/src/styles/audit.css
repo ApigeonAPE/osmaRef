@@ -385,3 +385,98 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* Logs page: keep the session list fixed and scroll only the audit body. */
+.page.logs-page {
+  height: 100%;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.main:has(.logs-page) {
+  overflow: hidden;
+}
+
+.page.logs-page .page-head {
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  z-index: auto;
+}
+
+.logs-page .audit-layout {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.logs-page .session-list {
+  overflow-y: auto;
+  min-height: 0;
+  padding-bottom: 32px;
+}
+
+.logs-page .audit-body {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+}
+
+.logs-page .audit-body > .card {
+  flex: 1;
+  min-height: 0;
+}
+
+.logs-page .timeline {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 1180px) {
+  .main:has(.logs-page) {
+    overflow: auto;
+  }
+
+  .page.logs-page {
+    height: auto;
+    overflow: visible;
+  }
+
+  .page.logs-page .page-head {
+    position: sticky;
+    margin: -28px -32px -16px;
+    padding: 28px 32px 16px;
+    background: var(--bg);
+    z-index: 10;
+  }
+
+  .logs-page .audit-layout {
+    flex: none;
+    grid-template-rows: none;
+    align-items: start;
+  }
+
+  .logs-page .session-list,
+  .logs-page .audit-body {
+    overflow: visible;
+    padding-bottom: 0;
+  }
+
+  .logs-page .audit-body {
+    display: block;
+  }
+
+  .logs-page .audit-body > .card {
+    flex: none;
+  }
+
+  .logs-page .timeline {
+    flex: none;
+    overflow: visible;
+  }
+}

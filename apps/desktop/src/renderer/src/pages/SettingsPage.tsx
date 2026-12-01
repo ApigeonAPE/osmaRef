@@ -173,7 +173,7 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="page">
+    <div className="page settings-page">
       <header className="page-head">
         <div>
           <h1>{t('Settings')}</h1>

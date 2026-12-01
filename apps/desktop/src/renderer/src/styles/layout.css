@@ -171,6 +171,17 @@
   gap: 16px;
 }
 
+.settings-page .page-head,
+.tournaments-page .page-head,
+.logs-page .page-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: -28px -32px -16px;
+  padding: 28px 32px 16px;
+  background: var(--bg);
+}
+
 .page-head h1 {
   margin: 0 0 4px;
   font-size: 26px;

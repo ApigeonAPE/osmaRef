@@ -207,7 +207,7 @@
   flex-direction: column;
   gap: 2px;
   position: sticky;
-  top: 18px;
+  top: 86px;
   padding-right: 10px;
   border-right: 1px solid var(--line-soft);
 }
@@ -293,7 +293,7 @@
 
 .management-sidebar {
   position: sticky;
-  top: 18px;
+  top: 86px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -886,4 +886,154 @@
 .mp-link-add > input {
   flex: 1;
   min-width: 0;
+}
+
+/* Detail page: keep the workspace nav fixed and scroll only the body. */
+.detail-page {
+  height: 100%;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.tournaments-page.detail-page .page-head {
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  z-index: auto;
+}
+
+.main:has(.detail-page) {
+  overflow: hidden;
+}
+
+.detail-page .editor-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.detail-page .editor-fieldset {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-page .workspace-grid {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.detail-page .workspace-nav {
+  position: static;
+  align-self: start;
+}
+
+.detail-page .workspace-body {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.detail-page .workspace-body > .card {
+  flex: 1;
+  min-height: 0;
+}
+
+.detail-page .workspace-body.view-teams > .card {
+  overflow: hidden;
+}
+
+.detail-page .workspace-body.view-teams .team-editor-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.detail-page .workspace-body.view-stages > .card {
+  overflow: hidden;
+}
+
+.detail-page .workspace-body.view-stages > .card > .flow-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.detail-page .workspace-body.view-stages .slot-editor-list,
+.detail-page .workspace-body.view-stages .match-editor-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.detail-page .workspace-body.view-basics > .card,
+.detail-page .workspace-body.view-webhooks > .card,
+.detail-page .workspace-body.view-automation > .card,
+.detail-page .workspace-body.view-flow > .card {
+  overflow-y: auto;
+}
+
+@media (max-width: 1180px) {
+  .detail-page .workspace-body {
+    display: block;
+    overflow: visible;
+    padding-bottom: 0;
+  }
+
+  .detail-page .workspace-body > .card {
+    flex: none;
+    overflow: visible;
+  }
+
+  .detail-page .workspace-body.view-stages > .card > .flow-card {
+    flex: none;
+    overflow: visible;
+  }
+
+  .detail-page .workspace-body .team-editor-list,
+  .detail-page .workspace-body .slot-editor-list,
+  .detail-page .workspace-body .match-editor-list {
+    overflow: visible;
+    padding-right: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .main:has(.detail-page) {
+    overflow: auto;
+  }
+
+  .detail-page {
+    height: auto;
+    overflow: visible;
+  }
+
+  .detail-page .editor-panel {
+    flex: none;
+    overflow: visible;
+  }
+
+  .detail-page .editor-fieldset {
+    display: block;
+  }
+
+  .detail-page .workspace-grid {
+    flex: none;
+    grid-template-rows: none;
+  }
+
+  .detail-page .workspace-body {
+    overflow: visible;
+    padding-bottom: 0;
+  }
 }

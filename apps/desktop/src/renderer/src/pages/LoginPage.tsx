@@ -31,7 +31,9 @@ export function LoginPage() {
     | null
   >(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [mayumiStatus, setMayumiStatus] = useState<MayumiSessionStatus | null>(null);
+  const [mayumiStatus, setMayumiStatus] = useState<
+    MayumiSessionStatus | null | undefined
+  >(undefined);
 
   const user = model.state?.user ?? null;
   const userId = user?.userId ?? null;
@@ -42,7 +44,10 @@ export function LoginPage() {
   useEffect(() => {
     void (async () => {
       setHasPassword(await window.osmaRef.app.hasIrcPassword());
-      void window.osmaRef.mayumi.status().then(setMayumiStatus).catch(() => undefined);
+      void window.osmaRef.mayumi
+        .status()
+        .then(setMayumiStatus)
+        .catch(() => setMayumiStatus(null));
       await model.refreshAll();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,7 +206,7 @@ export function LoginPage() {
           </div>
           <button
             type="button"
-            className="primary"
+            className="ghost"
             disabled={busy !== null}
             onClick={() => void (user ? logout() : authorize())}
           >
@@ -256,7 +261,7 @@ export function LoginPage() {
             ) : null}
             <button
               type="submit"
-              className="primary"
+              className="ghost"
               disabled={busy !== null || !username.trim() || (!password && !hasPassword)}
             >
               {busy === 'irc' ? t('connecting') : ircConnected ? t('Reconnect') : t('Connect')}
@@ -296,28 +301,32 @@ export function LoginPage() {
         <div className="login-row login-api">
           <span className="login-api-status">
             <span className={`dot${mayumiStatus?.authenticated ? ' connected' : ''}`} />
-            {mayumiStatus?.authenticated
-              ? mayumiStatus.expiresAt
-                ? t('{username} (valid until {date})', {
-                    username: mayumiStatus.username ?? t('authorized'),
-                    date: formatExpiry(mayumiStatus.expiresAt),
-                  })
-                : (mayumiStatus.username ?? t('authorized'))
-              : t('Sign in to Mayumi in the popup window')}
+            {mayumiStatus === undefined
+              ? t('loading Mayumi…')
+              : mayumiStatus?.authenticated
+                ? mayumiStatus.expiresAt
+                  ? t('{username} (valid until {date})', {
+                      username: mayumiStatus.username ?? t('authorized'),
+                      date: formatExpiry(mayumiStatus.expiresAt),
+                    })
+                  : (mayumiStatus.username ?? t('authorized'))
+                : t('Sign in to Mayumi in the popup window')}
           </span>
           <button
             type="button"
-            className={mayumiStatus?.authenticated ? 'ghost' : 'primary'}
-            disabled={busy !== null}
+            className="ghost"
+            disabled={busy !== null || mayumiStatus === undefined}
             onClick={() => void (mayumiStatus?.authenticated ? logoutMayumi() : loginMayumi())}
           >
             {busy === 'mayumi'
               ? t('waiting for browser…')
               : busy === 'mayumi-logout'
                 ? '…'
-                : mayumiStatus?.authenticated
-                  ? t('Log out')
-                  : t('Login')}
+                : mayumiStatus === undefined
+                  ? '…'
+                  : mayumiStatus?.authenticated
+                    ? t('Log out')
+                    : t('Login')}
           </button>
         </div>
       </Section>

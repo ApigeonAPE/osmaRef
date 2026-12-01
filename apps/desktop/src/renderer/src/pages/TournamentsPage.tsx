@@ -428,7 +428,7 @@ export function TournamentsPage() {
     draft?.stages.find((stage) => stage.id === activeStageId) ?? draft?.stages[0] ?? null;
 
   return (
-    <div className="page">
+    <div className={`page tournaments-page${selectedId !== null ? ' detail-page' : ''}`}>
                   
       {selectedId !== null && draft ? (
         <>
@@ -495,7 +495,7 @@ export function TournamentsPage() {
                     ))}
                   </nav>
 
-                  <div className="workspace-body">
+                  <div className={`workspace-body view-${workspaceView}`}>
                     {workspaceView === 'basics' ? (
                       <Section title={t('Basics')}>
                         <div className="form-grid">

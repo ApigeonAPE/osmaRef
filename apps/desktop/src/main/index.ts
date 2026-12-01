@@ -12,6 +12,7 @@ import { ConnectionManager } from './connections';
 import { TournamentImporter } from './importer';
 import { MayumiClient } from './mayumi-client';
 import { MayumiSession } from './mayumi-session';
+import { MayumiSync } from './mayumi-sync';
 import { AppLogger } from './logger';
 import { registerIpc } from './ipc';
 import { CoverCache, COVER_SCHEME } from './covers';
@@ -97,6 +98,7 @@ async function bootstrap(): Promise<void> {
   });
   const mayumi = new MayumiClient();
   const mayumiSession = new MayumiSession(() => mainWindow);
+  const mayumiSync = new MayumiSync({ session: mayumiSession, store });
   const importer = new TournamentImporter(store, logger, mayumi);
   const covers = new CoverCache(join(userData, 'covers'));
   covers.register();
@@ -115,6 +117,7 @@ async function bootstrap(): Promise<void> {
     importer,
     mayumi,
     mayumiSession,
+    mayumiSync,
     covers,
     updates,
     winby,
