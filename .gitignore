@@ -25,3 +25,4 @@ AGENTS.md
 PATH.txt
 .tmp-db/
 .tmp-build/
+for-test/private
