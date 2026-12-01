@@ -54,7 +54,7 @@ interface SqliteDatabase {
 type SqliteConstructor = new (path: string) => SqliteDatabase;
 
 /** Current persistent shape for tournaments and sessions. */
-const STORE_DATA_VERSION = 4;
+const STORE_DATA_VERSION = 5;
 
 /**
  * SQLite-backed store with a JSON fallback.
@@ -131,11 +131,22 @@ class SqliteStore implements AppStore {
     const row = this.db.prepare('PRAGMA user_version').get();
     const dataVersion = Number(row?.['user_version'] ?? 0);
     if (dataVersion < STORE_DATA_VERSION) {
-      // The user explicitly chose to discard old tournament configs and
-      // sessions on this development-only model break. Keep runtime logs and
-      // lobby logs, which have independent retention policies.
+      // v7 changed the tournament configuration model. Older rows cannot be
+      // parsed, so they are discarded on this one-time upgrade; runtime logs
+      // and lobby logs keep their independent retention policies.
+      const upgraded = dataVersion > 0;
       this.db.exec('DELETE FROM tournaments; DELETE FROM sessions;');
       this.db.exec(`PRAGMA user_version = ${STORE_DATA_VERSION};`);
+      if (upgraded) {
+        this.appendRuntimeLog({
+          id: `upgrade_${Date.now()}`,
+          at: new Date().toISOString(),
+          level: 'warn',
+          scope: 'store',
+          message: `upgraded store data to v${STORE_DATA_VERSION}; tournaments and sessions from older versions were discarded`,
+          details: null,
+        });
+      }
     }
   }
 
@@ -417,10 +428,21 @@ class JsonStore implements AppStore {
         this.state.lobbyLogSessions = parsed.lobbyLogSessions ?? [];
         this.state.migrations = parsed.migrations ?? [];
         if ((parsed.dataVersion ?? 0) < STORE_DATA_VERSION) {
-          // Match the SQLite v3 upgrade: old tournament configs and sessions
-          // are intentionally discarded, but both log collections survive.
+          // Match the SQLite upgrade: tournaments and sessions from older
+          // versions are discarded, both log collections survive.
+          const upgraded = (parsed.dataVersion ?? 0) > 0;
           this.state.tournaments = [];
           this.state.sessions = [];
+          if (upgraded) {
+            this.state.runtimeLogs.push({
+              id: `upgrade_${Date.now()}`,
+              at: new Date().toISOString(),
+              level: 'warn',
+              scope: 'store',
+              message: `upgraded store data to v${STORE_DATA_VERSION}; tournaments and sessions from older versions were discarded`,
+              details: null,
+            });
+          }
           this.scheduleSave();
         } else {
           this.state.tournaments = parsed.tournaments ?? [];

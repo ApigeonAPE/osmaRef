@@ -8,13 +8,14 @@ import { BUILTIN_WIN_BY_RULE_ID } from './winby';
  * declarative: every other rule (messaging, flows) is data that the domain
  * layer interprets.
  *
- * v5 moves the room win condition to the stage and replaces the internal
- * scoring scheme with a Win-by rule id. v4 owned the platform at the
- * tournament root, stored phase-based match flows and stage ban/protect
- * counts, and kept match IDs independent of their displayed order.
+ * v7 removes the legacy stage ban/protect counts and the `useStageCount`
+ * phase switch. Every flow phase carries its own `countPerTeam`, pick phases
+ * no longer accept `null`, and pick counts are the regulation maps per team:
+ * `bestOf = 2 × picks + 1`, with the tiebreaker as an extra map. Files written
+ * by older versions are rejected.
  */
 
-export const TOURNAMENT_SCHEMA_VERSION = 6 as const;
+export const TOURNAMENT_SCHEMA_VERSION = 7 as const;
 
 /**
  * Tournament ids are six random characters: digits plus lower-case letters
@@ -230,21 +231,17 @@ export type MappoolSlot = z.infer<typeof MappoolSlotSchema>;
 export const FlowActionSchema = z.enum(['protect', 'ban', 'pick']);
 export type FlowAction = z.infer<typeof FlowActionSchema>;
 
-export const FlowPhaseOrderSchema = z.preprocess(
-  (value) => (value === 'alternate' ? 'abab' : value === 'sequential' ? 'aabb' : value),
-  z.enum(['abab', 'aabb', 'abba']),
-);
+export const FlowPhaseOrderSchema = z.enum(['abab', 'aabb', 'abba']);
 export type FlowPhaseOrder = z.infer<typeof FlowPhaseOrderSchema>;
 
 /**
  * A flow phase. `countPerTeam` is the number of actions each team gets.
- * Picks may set it explicitly; when null the runtime falls back to
- * `ceil(bestOf / 2)` for legacy flows.
+ * One pick per team is a best-of-three; the tiebreaker is an extra map.
  */
 export const FlowPhaseSchema = z.object({
   id: IdSchema,
   action: FlowActionSchema,
-  countPerTeam: z.number().int().min(1).max(10).nullable().default(1),
+  countPerTeam: z.number().int().min(1).max(15),
   phaseOrder: FlowPhaseOrderSchema.default('abab'),
 });
 export type FlowPhase = z.infer<typeof FlowPhaseSchema>;
@@ -306,10 +303,6 @@ export const StageSchema = z
     type: StageTypeSchema,
     groups: z.array(StageGroupSchema).default([]),
     bestOf: z.number().int().min(1).max(31),
-    /** Legacy stage counts; flows now carry counts on their phases. */
-    bans: z.number().int().min(0).max(10).default(0),
-    /** Legacy stage counts; flows now carry counts on their phases. */
-    protects: z.number().int().min(0).max(10).default(0),
     /** Room win condition applied when this stage creates a stable room. */
     winCondition: RoomWinConditionSchema.default('score'),
     /** Global Win-by rule used to decide each beatmap. */
@@ -694,107 +687,11 @@ export const KNOWN_MODS = [
   'NONE',
 ] as const;
 
-/**
- * Parses v2 and migrates v1 documents (stages + mappools + flows) on the fly.
- * Migration keeps the stage id as the round id so matches remain resolvable.
- */
+/** Parses a v7 tournament document. Older documents are rejected. */
 export function parseTournament(input: unknown) {
-  return TournamentSchema.safeParse(migrateTournament(input));
+  return TournamentSchema.safeParse(input);
 }
 
-function migrateMatchResult(input: Record<string, unknown>): Record<string, unknown> {
-  const roomIds = Array.isArray(input.roomIds)
-    ? input.roomIds.filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0)
-    : [];
-  const legacyRoomId =
-    typeof input.roomId === 'number' && Number.isInteger(input.roomId) && input.roomId > 0
-      ? input.roomId
-      : null;
-  const merged =
-    legacyRoomId !== null && !roomIds.includes(legacyRoomId) ? [...roomIds, legacyRoomId] : roomIds;
-  const requested =
-    typeof input.activeRoomId === 'number' && merged.includes(input.activeRoomId)
-      ? input.activeRoomId
-      : null;
-  const next: Record<string, unknown> = { ...input };
-  delete next.roomId;
-  next.roomIds = merged;
-  next.activeRoomId = requested ?? legacyRoomId ?? merged[merged.length - 1] ?? null;
-  return next;
-}
-
-export function migrateTournament(input: unknown): unknown {
-  if (!isRecord(input)) return input;
-  if (input.schemaVersion !== 4 && input.schemaVersion !== TOURNAMENT_SCHEMA_VERSION) {
-    return input;
-  }
-  const version = input.schemaVersion;
-  const platform: Platform = input.platform === 'lazer' ? 'lazer' : 'stable';
-  const stages = Array.isArray(input.stages)
-    ? input.stages.map((stage) => {
-        if (!isRecord(stage)) return stage;
-        const legacyMatches = Array.isArray(stage.matches) ? stage.matches : [];
-        const firstMatch = legacyMatches.find(isRecord);
-        const legacyCondition =
-          version === 4 && firstMatch && typeof firstMatch.winCondition === 'string'
-            ? (firstMatch.winCondition as RoomWinCondition)
-            : null;
-        const rawCondition =
-          typeof stage.winCondition === 'string'
-            ? stage.winCondition
-            : legacyCondition;
-        const parsedCondition = RoomWinConditionSchema.safeParse(rawCondition);
-        const winCondition = parsedCondition.success ? parsedCondition.data : 'score';
-        const nextStage: Record<string, unknown> = { ...stage };
-        delete nextStage.scoringScheme;
-        nextStage.winCondition = winCondition;
-        nextStage.winByRuleId =
-          typeof stage.winByRuleId === 'string' && stage.winByRuleId.length > 0
-            ? stage.winByRuleId
-            : BUILTIN_WIN_BY_RULE_ID;
-        nextStage.slots = Array.isArray(stage.slots)
-          ? stage.slots.map((slot) => {
-              if (!isRecord(slot)) return slot;
-              const nextSlot = { ...slot };
-              delete nextSlot.winCondition;
-              delete nextSlot.winConditionWinner;
-              if (platform === 'stable' && nextSlot.freestyle === true && nextSlot.freemod === undefined) {
-                nextSlot.freemod = true;
-                nextSlot.freestyle = false;
-              }
-              return nextSlot;
-            })
-          : stage.slots;
-        nextStage.matches = Array.isArray(stage.matches)
-          ? stage.matches.map((match) => {
-              if (!isRecord(match)) return match;
-              const nextMatch = { ...match };
-              delete nextMatch.winCondition;
-              if (isRecord(match.result)) nextMatch.result = migrateMatchResult(match.result);
-              return {
-                ...nextMatch,
-                roomMode:
-                  typeof match.roomMode === 'string'
-                    ? normalizeRoomMode(platform, match.roomMode as MatchType)
-                    : match.roomMode,
-              };
-            })
-          : stage.matches;
-        return nextStage;
-      })
-    : input.stages;
-  return {
-    ...input,
-    schemaVersion: TOURNAMENT_SCHEMA_VERSION,
-    platform,
-    stages,
-    automation: input.automation,
-    abbreviation:
-      typeof input.abbreviation === 'string'
-        ? normalizeAbbreviation(input.abbreviation)
-        : input.abbreviation,
-  };
-}
 export function createEmptyTournament(name: string, now = new Date()): Tournament {
   const timestamp = now.toISOString();
   return {
@@ -817,8 +714,6 @@ export function createEmptyTournament(name: string, now = new Date()): Tournamen
         type: 'knockout',
         groups: [],
         bestOf: 9,
-        bans: 1,
-        protects: 0,
         winCondition: 'score_v2',
         winByRuleId: BUILTIN_WIN_BY_RULE_ID,
         slots: [],
@@ -917,6 +812,3 @@ export function findSlotByLabel(
   return stage.slots.find((slot) => normalizeSlotLabel(slot.label) === normalized);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}

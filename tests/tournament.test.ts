@@ -66,7 +66,7 @@ describe('room names', () => {
   });
 });
 
-describe('tournament schema (stages v4)', () => {
+describe('tournament schema', () => {
   it('accepts a freshly created tournament', () => {
     const tournament = createEmptyTournament('Test Cup');
     const parsed = TournamentSchema.safeParse(tournament);
@@ -79,7 +79,6 @@ describe('tournament schema (stages v4)', () => {
       'ban',
       'pick',
     ]);
-    expect(parsed.data.stages[0]?.bans).toBe(1);
     expect(parsed.data.stages[0]?.flow.phases[1]?.countPerTeam).toBe(4);
     expect(parsed.data.teams[0]).not.toHaveProperty('color');
     expect(parsed.data.teams.map((team) => team.id)).toEqual([0, 1]);
@@ -253,23 +252,9 @@ describe('platform room options', () => {
     expect(parsed.data.stages[0]?.winCondition).toBe('score');
   });
 
-  it('migrates a stored lazer room condition without applying it', () => {
+  it('rejects documents from older schema versions', () => {
     const tournament = createEmptyTournament('Lazer Cup');
-    tournament.platform = 'lazer';
-    tournament.stages[0]!.matches.push(twoTeamMatch());
-    const raw = JSON.parse(JSON.stringify(tournament)) as {
-      schemaVersion: number;
-      stages: { winCondition?: string; winByRuleId?: string; matches: { winCondition?: string }[] }[];
-    };
-    raw.schemaVersion = 4;
-    const stage = raw.stages[0]!;
-    delete stage.winCondition;
-    delete stage.winByRuleId;
-    stage.matches[0]!.winCondition = 'score_v2';
-    const parsed = parseTournament(raw);
-    expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    expect(parsed.data.stages[0]?.winCondition).toBe('score_v2');
+    expect(parseTournament({ ...tournament, schemaVersion: 6 }).success).toBe(false);
   });
 
   it('accepts all room options on stable', () => {
@@ -343,8 +328,8 @@ describe('teams, groups and captains', () => {
 });
 
 describe('legacy documents', () => {
-  it('does not silently migrate v1/v2/v3 tournaments', () => {
-    for (const schemaVersion of [1, 2, 3]) {
+  it('does not migrate any pre-v7 tournament', () => {
+    for (const schemaVersion of [1, 2, 3, 4, 5, 6]) {
       const legacy = {
         schemaVersion,
         id: 'legacy',
@@ -354,17 +339,6 @@ describe('legacy documents', () => {
       };
       expect(parseTournament(legacy).success).toBe(false);
     }
-  });
-
-  it('normalises hand-edited v4 abbreviations while loading', () => {
-    const stored = {
-      ...createEmptyTournament('Legacy Cup'),
-      abbreviation: 'a-very-long-abbreviation',
-    };
-    const parsed = parseTournament(stored);
-    expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    expect(parsed.data.abbreviation).toBe('A-VERY-LON');
   });
 });
 
@@ -413,7 +387,7 @@ describe('match flow phases', () => {
     expect(TournamentSchema.safeParse(tournament).success).toBe(false);
   });
 
-  it('accepts sequential ban phases', () => {
+  it('accepts AABB ban phases', () => {
     const tournament = createEmptyTournament('Phase Cup');
     tournament.stages[0]!.flow.phases[0]!.phaseOrder = 'aabb';
     expect(TournamentSchema.safeParse(tournament).success).toBe(true);

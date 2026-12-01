@@ -34,7 +34,7 @@ export class DomainError extends Error {
 }
 
 export function createSession(input: CreateSessionInput, flow: MatchFlow): MatchSession {
-  const queue = buildActionQueue(flow, input.bestOf, input.teamOneId, input.teamTwoId);
+  const queue = buildActionQueue(flow, input.teamOneId, input.teamTwoId);
   const session: MatchSession = {
     id: input.id,
     tournamentId: input.tournamentId,

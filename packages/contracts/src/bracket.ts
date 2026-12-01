@@ -247,12 +247,10 @@ export function convertBracketToTournament(
       type: 'knockout',
       groups: [],
       bestOf,
-      bans,
-      protects: 0,
       winCondition: tournament.platform === 'lazer' ? 'score' : 'score_v2',
       winByRuleId: BUILTIN_WIN_BY_RULE_ID,
       slots: buildSlots(raw.Beatmaps ?? [], id, stageName, tournament.mode, tournament.platform, notes),
-      flow: buildFlow(id, stageName, bans, notes),
+      flow: buildFlow(id, stageName, bans, bestOf),
       matches: [],
     };
     stages.push(stage);
@@ -469,7 +467,7 @@ function buildFlow(
   stageId: string,
   stageName: string,
   bans: number,
-  notes: string[],
+  bestOf: number,
 ): MatchFlow {
   const phases: FlowPhase[] = [];
   if (bans > 0) {
@@ -483,7 +481,7 @@ function buildFlow(
   phases.push({
     id: `phase_pick_${stageId}`,
     action: 'pick',
-    countPerTeam: null,
+    countPerTeam: Math.max(1, Math.floor((bestOf - 1) / 2)),
     phaseOrder: 'abab',
   });
   return { id: `flow_${stageId}`, name: `${stageName} flow`.slice(0, 64), phases, triggers: [] };

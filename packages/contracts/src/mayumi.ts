@@ -275,7 +275,7 @@ function slotRuleset(category: string, mode: TournamentMode): RulesetId | null {
   return MODE_RULESET[mode];
 }
 
-function buildFlow(stageId: string, stageName: string, bans: number): MatchFlow {
+function buildFlow(stageId: string, stageName: string, bans: number, bestOf: number): MatchFlow {
   const phases: MatchFlow['phases'] = [];
   if (bans > 0) {
     phases.push({
@@ -288,7 +288,7 @@ function buildFlow(stageId: string, stageName: string, bans: number): MatchFlow 
   phases.push({
     id: `phase_pick_${stageId}`.slice(0, 128),
     action: 'pick',
-    countPerTeam: null,
+    countPerTeam: Math.max(1, Math.floor((bestOf - 1) / 2)),
     phaseOrder: 'abab',
   });
   return {
@@ -616,12 +616,10 @@ export function convertMayumiToTournament(
       type: 'knockout',
       groups: [],
       bestOf,
-      bans,
-      protects: 0,
       winCondition: options.platform === 'lazer' ? 'score' : 'score_v2',
       winByRuleId: BUILTIN_WIN_BY_RULE_ID,
       slots,
-      flow: buildFlow(id, stageName, bans),
+      flow: buildFlow(id, stageName, bans, bestOf),
       matches: [],
     };
     stages.push(stage);

@@ -3,18 +3,17 @@ import type { MatchFlow, PendingAction, TeamSide } from '@osmaref/contracts';
 /**
  * Expands a phase-based flow into a flat action queue.
  *
- * Each phase expands to `countPerTeam` actions per team. Legacy pick phases
- * without a count fall back to `ceil(bestOf / 2)`.
+ * Each phase expands to its own `countPerTeam` actions per team. Pick counts
+ * are the regulation maps per team; the tiebreaker is an extra map.
  */
 export function buildActionQueue(
   flow: MatchFlow,
-  bestOf: number,
   teamOneId: string,
   teamTwoId: string,
 ): PendingAction[] {
   const actions: PendingAction[] = [];
   for (const phase of flow.phases) {
-    const count = phaseCount(phase, bestOf);
+    const count = phase.countPerTeam;
     if (count <= 0) continue;
     const sides: TeamSide[] = [];
     if (phase.phaseOrder === 'aabb') {
@@ -35,13 +34,6 @@ export function buildActionQueue(
     });
   }
   return actions;
-}
-
-function phaseCount(phase: MatchFlow['phases'][number], bestOf: number): number {
-  if (phase.action === 'pick') {
-    return phase.countPerTeam ?? Math.max(1, Math.floor((bestOf - 1) / 2));
-  }
-  return phase.countPerTeam ?? 0;
 }
 
 function makeAction(

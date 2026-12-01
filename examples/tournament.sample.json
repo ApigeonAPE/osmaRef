@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 7,
   "id": "revsv0",
   "name": "osmaRef Invitational",
   "abbreviation": "OI",
@@ -76,8 +76,6 @@
         }
       ],
       "bestOf": 9,
-      "bans": 1,
-      "protects": 0,
       "slots": [
         {
           "id": "slot_nm1",
@@ -87,9 +85,7 @@
           "rulesetId": null,
           "requiredMods": [],
           "allowedMods": [],
-          "freestyle": false,
-          "winCondition": null,
-          "winConditionWinner": null
+          "freestyle": false
         },
         {
           "id": "slot_hd1",
@@ -101,9 +97,7 @@
             "HD"
           ],
           "allowedMods": [],
-          "freestyle": false,
-          "winCondition": null,
-          "winConditionWinner": null
+          "freestyle": false
         },
         {
           "id": "slot_tb",
@@ -113,9 +107,7 @@
           "rulesetId": null,
           "requiredMods": [],
           "allowedMods": [],
-          "freestyle": false,
-          "winCondition": null,
-          "winConditionWinner": null
+          "freestyle": false
         }
       ],
       "flow": {
@@ -126,15 +118,13 @@
             "id": "phase_ban",
             "action": "ban",
             "countPerTeam": 1,
-            "useStageCount": true,
-            "phaseOrder": "alternate"
+            "phaseOrder": "abab"
           },
           {
             "id": "phase_pick",
             "action": "pick",
-            "countPerTeam": null,
-            "useStageCount": false,
-            "phaseOrder": "alternate"
+            "countPerTeam": 4,
+            "phaseOrder": "abab"
           }
         ],
         "triggers": []
@@ -191,8 +181,6 @@
       "type": "knockout",
       "groups": [],
       "bestOf": 11,
-      "bans": 1,
-      "protects": 1,
       "slots": [
         {
           "id": "slot_nm1_ko",
@@ -202,9 +190,7 @@
           "rulesetId": null,
           "requiredMods": [],
           "allowedMods": [],
-          "freestyle": false,
-          "winCondition": null,
-          "winConditionWinner": null
+          "freestyle": false
         },
         {
           "id": "slot_dt1_ko",
@@ -216,9 +202,7 @@
             "DT"
           ],
           "allowedMods": [],
-          "freestyle": false,
-          "winCondition": null,
-          "winConditionWinner": null
+          "freestyle": false
         },
         {
           "id": "slot_tb_ko",
@@ -228,9 +212,7 @@
           "rulesetId": null,
           "requiredMods": [],
           "allowedMods": [],
-          "freestyle": false,
-          "winCondition": null,
-          "winConditionWinner": null
+          "freestyle": false
         }
       ],
       "flow": {
@@ -241,22 +223,19 @@
             "id": "phase_protect_ko",
             "action": "protect",
             "countPerTeam": 1,
-            "useStageCount": true,
-            "phaseOrder": "alternate"
+            "phaseOrder": "abab"
           },
           {
             "id": "phase_ban_ko",
             "action": "ban",
             "countPerTeam": 1,
-            "useStageCount": true,
-            "phaseOrder": "alternate"
+            "phaseOrder": "abab"
           },
           {
             "id": "phase_pick_ko",
             "action": "pick",
-            "countPerTeam": null,
-            "useStageCount": false,
-            "phaseOrder": "alternate"
+            "countPerTeam": 5,
+            "phaseOrder": "abab"
           }
         ],
         "triggers": [
@@ -304,7 +283,10 @@
     "match_created": [],
     "beatmap_started": [],
     "beatmap_completed": [
-      "{{team_red}} {{score_red}} - {{score_blue}} {{team_blue}} ({{slot}})"
+      {
+        "type": "chat",
+        "template": "{{team_red}} {{score_red}} - {{score_blue}} {{team_blue}} ({{slot}})"
+      }
     ],
     "match_finished": [],
     "action_applied": []

@@ -54,7 +54,7 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
       {
         id: 'phase_quick_pick',
         action: 'pick',
-        countPerTeam: null,
+        countPerTeam: Math.max(1, Math.floor((bestOf - 1) / 2)),
         phaseOrder: 'abab',
       },
     ],
@@ -78,8 +78,6 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
     type: 'knockout',
     groups: [],
     bestOf,
-    bans: 0,
-    protects: 0,
     winCondition: roomWinCondition,
     winByRuleId: BUILTIN_WIN_BY_RULE_ID,
     slots: beatmapId

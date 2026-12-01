@@ -107,7 +107,6 @@ describe('Mayumi import', () => {
     expect(stage.name).toBe('Quarterfinal');
     expect(stage.type).toBe('knockout');
     expect(stage.bestOf).toBe(7);
-    expect(stage.bans).toBe(0);
     expect(stage.slots.map((slot) => slot.label)).toEqual(['NM1', 'NM2', 'TB', 'FM']);
     expect(stage.slots[0]!.beatmap?.title).toBe('Song One');
     expect(stage.matches).toHaveLength(1);
@@ -126,7 +125,6 @@ describe('Mayumi import', () => {
     const { tournament } = convertMayumiToTournament(base(), { platform: 'stable' });
     parse(tournament);
     expect(tournament.stages[0]!.bestOf).toBe(7);
-    expect(tournament.stages[0]!.bans).toBe(0);
   });
 
   it('maps FM by platform', () => {
@@ -200,7 +198,6 @@ describe('Mayumi import', () => {
     );
     parse(tournament);
     expect(tournament.stages[0]!.bestOf).toBe(7);
-    expect(tournament.stages[0]!.bans).toBe(0);
     expect(notes.some((note) => note.includes('adjusted to 7'))).toBe(true);
   });
 

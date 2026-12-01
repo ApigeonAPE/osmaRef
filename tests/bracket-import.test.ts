@@ -90,13 +90,11 @@ describe('osu! tournament bracket import', () => {
     expect(tiebreaker?.requiredMods).toEqual([]);
   });
 
-  it('derives phase-based flows and stage ban counts from the bracket', () => {
+  it('derives phase-based flows from the bracket', () => {
     const first = tournament.stages[0]!;
-    expect(first.bans).toBe(1);
     expect(first.flow.phases.map((phase) => phase.action)).toEqual(['ban', 'pick']);
     expect(first.flow.phases[0]?.countPerTeam).toBe(1);
-    expect(first.flow.phases[1]?.countPerTeam).toBeNull();
-    expect(tournament.stages[3]!.bans).toBe(1);
+    expect(first.flow.phases[1]?.countPerTeam).toBe(2);
     expect(tournament.platform).toBe('stable');
   });
 

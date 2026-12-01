@@ -42,13 +42,16 @@ describe('store data upgrade', () => {
     const second = await createAppStore(dir);
     expect(second.listTournaments()).toEqual([]);
     expect(second.listSessions()).toEqual([]);
-    expect(second.listRuntimeLogs().map((entry) => entry.message)).toEqual([
+    expect(second.listRuntimeLogs().map((entry) => entry.message)).toContain(
       'kept across the upgrade',
-    ]);
+    );
+    expect(
+      second.listRuntimeLogs().some((entry) => entry.message.includes('discarded')),
+    ).toBe(true);
     second.close();
 
     const check = new DatabaseSync(join(dir, 'osmaRef.db'));
-    expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(4);
+    expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(5);
     check.close();
   });
 
@@ -74,7 +77,7 @@ describe('store data upgrade', () => {
         {
           id: 'pick',
           action: 'pick',
-          countPerTeam: null,
+          countPerTeam: 1,
           phaseOrder: 'abab',
         },
       ],

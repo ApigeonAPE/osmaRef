@@ -23,7 +23,7 @@ describe('quick room configuration', () => {
     const stage = tournament.stages[0]!;
     expect(stage.slots[0]?.beatmapId).toBe(658127);
     expect(stage.flow.phases.map((phase) => phase.action)).toEqual(['pick']);
-    expect(stage.flow.phases[0]?.countPerTeam).toBeNull();
+    expect(stage.flow.phases[0]?.countPerTeam).toBe(4);
     expect(stage.bestOf).toBe(9);
     expect(tournament.source).toBeNull();
     const match = stage.matches[0]!;

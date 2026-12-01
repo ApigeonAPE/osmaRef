@@ -7,7 +7,6 @@ import {
   RulesetIdSchema,
   TournamentSchema,
   TransportKindSchema,
-  migrateTournament,
   type Tournament,
 } from './tournament';
 
@@ -116,13 +115,7 @@ export const MatchSessionSchema = z.object({
    * Set for ad-hoc rooms that have no stored tournament, and available to any
    * session that wants a frozen copy of its configuration.
    */
-  configSnapshot: z
-    .preprocess(
-      (value) => (value == null ? null : migrateTournament(value)),
-      TournamentSchema.nullable(),
-    )
-    .nullable()
-    .default(null),
+  configSnapshot: TournamentSchema.nullable().default(null),
   /** Frozen Win-by rule used by this session. */
   winBy: WinByRuleSnapshotSchema.nullable().default(null),
   rulesetId: RulesetIdSchema.default(0),

@@ -1085,8 +1085,6 @@ function StagesEditor({
         type: 'knockout',
         groups: [],
         bestOf: 9,
-        bans: 1,
-        protects: 0,
         winCondition: 'score_v2',
         winByRuleId: BUILTIN_WIN_BY_RULE_ID,
         slots: [],
@@ -1572,9 +1570,8 @@ function FlowEditor({
   const flowTotals = stage.flow.phases.reduce(
     (totals, phase) => {
       if (phase.action === 'pick') return totals;
-      const perTeam = phase.countPerTeam ?? 0;
-      if (phase.action === 'ban') totals.bans += perTeam;
-      else totals.protects += perTeam;
+      if (phase.action === 'ban') totals.bans += phase.countPerTeam;
+      else totals.protects += phase.countPerTeam;
       return totals;
     },
     { bans: 0, protects: 0 },
@@ -1591,13 +1588,13 @@ function FlowEditor({
     });
   };
 
-  const pickCount = (target: { flow: { phases: { action: string; countPerTeam: number | null }[] } }) =>
+  const pickCount = (target: { flow: { phases: { action: string; countPerTeam: number }[] } }) =>
     target.flow.phases
       .filter((item) => item.action === 'pick')
-      .reduce((sum, item) => sum + (item.countPerTeam ?? 0), 0);
+      .reduce((sum, item) => sum + item.countPerTeam, 0);
 
-  /** Picks are per team: one pick means BO3, two picks BO5 (a tie goes to TB). */
-  const syncBestOf = (target: { bestOf: number; flow: { phases: { action: string; countPerTeam: number | null }[] } }) => {
+  /** Picks are per team: one pick means BO3, two picks BO5; the tiebreaker is an extra map. */
+  const syncBestOf = (target: { bestOf: number; flow: { phases: { action: string; countPerTeam: number }[] } }) => {
     const picks = pickCount(target);
     target.bestOf = Math.max(1, Math.min(31, picks * 2 + 1));
   };
@@ -1679,9 +1676,6 @@ function FlowEditor({
                 const target = next.stages[stageIndex]!.flow.phases[phaseIndex]!;
                 const action = event.target.value as 'protect' | 'ban' | 'pick';
                 target.action = action;
-                if (target.countPerTeam === null) {
-                  target.countPerTeam = 1;
-                }
               })
             }
           >
@@ -1693,12 +1687,12 @@ function FlowEditor({
           <input
             type="number"
             min={1}
-            max={10}
-            value={phase.countPerTeam ?? 1}
+            max={15}
+            value={phase.countPerTeam}
             onChange={(event) =>
               setPhaseCount(
                 phaseIndex,
-                Math.max(1, Math.min(10, Number(event.target.value) || 1)),
+                Math.max(1, Math.min(15, Number(event.target.value) || 1)),
               )
             }
           />

@@ -40,7 +40,7 @@ const flow: MatchFlow = {
     {
       id: 'phase_pick',
       action: 'pick',
-      countPerTeam: null,
+      countPerTeam: 1,
       phaseOrder: 'abab',
     },
   ],
@@ -89,23 +89,18 @@ function result(winner: 'team_one' | 'team_two', slot: string, second: number): 
 
 describe('flow expansion', () => {
   it('alternates both teams for every phase', () => {
-    const queue = buildActionQueue(flow, 3, TEAM_ONE, TEAM_TWO);
+    const queue = buildActionQueue(flow, TEAM_ONE, TEAM_TWO);
     expect(queue.slice(0, 2).map((action) => action.side)).toEqual(['team_one', 'team_two']);
     expect(queue[0]?.kind).toBe('ban');
     expect(queue[2]?.kind).toBe('pick');
   });
 
-  it('falls back to the best-of for legacy pick phases', () => {
-    const queue = buildActionQueue(flow, 5, TEAM_ONE, TEAM_TWO);
+  it('expands pick phases from their phase count', () => {
+    const queue = buildActionQueue(flow, TEAM_ONE, TEAM_TWO);
     const picks = queue.filter((action) => action.kind === 'pick');
-    expect(picks).toHaveLength(4);
-    expect(picks[0]?.count).toBe(2);
-    expect(picks.map((action) => action.side)).toEqual([
-      'team_one',
-      'team_two',
-      'team_one',
-      'team_two',
-    ]);
+    expect(picks).toHaveLength(2);
+    expect(picks[0]?.count).toBe(1);
+    expect(picks.map((action) => action.side)).toEqual(['team_one', 'team_two']);
   });
 
   it('uses the phase ban count for every team', () => {
@@ -123,7 +118,6 @@ describe('flow expansion', () => {
         ],
         triggers: [],
       },
-      9,
       TEAM_ONE,
       TEAM_TWO,
     );
@@ -146,7 +140,6 @@ describe('flow expansion', () => {
         ],
         triggers: [],
       },
-      3,
       TEAM_ONE,
       TEAM_TWO,
     );
@@ -173,7 +166,6 @@ describe('flow expansion', () => {
         ],
         triggers: [],
       },
-      3,
       TEAM_ONE,
       TEAM_TWO,
     );
@@ -541,7 +533,7 @@ describe('match state machine', () => {
         {
           id: 'p',
           action: 'pick',
-          countPerTeam: null,
+          countPerTeam: 1,
           phaseOrder: 'abab',
         },
       ],
@@ -617,7 +609,7 @@ describe('protect', () => {
         {
           id: 'pick',
           action: 'pick',
-          countPerTeam: null,
+          countPerTeam: 1,
           phaseOrder: 'abab',
         },
       ],
@@ -694,7 +686,7 @@ describe('protect', () => {
         {
           id: 'p',
           action: 'pick',
-          countPerTeam: null,
+          countPerTeam: 2,
           phaseOrder: 'abab',
         },
       ],

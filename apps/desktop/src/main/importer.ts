@@ -8,6 +8,7 @@ import {
   createEmptyTournament,
   createTournamentId,
   validateTournamentReferences,
+  TOURNAMENT_SCHEMA_VERSION,
   type ImportPreview,
   type Platform,
   type Tournament,
@@ -179,6 +180,17 @@ export class TournamentImporter {
 }
 
 function parseTournament(raw: unknown): Tournament {
+  const version =
+    typeof raw === 'object' && raw !== null && 'schemaVersion' in raw
+      ? (raw as { schemaVersion?: unknown }).schemaVersion
+      : undefined;
+  if (typeof version === 'number' && version < TOURNAMENT_SCHEMA_VERSION) {
+    throw new Error(
+      `this file was exported by an older version (v${version}); ` +
+        `version ${TOURNAMENT_SCHEMA_VERSION} does not read it. ` +
+        'Re-import the original bracket or Mayumi data instead.',
+    );
+  }
   const parsed = parseTournamentInput(raw);
   if (!parsed.success) {
     if (looksLikeBracket(raw)) {
