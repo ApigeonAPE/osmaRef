@@ -51,7 +51,7 @@ describe('store data upgrade', () => {
     second.close();
 
     const check = new DatabaseSync(join(dir, 'osmaRef.db'));
-    expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(5);
+    expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(6);
     check.close();
   });
 
