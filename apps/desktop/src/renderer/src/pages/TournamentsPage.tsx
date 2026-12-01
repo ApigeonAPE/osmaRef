@@ -7,6 +7,7 @@ import {
   TOURNAMENT_MODES,
   assignSlotLabels,
   normalizeRoomMode,
+  type AutomationTrigger,
   type Platform,
   type RoomWinCondition,
   matchTeamIds,
@@ -2473,6 +2474,18 @@ function WebhooksEditor({
   );
 }
 
+const PRESET_MESSAGES: Record<AutomationTrigger, string[]> = {
+  match_created: [],
+  beatmap_started: [],
+  beatmap_completed: [
+    '{{beatmap}} finished | {{winner}} win by {{mapscore_diff}}',
+    '{{team_red}} score: {{mapscore_red}} | {{team_blue}} score: {{mapscore_blue}}',
+    '{{team_red}} | {{score_red}} - {{score_blue}} | {{team_blue}} \\\\ Next {{action_next}}: {{next_team}}',
+  ],
+  match_finished: ['{{match}} finished | Winner is {{winner}} \\\\ GGWP!'],
+  action_applied: ['{{action_team}} {{action}} {{slot}}'],
+};
+
 function AutomationEditor({
   draft,
   edit,
@@ -2487,15 +2500,32 @@ function AutomationEditor({
     <Section
       title={t('Triggers')}
       actions={
-        <button
-          type="button"
-          className="ghost small help-button"
-          title={t('Help')}
-          aria-label={t('Help')}
-          onClick={() => setHelpOpen(true)}
-        >
-          ?
-        </button>
+        <>
+          <button
+            type="button"
+            className="ghost small"
+            onClick={() =>
+              edit((next) => {
+                for (const trigger of AUTOMATION_TRIGGERS) {
+                  for (const template of PRESET_MESSAGES[trigger]) {
+                    next.automation[trigger].push({ type: 'chat', template });
+                  }
+                }
+              })
+            }
+          >
+            {t('Add presets')}
+          </button>
+          <button
+            type="button"
+            className="ghost small help-button"
+            title={t('Help')}
+            aria-label={t('Help')}
+            onClick={() => setHelpOpen(true)}
+          >
+            ?
+          </button>
+        </>
       }
     >
       {AUTOMATION_TRIGGERS.map((trigger) => (
