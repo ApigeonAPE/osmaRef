@@ -216,6 +216,7 @@ export const zhCN: Record<string, string> = {
   '+ New': '+ 新建',
   'No tournament selected': '未选择赛事',
   Basics: '基本信息',
+  Source: '来源',
   Name: '名称',
   Abbreviation: '缩写',
   Ruleset: '规则集',

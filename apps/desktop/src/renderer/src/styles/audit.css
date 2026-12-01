@@ -389,7 +389,7 @@
 /* Logs page: keep the session list fixed and scroll only the audit body. */
 .page.logs-page {
   height: 100%;
-  padding-bottom: 0;
+  padding-bottom: 12px;
   overflow: hidden;
 }
 
@@ -423,7 +423,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding-bottom: 16px;
+  padding-bottom: 0;
 }
 
 .logs-page .audit-body > .card {

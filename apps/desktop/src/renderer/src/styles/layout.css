@@ -157,7 +157,7 @@
 }
 
 .page {
-  padding: 28px 32px 64px;
+  padding: 28px 32px 12px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -172,7 +172,6 @@
 }
 
 .settings-page .page-head,
-.tournaments-page .page-head,
 .logs-page .page-head {
   position: sticky;
   top: 0;

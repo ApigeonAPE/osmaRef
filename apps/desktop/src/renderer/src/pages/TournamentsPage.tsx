@@ -568,7 +568,7 @@ export function TournamentsPage() {
                             />
                           </Field>
                           <Field label={t('Ruleset')}>
-                            <span className="muted small">
+                            <span>
                               {draft.mode === 'osu'
                                 ? t('Native beatmap mode')
                                 : draft.mode === 'multi'
@@ -576,6 +576,11 @@ export function TournamentsPage() {
                                   : modeLabel(draft.mode)}
                             </span>
                           </Field>
+                          {draft.source?.provider === 'mayumi' ? (
+                            <Field label={t('Source')}>
+                              <span>Mayumi</span>
+                            </Field>
+                          ) : null}
                         </div>
                         <p className="muted small">
                           {t('id {id}, rev {revision}, updated {date}', {

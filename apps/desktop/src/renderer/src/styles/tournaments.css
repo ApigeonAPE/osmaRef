@@ -355,6 +355,35 @@
   background: var(--bg-soft);
 }
 
+.page.tournaments-page:not(.detail-page) {
+  height: 100%;
+  overflow: hidden;
+}
+
+.page.tournaments-page:not(.detail-page) .management-layout {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.page.tournaments-page:not(.detail-page) .management-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.page.tournaments-page:not(.detail-page) .management-content-head {
+  flex: none;
+}
+
+.page.tournaments-page:not(.detail-page) .tournament-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .management-content-head {
   display: flex;
   align-items: baseline;
@@ -891,7 +920,6 @@
 /* Detail page: keep the workspace nav fixed and scroll only the body. */
 .detail-page {
   height: 100%;
-  padding-bottom: 0;
   overflow: hidden;
 }
 
@@ -984,31 +1012,6 @@
 }
 
 @media (max-width: 1180px) {
-  .detail-page .workspace-body {
-    display: block;
-    overflow: visible;
-    padding-bottom: 0;
-  }
-
-  .detail-page .workspace-body > .card {
-    flex: none;
-    overflow: visible;
-  }
-
-  .detail-page .workspace-body.view-stages > .card > .flow-card {
-    flex: none;
-    overflow: visible;
-  }
-
-  .detail-page .workspace-body .team-editor-list,
-  .detail-page .workspace-body .slot-editor-list,
-  .detail-page .workspace-body .match-editor-list {
-    overflow: visible;
-    padding-right: 0;
-  }
-}
-
-@media (max-width: 1180px) {
   .main:has(.detail-page) {
     overflow: auto;
   }
@@ -1033,7 +1036,45 @@
   }
 
   .detail-page .workspace-body {
+    display: block;
     overflow: visible;
     padding-bottom: 0;
+  }
+
+  .detail-page .workspace-body > .card {
+    flex: none;
+    overflow: visible;
+  }
+
+  .detail-page .workspace-body.view-stages > .card > .flow-card {
+    flex: none;
+    overflow: visible;
+  }
+
+  .detail-page .workspace-body .team-editor-list,
+  .detail-page .workspace-body .slot-editor-list,
+  .detail-page .workspace-body .match-editor-list {
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .page.tournaments-page:not(.detail-page) {
+    height: auto;
+    overflow: visible;
+  }
+
+  .page.tournaments-page:not(.detail-page) .management-layout {
+    flex: none;
+    align-items: start;
+  }
+
+  .page.tournaments-page:not(.detail-page) .management-content {
+    display: block;
+    overflow: visible;
+  }
+
+  .page.tournaments-page:not(.detail-page) .tournament-list {
+    overflow: visible;
+    padding-right: 0;
   }
 }
