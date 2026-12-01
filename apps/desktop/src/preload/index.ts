@@ -8,6 +8,7 @@ import {
   type LobbyLogSummary,
   type LogEntry,
   type MatchSession,
+  type MayumiSessionStatus,
   type MayumiTournamentSummary,
   type MpCommandResult,
   type RoomSnapshot,
@@ -65,6 +66,9 @@ const api: DesktopApi = {
     list: () => invoke<MayumiTournamentSummary[]>(IPC.mayumiList),
     preview: (abbreviation, platform) =>
       invoke<ImportPreview>(IPC.mayumiPreview, abbreviation, platform),
+    login: () => invoke<MayumiSessionStatus>(IPC.mayumiLogin),
+    logout: () => invoke<MayumiSessionStatus>(IPC.mayumiLogout),
+    status: () => invoke<MayumiSessionStatus>(IPC.mayumiStatus),
   },
   sessions: {
     list: () => invoke<MatchSession[]>(IPC.sessionsList),

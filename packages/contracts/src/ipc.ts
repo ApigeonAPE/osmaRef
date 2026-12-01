@@ -151,6 +151,14 @@ export interface ServerStatus {
   expiresAt: string | null;
 }
 
+/** Mayumi session state as read from the persisted login cookie. */
+export interface MayumiSessionStatus {
+  authenticated: boolean;
+  username: string | null;
+  userId: number | null;
+  expiresAt: string | null;
+}
+
 /** One Mayumi tournament as listed by the import browser. */
 export interface MayumiTournamentSummary {
   name: string;
@@ -513,6 +521,10 @@ export interface DesktopApi {
     /** Every tournament published on the configured Mayumi instance. */
     list(): Promise<MayumiTournamentSummary[]>;
     preview(abbreviation: string, platform: 'stable' | 'lazer'): Promise<ImportPreview>;
+    /** Opens the Mayumi login window; resolves once the uuid cookie exists. */
+    login(): Promise<MayumiSessionStatus>;
+    logout(): Promise<MayumiSessionStatus>;
+    status(): Promise<MayumiSessionStatus>;
   };
   sessions: {
     list(): Promise<MatchSession[]>;
@@ -644,6 +656,9 @@ export const IPC = {
 
   mayumiList: 'mayumi:list',
   mayumiPreview: 'mayumi:preview',
+  mayumiLogin: 'mayumi:login',
+  mayumiLogout: 'mayumi:logout',
+  mayumiStatus: 'mayumi:status',
 
   sessionsList: 'sessions:list',
   sessionsListLogs: 'sessions:list-logs',

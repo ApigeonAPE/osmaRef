@@ -670,6 +670,13 @@ export function convertMayumiToTournament(
         teamBlueId: two,
         roomMode: 'team_versus',
         notes: notes2.join(', ').slice(0, 1000),
+        source: {
+          provider: 'mayumi',
+          stageName: stageName.slice(0, 200),
+          matchId: raw.match_id,
+          lobbyName: null,
+          matchUrls: (raw.match_url ?? []).filter((url): url is string => Boolean(url)),
+        },
       };
       stage.matches.push(match);
     }
@@ -703,6 +710,13 @@ export function convertMayumiToTournament(
         teamIds,
         roomMode: 'head_to_head',
         notes: `Mayumi lobby ${raw.lobby_name ?? raw.match_id}`.slice(0, 1000),
+        source: {
+          provider: 'mayumi',
+          stageName: stageName.slice(0, 200),
+          matchId: raw.match_id,
+          lobbyName: raw.lobby_name ? raw.lobby_name.slice(0, 64) : null,
+          matchUrls: (raw.match_url ?? []).filter((url): url is string => Boolean(url)),
+        },
       };
       stage.matches.push(match);
     }

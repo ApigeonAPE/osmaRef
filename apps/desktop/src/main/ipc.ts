@@ -32,6 +32,7 @@ import type { ServerClient } from './server-client';
 import type { ConnectionManager } from './connections';
 import type { TournamentImporter } from './importer';
 import type { MayumiClient } from './mayumi-client';
+import type { MayumiSession } from './mayumi-session';
 import type { AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
 import type { CoverCache } from './covers';
@@ -45,6 +46,7 @@ export interface IpcContext {
   connections: ConnectionManager;
   importer: TournamentImporter;
   mayumi: MayumiClient;
+  mayumiSession: MayumiSession;
   covers: CoverCache;
   updates: UpdateManager;
   winby: WinByStore;
@@ -209,6 +211,9 @@ export function registerIpc(ctx: IpcContext): void {
       platform === 'lazer' ? 'lazer' : 'stable',
     ),
   );
+  handle(IPC.mayumiLogin, () => ctx.mayumiSession.login());
+  handle(IPC.mayumiLogout, () => ctx.mayumiSession.logout());
+  handle(IPC.mayumiStatus, () => ctx.mayumiSession.status());
   handle(IPC.sessionsList, () => ctx.store.listSessions());
   handle(IPC.sessionsListLogs, () => ctx.store.listLobbyLogs());
   handle(IPC.sessionsExportLog, (sessionId) =>

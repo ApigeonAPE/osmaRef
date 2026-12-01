@@ -14,6 +14,7 @@ import {
   LobbyLogSummarySchema,
   LogEntrySchema,
   MatchSessionSchema,
+  MatchSourceSchema,
   parseTournament as parseTournamentInput,
   toLobbyLogSession,
 } from '@osmaref/contracts';
@@ -148,6 +149,7 @@ class SqliteStore implements AppStore {
     } else {
       createTournamentTables(this.db);
     }
+    ensureMatchSourceColumn(this.db);
     this.db.exec('PRAGMA foreign_keys = ON;');
   }
 
@@ -548,6 +550,7 @@ const TOURNAMENT_TABLE_SQL = `
     result_score_blue INTEGER NOT NULL,
     result_room_ids TEXT NOT NULL,
     result_active_room_id INTEGER,
+    source TEXT,
     PRIMARY KEY (tournament_id, stage_id, id),
     FOREIGN KEY (tournament_id, stage_id) REFERENCES stages(tournament_id, id) ON DELETE CASCADE
   );
@@ -649,6 +652,24 @@ function dropTournamentTables(db: SqliteDatabase): void {
   db.exec(TOURNAMENT_TABLES_IN_DROP_ORDER.map((table) => `DROP TABLE IF EXISTS ${table};`).join('\n'));
 }
 
+/** Adds the match source column to databases created before it existed. */
+function ensureMatchSourceColumn(db: SqliteDatabase): void {
+  const columns = db.prepare('PRAGMA table_info(matches)').all();
+  if (!columns.some((column) => String(column['name']) === 'source')) {
+    db.exec('ALTER TABLE matches ADD COLUMN source TEXT;');
+  }
+}
+
+function parseMatchSource(value: unknown): unknown {
+  if (typeof value !== 'string' || value.length === 0) return undefined;
+  try {
+    const parsed = MatchSourceSchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
   db.prepare(
     `INSERT INTO tournaments (
@@ -712,7 +733,7 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
     'INSERT INTO flow_triggers (tournament_id, stage_id, id, position, subject, threshold, repeat_every, grant_to, action, count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const matchStmt = db.prepare(
-    'INSERT INTO matches (tournament_id, stage_id, id, position, type, group_id, room_mode, team_red_id, team_blue_id, scheduled_at, notes, result_score_red, result_score_blue, result_room_ids, result_active_room_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO matches (tournament_id, stage_id, id, position, type, group_id, room_mode, team_red_id, team_blue_id, scheduled_at, notes, result_score_red, result_score_blue, result_room_ids, result_active_room_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const matchTeamStmt = db.prepare(
     'INSERT INTO match_teams (tournament_id, stage_id, match_id, position, team_id) VALUES (?, ?, ?, ?, ?)',
@@ -824,6 +845,7 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
         match.result.scoreBlue,
         JSON.stringify(match.result.roomIds),
         match.result.activeRoomId,
+        match.source ? JSON.stringify(match.source) : null,
       );
       if (match.type === 'lobby') {
         match.teamIds.forEach((teamId, teamPosition) => {
@@ -1069,6 +1091,8 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
           scheduledAt: String(match['scheduled_at']),
           result,
         };
+        const source = parseMatchSource(match['source']);
+        if (source !== undefined) base['source'] = source;
         if (match['notes'] !== null) base['notes'] = String(match['notes']);
         if (match['type'] === 'lobby') {
           return {

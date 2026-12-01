@@ -268,6 +268,20 @@ export const MatchFlowSchema = z.object({
 });
 export type MatchFlow = z.infer<typeof MatchFlowSchema>;
 
+/** Origin of an imported match; the Mayumi write-back needs the raw ids. */
+export const MatchSourceSchema = z.object({
+  provider: z.literal('mayumi'),
+  /** Mayumi's original `stage_name`, before the local 64-character clamp. */
+  stageName: z.string().min(1).max(200),
+  /** Mayumi's schedule `match_id` (a UUID), not the draw `M1`/`W1` id. */
+  matchId: z.string().min(1).max(128),
+  /** Qualifier lobby name such as `Q3`; null for bracket matches. */
+  lobbyName: z.string().max(64).nullable().default(null),
+  /** Raw MP links from Mayumi, kept so a later sync can merge them. */
+  matchUrls: z.array(z.string().min(1).max(500)).max(20).default([]),
+});
+export type MatchSource = z.infer<typeof MatchSourceSchema>;
+
 const MatchBaseSchema = z.object({
   id: IdSchema,
   /** Optional group membership for group-stage fixtures. */
@@ -278,6 +292,8 @@ const MatchBaseSchema = z.object({
   /** Lobby retains a zero result for shape consistency but does not use it. */
   result: MatchResultSchema.default({ scoreRed: 0, scoreBlue: 0 }),
   notes: z.string().max(1000).optional(),
+  /** Set for imported matches; absent for matches created locally. */
+  source: MatchSourceSchema.nullable().optional(),
 });
 
 export const MatchSchema = z.discriminatedUnion('type', [

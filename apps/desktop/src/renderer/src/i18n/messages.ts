@@ -19,6 +19,8 @@ export const zhCN: Record<string, string> = {
   reconnecting: '重连中',
   error: '错误',
   Login: '登录',
+  'Sign in to Mayumi in the popup window': '请在弹出窗口中登录Mayumi',
+  '{username} (valid until {date})': '{username}（有效期至 {date}）',
   OAuth: 'OAuth',
   IRC: 'IRC',
   'Log out': '登出',

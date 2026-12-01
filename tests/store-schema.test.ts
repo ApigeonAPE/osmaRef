@@ -159,6 +159,13 @@ function richTournament(): Tournament {
             teamRedId: 0,
             teamBlueId: 1,
             roomMode: 'team_versus',
+            source: {
+              provider: 'mayumi',
+              stageName: 'Quarterfinal',
+              matchId: 'a1851efc-972a-4dcd-96b7-71945b450a73',
+              lobbyName: null,
+              matchUrls: ['https://osu.ppy.sh/community/matches/123'],
+            },
             result: {
               scoreRed: 2,
               scoreBlue: 1,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { MayumiSessionStatus } from '@osmaref/contracts';
 import { useToast } from '../toast';
 import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
@@ -19,9 +20,18 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [hasPassword, setHasPassword] = useState(false);
   const [busy, setBusy] = useState<
-    'authorize' | 'logout' | 'irc' | 'irc-logout' | 'hub' | 'chat' | null
+    | 'authorize'
+    | 'logout'
+    | 'irc'
+    | 'irc-logout'
+    | 'hub'
+    | 'chat'
+    | 'mayumi'
+    | 'mayumi-logout'
+    | null
   >(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [mayumiStatus, setMayumiStatus] = useState<MayumiSessionStatus | null>(null);
 
   const user = model.state?.user ?? null;
   const userId = user?.userId ?? null;
@@ -32,6 +42,7 @@ export function LoginPage() {
   useEffect(() => {
     void (async () => {
       setHasPassword(await window.osmaRef.app.hasIrcPassword());
+      void window.osmaRef.mayumi.status().then(setMayumiStatus).catch(() => undefined);
       await model.refreshAll();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,6 +142,28 @@ export function LoginPage() {
       // Connection is disabled until the client can request multiplayer.write_manage.
       if (chat?.status !== 'connected') return;
       toast.success(t('Chat reconnected'));
+    } catch (cause) {
+      toast.error(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const loginMayumi = async () => {
+    setBusy('mayumi');
+    try {
+      setMayumiStatus(await window.osmaRef.mayumi.login());
+    } catch (cause) {
+      toast.error(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const logoutMayumi = async () => {
+    setBusy('mayumi-logout');
+    try {
+      setMayumiStatus(await window.osmaRef.mayumi.logout());
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -258,8 +291,46 @@ export function LoginPage() {
           </div>
         </div>
       </Section>
+
+      <Section title={t('Mayumi')}>
+        <div className="login-row login-api">
+          <span className="login-api-status">
+            <span className={`dot${mayumiStatus?.authenticated ? ' connected' : ''}`} />
+            {mayumiStatus?.authenticated
+              ? mayumiStatus.expiresAt
+                ? t('{username} (valid until {date})', {
+                    username: mayumiStatus.username ?? t('authorized'),
+                    date: formatExpiry(mayumiStatus.expiresAt),
+                  })
+                : (mayumiStatus.username ?? t('authorized'))
+              : t('Sign in to Mayumi in the popup window')}
+          </span>
+          <button
+            type="button"
+            className={mayumiStatus?.authenticated ? 'ghost' : 'primary'}
+            disabled={busy !== null}
+            onClick={() => void (mayumiStatus?.authenticated ? logoutMayumi() : loginMayumi())}
+          >
+            {busy === 'mayumi'
+              ? t('waiting for browser…')
+              : busy === 'mayumi-logout'
+                ? '…'
+                : mayumiStatus?.authenticated
+                  ? t('Log out')
+                  : t('Login')}
+          </button>
+        </div>
+      </Section>
     </div>
   );
+}
+
+function formatExpiry(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 function errorText(cause: unknown): string {

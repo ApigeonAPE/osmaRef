@@ -117,6 +117,13 @@ describe('Mayumi import', () => {
       expect(match.teamBlueId).toBe(1);
       expect(match.result).toEqual({ scoreRed: 5, scoreBlue: 2, roomIds: [], activeRoomId: null, beatmaps: [] });
       expect(match.scheduledAt).toBe('2026-11-01T13:00:00.000Z');
+      expect(match.source).toEqual({
+        provider: 'mayumi',
+        stageName: 'Quarterfinal',
+        matchId: 'q1',
+        lobbyName: null,
+        matchUrls: [],
+      });
     }
     expect(notes).toEqual([]);
   });
@@ -391,6 +398,13 @@ describe('Mayumi import', () => {
       expect(match.teamIds).toEqual([0, 1]);
       expect(match.result.roomIds).toEqual([120000123]);
       expect(match.result.activeRoomId).toBe(120000123);
+      expect(match.source).toEqual({
+        provider: 'mayumi',
+        stageName: 'Qualifier',
+        matchId: 'l1',
+        lobbyName: 'Lobby A',
+        matchUrls: ['https://osu.ppy.sh/community/matches/120000123'],
+      });
       expect(match.refereeIds).toEqual([901, 902, 903]);
     }
   });
