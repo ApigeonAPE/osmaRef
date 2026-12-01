@@ -94,7 +94,7 @@ describe('osu! tournament bracket import', () => {
     const first = tournament.stages[0]!;
     expect(first.bans).toBe(1);
     expect(first.flow.phases.map((phase) => phase.action)).toEqual(['ban', 'pick']);
-    expect(first.flow.phases[0]?.useStageCount).toBe(true);
+    expect(first.flow.phases[0]?.countPerTeam).toBe(1);
     expect(first.flow.phases[1]?.countPerTeam).toBeNull();
     expect(tournament.stages[3]!.bans).toBe(1);
     expect(tournament.platform).toBe('stable');

@@ -93,6 +93,32 @@
   gap: 8px;
 }
 
+.flow-card .drag-handle {
+  cursor: grab;
+  color: var(--muted);
+  user-select: none;
+  letter-spacing: -2px;
+}
+
+.flow-card .drag-handle:active {
+  cursor: grabbing;
+}
+
+.flow-card > .row.dragging {
+  opacity: 0.55;
+}
+
+.flow-card > .row.drag-over {
+  outline: 1px dashed var(--pink-border);
+  outline-offset: 2px;
+}
+
+.flow-card > .panel-head > .flow-summary {
+  margin-right: auto;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 .pool-editor > .row > strong,
 .flow-card > .row > strong {
   font-size: 13px;
@@ -110,6 +136,27 @@
 .flow-triggers > .row > input[type='number'] {
   flex: 0 0 68px;
   width: 68px;
+}
+
+.flow-triggers > .trigger-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.1fr) auto 56px auto minmax(0, 1.3fr) minmax(0, 1.1fr) 56px auto 64px auto 28px;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.flow-triggers > .trigger-row > .inline-field {
+  white-space: nowrap;
+}
+
+.flow-triggers > .trigger-row > select,
+.flow-triggers > .trigger-row > input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
 }
 
 .match-grid {

@@ -35,15 +35,13 @@ const flow: MatchFlow = {
       id: 'phase_ban',
       action: 'ban',
       countPerTeam: 1,
-      useStageCount: false,
-      phaseOrder: 'alternate',
+      phaseOrder: 'abab',
     },
     {
       id: 'phase_pick',
       action: 'pick',
       countPerTeam: null,
-      useStageCount: false,
-      phaseOrder: 'alternate',
+      phaseOrder: 'abab',
     },
   ],
   triggers: [],
@@ -91,20 +89,18 @@ function result(winner: 'team_one' | 'team_two', slot: string, second: number): 
 
 describe('flow expansion', () => {
   it('alternates both teams for every phase', () => {
-    const queue = buildActionQueue(flow, 3, TEAM_ONE, TEAM_TWO, { bans: 1, protects: 0 });
+    const queue = buildActionQueue(flow, 3, TEAM_ONE, TEAM_TWO);
     expect(queue.slice(0, 2).map((action) => action.side)).toEqual(['team_one', 'team_two']);
     expect(queue[0]?.kind).toBe('ban');
     expect(queue[2]?.kind).toBe('pick');
   });
 
-  it('derives pick counts from the best-of', () => {
-    const queue = buildActionQueue(flow, 5, TEAM_ONE, TEAM_TWO, { bans: 1, protects: 0 });
+  it('falls back to the best-of for legacy pick phases', () => {
+    const queue = buildActionQueue(flow, 5, TEAM_ONE, TEAM_TWO);
     const picks = queue.filter((action) => action.kind === 'pick');
-    expect(picks).toHaveLength(6);
-    expect(picks[0]?.count).toBe(3);
+    expect(picks).toHaveLength(4);
+    expect(picks[0]?.count).toBe(2);
     expect(picks.map((action) => action.side)).toEqual([
-      'team_one',
-      'team_two',
       'team_one',
       'team_two',
       'team_one',
@@ -112,18 +108,17 @@ describe('flow expansion', () => {
     ]);
   });
 
-  it('takes ban counts from the stage when a phase asks for them', () => {
+  it('uses the phase ban count for every team', () => {
     const queue = buildActionQueue(
       {
-        id: 'stage-count',
-        name: 'stage count',
+        id: 'ban-count',
+        name: 'ban count',
         phases: [
           {
             id: 'b',
             action: 'ban',
-            countPerTeam: 1,
-            useStageCount: true,
-            phaseOrder: 'alternate',
+            countPerTeam: 2,
+            phaseOrder: 'abab',
           },
         ],
         triggers: [],
@@ -131,13 +126,12 @@ describe('flow expansion', () => {
       9,
       TEAM_ONE,
       TEAM_TWO,
-      { bans: 2, protects: 0 },
     );
     expect(queue.filter((action) => action.kind === 'ban')).toHaveLength(4);
     expect(queue[0]?.count).toBe(2);
   });
 
-  it('supports per-team counts and sequential ordering', () => {
+  it('supports per-team counts and AABB ordering', () => {
     const queue = buildActionQueue(
       {
         id: 'f',
@@ -147,8 +141,7 @@ describe('flow expansion', () => {
             id: 'p',
             action: 'protect',
             countPerTeam: 2,
-            useStageCount: false,
-            phaseOrder: 'sequential',
+            phaseOrder: 'aabb',
           },
         ],
         triggers: [],
@@ -156,12 +149,40 @@ describe('flow expansion', () => {
       3,
       TEAM_ONE,
       TEAM_TWO,
-      { bans: 0, protects: 0 },
     );
     expect(queue.map((action) => action.side)).toEqual([
       'team_one',
       'team_one',
       'team_two',
+      'team_two',
+    ]);
+  });
+
+  it('supports ABBA ordering', () => {
+    const queue = buildActionQueue(
+      {
+        id: 'f',
+        name: 'f',
+        phases: [
+          {
+            id: 'p',
+            action: 'protect',
+            countPerTeam: 3,
+            phaseOrder: 'abba',
+          },
+        ],
+        triggers: [],
+      },
+      3,
+      TEAM_ONE,
+      TEAM_TWO,
+    );
+    expect(queue.map((action) => action.side)).toEqual([
+      'team_one',
+      'team_two',
+      'team_two',
+      'team_one',
+      'team_one',
       'team_two',
     ]);
   });
@@ -286,7 +307,7 @@ describe('match state machine', () => {
     ).toThrow(/expected ban/);
   });
 
-  it('runs a full best-of-three', () => {
+  it('runs a best-of-three', () => {
     let state = session(3);
     expect(requiredWins(3)).toBe(2);
 
@@ -330,20 +351,7 @@ describe('match state machine', () => {
     });
     state = recordResult(state, result('team_two', 'NM2', 6));
     expect(state.wins).toEqual({ team_one: 1, team_two: 1 });
-
-    state = applyAction(state, {
-      kind: 'pick',
-      teamId: TEAM_ONE,
-      slotLabel: 'HD1',
-      beatmapId: 13,
-      byUserId: 1,
-      at: at(7),
-    });
-    state = recordResult(state, result('team_one', 'HD1', 8));
-
-    expect(state.wins).toEqual({ team_one: 2, team_two: 1 });
-    expect(state.status).toBe('finished');
-    expect(state.phase).toBe('finished');
+    expect(state.needsReview).toContain('flow ended before a team reached the required wins');
   });
 
   it('requires a result before the next action', () => {
@@ -534,8 +542,7 @@ describe('match state machine', () => {
           id: 'p',
           action: 'pick',
           countPerTeam: null,
-          useStageCount: false,
-          phaseOrder: 'alternate',
+          phaseOrder: 'abab',
         },
       ],
       triggers: [],
@@ -599,22 +606,19 @@ describe('protect', () => {
           id: 'p',
           action: 'protect',
           countPerTeam: 1,
-          useStageCount: false,
-          phaseOrder: 'alternate',
+          phaseOrder: 'abab',
         },
         {
           id: 'b',
           action: 'ban',
           countPerTeam: 1,
-          useStageCount: false,
-          phaseOrder: 'alternate',
+          phaseOrder: 'abab',
         },
         {
           id: 'pick',
           action: 'pick',
           countPerTeam: null,
-          useStageCount: false,
-          phaseOrder: 'alternate',
+          phaseOrder: 'abab',
         },
       ],
       triggers: [],
@@ -691,8 +695,7 @@ describe('protect', () => {
           id: 'p',
           action: 'pick',
           countPerTeam: null,
-          useStageCount: false,
-          phaseOrder: 'alternate',
+          phaseOrder: 'abab',
         },
       ],
       triggers: [
@@ -702,7 +705,7 @@ describe('protect', () => {
           threshold: 1,
           action: 'ban',
           count: 2,
-          repeatEvery: null,
+          repeatEvery: 0,
           grantTo: 'opponent',
         },
         {

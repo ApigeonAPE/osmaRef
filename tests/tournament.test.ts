@@ -80,7 +80,7 @@ describe('tournament schema (stages v4)', () => {
       'pick',
     ]);
     expect(parsed.data.stages[0]?.bans).toBe(1);
-    expect(parsed.data.stages[0]?.flow.phases[1]?.countPerTeam).toBeNull();
+    expect(parsed.data.stages[0]?.flow.phases[1]?.countPerTeam).toBe(4);
     expect(parsed.data.teams[0]).not.toHaveProperty('color');
     expect(parsed.data.teams.map((team) => team.id)).toEqual([0, 1]);
     expect(parsed.data.mode).toBe('osu');
@@ -395,20 +395,6 @@ describe('tournament abbreviations', () => {
 });
 
 describe('match flow phases', () => {
-  it('requires pick phases to be auto-sized', () => {
-    const tournament = createEmptyTournament('Phase Cup');
-    tournament.stages[0]!.flow.phases = [
-      {
-        id: 'pick',
-        action: 'pick',
-        countPerTeam: 5,
-        useStageCount: false,
-        phaseOrder: 'alternate',
-      },
-    ];
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
   it('requires a pick phase and rejects empty flows', () => {
     const tournament = createEmptyTournament('Phase Cup');
     tournament.stages[0]!.flow.phases = [
@@ -416,8 +402,7 @@ describe('match flow phases', () => {
         id: 'ban',
         action: 'ban',
         countPerTeam: 1,
-        useStageCount: false,
-        phaseOrder: 'alternate',
+        phaseOrder: 'abab',
       },
     ];
     const messages = validateTournamentReferences(tournament)
@@ -428,19 +413,9 @@ describe('match flow phases', () => {
     expect(TournamentSchema.safeParse(tournament).success).toBe(false);
   });
 
-  it('rejects a stage-count phase when the stage allows no actions', () => {
-    const tournament = createEmptyTournament('Phase Cup');
-    tournament.stages[0]!.bans = 0;
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/stage allows no bans/);
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
   it('accepts sequential ban phases', () => {
     const tournament = createEmptyTournament('Phase Cup');
-    tournament.stages[0]!.flow.phases[0]!.phaseOrder = 'sequential';
+    tournament.stages[0]!.flow.phases[0]!.phaseOrder = 'aabb';
     expect(TournamentSchema.safeParse(tournament).success).toBe(true);
   });
 });

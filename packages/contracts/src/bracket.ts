@@ -476,17 +476,15 @@ function buildFlow(
     phases.push({
       id: `phase_ban_${stageId}`,
       action: 'ban',
-      countPerTeam: 1,
-      useStageCount: true,
-      phaseOrder: 'alternate',
+      countPerTeam: bans,
+      phaseOrder: 'abab',
     });
   }
   phases.push({
     id: `phase_pick_${stageId}`,
     action: 'pick',
     countPerTeam: null,
-    useStageCount: false,
-    phaseOrder: 'alternate',
+    phaseOrder: 'abab',
   });
   return { id: `flow_${stageId}`, name: `${stageName} flow`.slice(0, 64), phases, triggers: [] };
 }

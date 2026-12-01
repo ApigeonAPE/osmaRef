@@ -281,17 +281,15 @@ function buildFlow(stageId: string, stageName: string, bans: number): MatchFlow 
     phases.push({
       id: `phase_ban_${stageId}`.slice(0, 128),
       action: 'ban',
-      countPerTeam: 1,
-      useStageCount: true,
-      phaseOrder: 'alternate',
+      countPerTeam: bans,
+      phaseOrder: 'abab',
     });
   }
   phases.push({
     id: `phase_pick_${stageId}`.slice(0, 128),
     action: 'pick',
     countPerTeam: null,
-    useStageCount: false,
-    phaseOrder: 'alternate',
+    phaseOrder: 'abab',
   });
   return {
     id: `flow_${stageId}`.slice(0, 128),

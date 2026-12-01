@@ -166,6 +166,21 @@
   gap: 12px;
 }
 
+.stage-form-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.stage-form-grid > .field:first-child {
+  grid-column: span 2;
+}
+
+.stage-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .switch {
   position: relative;
   display: inline-flex;

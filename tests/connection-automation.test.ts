@@ -164,8 +164,6 @@ describe('automatic messages in an IRC room', () => {
           matchType: 'team_versus',
           transport: 'irc',
           bestOf: stage.bestOf,
-          bans: stage.bans,
-          protects: stage.protects,
           firstTeamsSet: true,
           now: '2026-01-01T00:00:00.000Z',
         },

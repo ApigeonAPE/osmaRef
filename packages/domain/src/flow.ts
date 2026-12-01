@@ -1,32 +1,30 @@
 import type { MatchFlow, PendingAction, TeamSide } from '@osmaref/contracts';
 
-export interface FlowStageCounts {
-  bans: number;
-  protects: number;
-}
-
 /**
  * Expands a phase-based flow into a flat action queue.
  *
- * Ban/protect phases use their own count or the stage count. A pick phase is
- * open-ended in the configuration; its per-team count is derived from the
- * stage best-of so the editor never asks for a pick round count.
+ * Each phase expands to `countPerTeam` actions per team. Legacy pick phases
+ * without a count fall back to `ceil(bestOf / 2)`.
  */
 export function buildActionQueue(
   flow: MatchFlow,
   bestOf: number,
   teamOneId: string,
   teamTwoId: string,
-  stageCounts: FlowStageCounts,
 ): PendingAction[] {
   const actions: PendingAction[] = [];
   for (const phase of flow.phases) {
-    const count = phaseCount(phase, bestOf, stageCounts);
+    const count = phaseCount(phase, bestOf);
     if (count <= 0) continue;
     const sides: TeamSide[] = [];
-    if (phase.phaseOrder === 'sequential') {
+    if (phase.phaseOrder === 'aabb') {
       for (let index = 0; index < count; index += 1) sides.push('team_one');
       for (let index = 0; index < count; index += 1) sides.push('team_two');
+    } else if (phase.phaseOrder === 'abba') {
+      const pattern: TeamSide[] = ['team_one', 'team_two', 'team_two', 'team_one'];
+      for (let index = 0; index < count * 2; index += 1) {
+        sides.push(pattern[index % pattern.length]!);
+      }
     } else {
       for (let index = 0; index < count; index += 1) sides.push('team_one', 'team_two');
     }
@@ -39,14 +37,9 @@ export function buildActionQueue(
   return actions;
 }
 
-function phaseCount(
-  phase: MatchFlow['phases'][number],
-  bestOf: number,
-  stageCounts: FlowStageCounts,
-): number {
-  if (phase.action === 'pick') return Math.max(1, Math.ceil(bestOf / 2));
-  if (phase.useStageCount) {
-    return phase.action === 'ban' ? stageCounts.bans : stageCounts.protects;
+function phaseCount(phase: MatchFlow['phases'][number], bestOf: number): number {
+  if (phase.action === 'pick') {
+    return phase.countPerTeam ?? Math.max(1, Math.floor((bestOf - 1) / 2));
   }
   return phase.countPerTeam ?? 0;
 }

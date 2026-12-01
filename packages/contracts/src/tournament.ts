@@ -230,39 +230,23 @@ export type MappoolSlot = z.infer<typeof MappoolSlotSchema>;
 export const FlowActionSchema = z.enum(['protect', 'ban', 'pick']);
 export type FlowAction = z.infer<typeof FlowActionSchema>;
 
-export const FlowPhaseOrderSchema = z.enum(['alternate', 'sequential']);
+export const FlowPhaseOrderSchema = z.preprocess(
+  (value) => (value === 'alternate' ? 'abab' : value === 'sequential' ? 'aabb' : value),
+  z.enum(['abab', 'aabb', 'abba']),
+);
 export type FlowPhaseOrder = z.infer<typeof FlowPhaseOrderSchema>;
 
 /**
- * A flow phase. `countPerTeam` is the number of actions each team gets;
- * `useStageCount` takes ban/protect counts from the stage. Picks are always
- * open-ended (`countPerTeam: null`): the runtime derives them from the stage
- * best-of, so the pick round count is never edited by hand.
+ * A flow phase. `countPerTeam` is the number of actions each team gets.
+ * Picks may set it explicitly; when null the runtime falls back to
+ * `ceil(bestOf / 2)` for legacy flows.
  */
-export const FlowPhaseSchema = z
-  .object({
-    id: IdSchema,
-    action: FlowActionSchema,
-    countPerTeam: z.number().int().min(1).max(10).nullable().default(1),
-    useStageCount: z.boolean().default(false),
-    phaseOrder: FlowPhaseOrderSchema.default('alternate'),
-  })
-  .superRefine((phase, ctx) => {
-    if (phase.useStageCount && phase.action === 'pick') {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'picks cannot use the stage ban/protect count',
-        path: ['useStageCount'],
-      });
-    }
-    if (phase.action === 'pick' && phase.countPerTeam !== null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'pick phases are auto-sized from the stage best-of',
-        path: ['countPerTeam'],
-      });
-    }
-  });
+export const FlowPhaseSchema = z.object({
+  id: IdSchema,
+  action: FlowActionSchema,
+  countPerTeam: z.number().int().min(1).max(10).nullable().default(1),
+  phaseOrder: FlowPhaseOrderSchema.default('abab'),
+});
 export type FlowPhase = z.infer<typeof FlowPhaseSchema>;
 
 export const FlowTriggerSchema = z.object({
@@ -270,8 +254,8 @@ export const FlowTriggerSchema = z.object({
   /** Team whose score is watched. */
   subject: z.enum(['team_one', 'team_two']),
   threshold: z.number().int().min(1).max(31),
-  /** Repeat the grant every N additional points after the threshold. */
-  repeatEvery: z.number().int().min(1).max(31).nullable().default(null),
+  /** Repeat the grant every N additional points after the threshold; 0 disables repeats. */
+  repeatEvery: z.number().int().min(0).max(31).nullable().default(0),
   /** Which team receives the extra action. */
   grantTo: z.enum(['subject', 'opponent']).default('opponent'),
   action: FlowActionSchema,
@@ -322,9 +306,9 @@ export const StageSchema = z
     type: StageTypeSchema,
     groups: z.array(StageGroupSchema).default([]),
     bestOf: z.number().int().min(1).max(31),
-    /** How many bans each team gets; used by phases with `useStageCount`. */
+    /** Legacy stage counts; flows now carry counts on their phases. */
     bans: z.number().int().min(0).max(10).default(0),
-    /** How many protects each team gets; used by phases with `useStageCount`. */
+    /** Legacy stage counts; flows now carry counts on their phases. */
     protects: z.number().int().min(0).max(10).default(0),
     /** Room win condition applied when this stage creates a stable room. */
     winCondition: RoomWinConditionSchema.default('score'),
@@ -585,20 +569,6 @@ export function validateTournamentReferences(
     if (!stage.flow.phases.some((phase) => phase.action === 'pick')) {
       issues.push({ path: [...stagePath, 'flow', 'phases'], message: 'a match flow needs a pick phase' });
     }
-    stage.flow.phases.forEach((phase, phaseIndex) => {
-      if (phase.useStageCount && phase.action === 'ban' && stage.bans === 0) {
-        issues.push({
-          path: [...stagePath, 'flow', 'phases', phaseIndex, 'useStageCount'],
-          message: 'this ban phase uses the stage count, but the stage allows no bans',
-        });
-      }
-      if (phase.useStageCount && phase.action === 'protect' && stage.protects === 0) {
-        issues.push({
-          path: [...stagePath, 'flow', 'phases', phaseIndex, 'useStageCount'],
-          message: 'this protect phase uses the stage count, but the stage allows no protects',
-        });
-      }
-    });
     stage.flow.triggers.forEach((trigger, triggerIndex) => {
       if (trigger.threshold > stage.bestOf) {
         issues.push({
@@ -860,15 +830,13 @@ export function createEmptyTournament(name: string, now = new Date()): Tournamen
               id: 'phase_ban',
               action: 'ban',
               countPerTeam: 1,
-              useStageCount: true,
-              phaseOrder: 'alternate',
+              phaseOrder: 'abab',
             },
             {
               id: 'phase_pick',
               action: 'pick',
-              countPerTeam: null,
-              useStageCount: false,
-              phaseOrder: 'alternate',
+              countPerTeam: 4,
+              phaseOrder: 'abab',
             },
           ],
           triggers: [],

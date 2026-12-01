@@ -1097,15 +1097,13 @@ function StagesEditor({
               id: `phase_ban_${id}`,
               action: 'ban',
               countPerTeam: 1,
-              useStageCount: true,
-              phaseOrder: 'alternate',
+              phaseOrder: 'abab',
             },
             {
               id: `phase_pick_${id}`,
               action: 'pick',
-              countPerTeam: null,
-              useStageCount: false,
-              phaseOrder: 'alternate',
+              countPerTeam: 4,
+              phaseOrder: 'abab',
             },
           ],
           triggers: [],
@@ -1151,7 +1149,7 @@ function StagesEditor({
 
       {activeStage && stageIndex >= 0 ? (
         <>
-          <div className="form-grid">
+          <div className="form-grid stage-form-grid">
             <Field label={t('Stage name')}>
               <input
                 value={activeStage.name}
@@ -1177,23 +1175,6 @@ function StagesEditor({
                 <option value="knockout">{t('Knockout')}</option>
               </select>
             </Field>
-            <Field label={t('best of')}>
-              <input
-                type="number"
-                min={1}
-                max={31}
-                step={2}
-                value={activeStage.bestOf}
-                onChange={(event) =>
-                  edit((next) => {
-                    next.stages[stageIndex]!.bestOf = Math.max(
-                      1,
-                      Math.min(31, Number(event.target.value) || 1),
-                    );
-                  })
-                }
-              />
-            </Field>
             {draft.platform === 'stable' ? (
               <Field label={t('Win condition')}>
                 <select
@@ -1212,41 +1193,10 @@ function StagesEditor({
                 </select>
               </Field>
             ) : null}
-            <Field label={t('Bans per team')}>
-              <input
-                type="number"
-                min={0}
-                max={10}
-                value={activeStage.bans}
-                onChange={(event) =>
-                  edit((next) => {
-                    next.stages[stageIndex]!.bans = Math.max(
-                      0,
-                      Math.min(10, Number(event.target.value) || 0),
-                    );
-                  })
-                }
-              />
-            </Field>
-            <Field label={t('Protects per team')}>
-              <input
-                type="number"
-                min={0}
-                max={10}
-                value={activeStage.protects}
-                onChange={(event) =>
-                  edit((next) => {
-                    next.stages[stageIndex]!.protects = Math.max(
-                      0,
-                      Math.min(10, Number(event.target.value) || 0),
-                    );
-                  })
-                }
-              />
-            </Field>
           </div>
 
-          <div className="row-actions">
+          <div className="stage-form-footer">
+            <p className="muted small">{t('Set BO, protects and bans in Match flow.')}</p>
             <button
               type="button"
               className="ghost small danger"
@@ -1618,26 +1568,67 @@ function FlowEditor({
   stageIndex: number;
 }) {
   const { t } = useI18n();
-  const autoPicks = Math.ceil(stage.bestOf / 2);
+  const flowTotals = stage.flow.phases.reduce(
+    (totals, phase) => {
+      if (phase.action === 'pick') return totals;
+      const perTeam = phase.countPerTeam ?? 0;
+      if (phase.action === 'ban') totals.bans += perTeam;
+      else totals.protects += perTeam;
+      return totals;
+    },
+    { bans: 0, protects: 0 },
+  );
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+
+  const movePhase = (from: number, to: number) => {
+    if (from === to) return;
+    edit((next) => {
+      const phases = next.stages[stageIndex]!.flow.phases;
+      const [moved] = phases.splice(from, 1);
+      if (moved) phases.splice(to, 0, moved);
+    });
+  };
+
+  const pickCount = (target: { flow: { phases: { action: string; countPerTeam: number | null }[] } }) =>
+    target.flow.phases
+      .filter((item) => item.action === 'pick')
+      .reduce((sum, item) => sum + (item.countPerTeam ?? 0), 0);
+
+  /** Picks are per team: one pick means BO3, two picks BO5 (a tie goes to TB). */
+  const syncBestOf = (target: { bestOf: number; flow: { phases: { action: string; countPerTeam: number | null }[] } }) => {
+    const picks = pickCount(target);
+    target.bestOf = Math.max(1, Math.min(31, picks * 2 + 1));
+  };
+
+  const setPhaseCount = (phaseIndex: number, value: number) => {
+    edit((next) => {
+      const target = next.stages[stageIndex]!;
+      const phase = target.flow.phases[phaseIndex]!;
+      phase.countPerTeam = value;
+      if (phase.action === 'pick') syncBestOf(target);
+    });
+  };
 
   const addPhase = (action: 'protect' | 'ban' | 'pick') => {
     edit((next) => {
       const target = next.stages[stageIndex]!;
-      if (action === 'ban') target.bans = Math.max(1, target.bans);
-      if (action === 'protect') target.protects = Math.max(1, target.protects);
       target.flow.phases.push({
         id: `phase_${Date.now().toString(36)}`,
         action,
-        countPerTeam: action === 'pick' ? null : 1,
-        useStageCount: false,
-        phaseOrder: 'alternate',
+        countPerTeam: action === 'pick' ? Math.max(1, Math.floor((target.bestOf - 1) / 2)) : 1,
+        phaseOrder: 'abab',
       });
+      if (action === 'pick') syncBestOf(target);
     });
   };
 
   return (
     <div className="flow-card">
       <div className="panel-head">
+        <span className="flow-summary">
+          BO: {stage.bestOf} | {t('Bans')}: {flowTotals.bans} | {t('Protects')}: {flowTotals.protects}
+        </span>
         <button type="button" className="ghost small" onClick={() => addPhase('ban')}>
           {t('+ Ban phase')}
         </button>
@@ -1649,7 +1640,37 @@ function FlowEditor({
         </button>
       </div>
       {stage.flow.phases.map((phase, phaseIndex) => (
-        <div className="row" key={phase.id}>
+        <div
+          className={`row${dragIndex === phaseIndex ? ' dragging' : ''}${overIndex === phaseIndex ? ' drag-over' : ''}`}
+          key={phase.id}
+          onDragOver={(event) => {
+            if (dragIndex === null) return;
+            event.preventDefault();
+            if (overIndex !== phaseIndex) setOverIndex(phaseIndex);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (dragIndex !== null) movePhase(dragIndex, phaseIndex);
+            setDragIndex(null);
+            setOverIndex(null);
+          }}
+        >
+          <span
+            className="drag-handle"
+            draggable
+            onDragStart={(event) => {
+              setDragIndex(phaseIndex);
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', String(phaseIndex));
+            }}
+            onDragEnd={() => {
+              setDragIndex(null);
+              setOverIndex(null);
+            }}
+            aria-hidden="true"
+          >
+            ⋮⋮
+          </span>
           <select
             value={phase.action}
             onChange={(event) =>
@@ -1657,71 +1678,43 @@ function FlowEditor({
                 const target = next.stages[stageIndex]!.flow.phases[phaseIndex]!;
                 const action = event.target.value as 'protect' | 'ban' | 'pick';
                 target.action = action;
-                if (action === 'pick') {
-                  target.countPerTeam = null;
-                  target.useStageCount = false;
-                } else if (target.countPerTeam === null) {
+                if (target.countPerTeam === null) {
                   target.countPerTeam = 1;
                 }
               })
             }
           >
-            <option value="protect">{t('protect')}</option>
-            <option value="ban">{t('ban')}</option>
-            <option value="pick">{t('pick')}</option>
+            <option value="protect">{t('Protect')}</option>
+            <option value="ban">{t('Ban')}</option>
+            <option value="pick">{t('Pick')}</option>
           </select>
 
-          {phase.action === 'pick' ? (
-            <span className="pill">{autoPicks}×</span>
-          ) : (
-            <>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={phase.useStageCount}
-                  onChange={(event) =>
-                    edit((next) => {
-                      next.stages[stageIndex]!.flow.phases[phaseIndex]!.useStageCount =
-                        event.target.checked;
-                    })
-                  }
-                />
-                <span className="switch-track" />
-                {t('Stage count')}
-              </label>
-              {!phase.useStageCount ? (
-                <>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={phase.countPerTeam ?? 1}
-                  onChange={(event) =>
-                    edit((next) => {
-                      next.stages[stageIndex]!.flow.phases[phaseIndex]!.countPerTeam = Math.max(
-                        1,
-                        Math.min(10, Number(event.target.value) || 1),
-                      );
-                    })
-                  }
-                />
-                <label className="inline-field">{t('times')}</label>
-                </>
-              ) : null}
-            </>
-          )}
+          <input
+            type="number"
+            min={1}
+            max={10}
+            value={phase.countPerTeam ?? 1}
+            onChange={(event) =>
+              setPhaseCount(
+                phaseIndex,
+                Math.max(1, Math.min(10, Number(event.target.value) || 1)),
+              )
+            }
+          />
+          <label className="inline-field">{t('times')}</label>
 
           <select
             value={phase.phaseOrder}
             onChange={(event) =>
               edit((next) => {
                 next.stages[stageIndex]!.flow.phases[phaseIndex]!.phaseOrder = event.target
-                  .value as 'alternate' | 'sequential';
+                  .value as 'abab' | 'aabb' | 'abba';
               })
             }
           >
-            <option value="alternate">{t('Alternate')}</option>
-            <option value="sequential">{t('Sequential')}</option>
+            <option value="abab">ABAB</option>
+            <option value="aabb">AABB</option>
+            <option value="abba">ABBA</option>
           </select>
 
           <button
@@ -1750,7 +1743,7 @@ function FlowEditor({
                   id: `trigger_${Date.now()}`,
                   subject: 'team_one',
                   threshold: 1,
-                  repeatEvery: null,
+                  repeatEvery: 0,
                   grantTo: 'opponent',
                   action: 'pick',
                   count: 1,
@@ -1762,7 +1755,7 @@ function FlowEditor({
           </button>
         </div>
         {stage.flow.triggers.map((trigger, index) => (
-          <div className="row" key={trigger.id}>
+          <div className="row trigger-row" key={trigger.id}>
             <label className="inline-field">{t('When')}</label>
             <select
               value={trigger.subject}
@@ -1817,9 +1810,9 @@ function FlowEditor({
                 })
               }
             >
-              <option value="protect">{t('protect')}</option>
-              <option value="ban">{t('ban')}</option>
-              <option value="pick">{t('pick')}</option>
+              <option value="protect">{t('Protect')}</option>
+              <option value="ban">{t('Ban')}</option>
+              <option value="pick">{t('Pick')}</option>
             </select>
             <input
               type="number"
@@ -1835,17 +1828,17 @@ function FlowEditor({
                 })
               }
             />
-            <label className="inline-field">{t('repeat')}</label>
+            <label className="inline-field">{t('times')} // {t('repeat')}</label>
             <input
               type="number"
-              min={1}
+              min={0}
               max={31}
-              value={trigger.repeatEvery ?? ''}
+              value={trigger.repeatEvery ?? 0}
               onChange={(event) =>
                 edit((next) => {
                   const value = event.target.value.trim();
                   next.stages[stageIndex]!.flow.triggers[index]!.repeatEvery =
-                    value === '' ? null : Math.max(1, Math.min(31, Number(value) || 1));
+                    value === '' ? 0 : Math.max(0, Math.min(31, Number(value) || 0));
                 })
               }
             />

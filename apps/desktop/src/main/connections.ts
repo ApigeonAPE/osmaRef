@@ -696,8 +696,6 @@ export class ConnectionManager {
         ? { id: `flow_${stage.id}`, name: stage.name, phases: [], triggers: [] }
         : flow,
       bestOf: stage.bestOf,
-      bans: stage.bans,
-      protects: stage.protects,
       kind,
       snapshot,
       configSnapshot: restart
@@ -811,8 +809,6 @@ export class ConnectionManager {
       match,
       flow,
       bestOf,
-      bans: stage.bans,
-      protects: stage.protects,
       kind: input.transport,
       snapshot,
       configSnapshot: tournament,
@@ -901,8 +897,6 @@ export class ConnectionManager {
       match,
       flow,
       bestOf,
-      bans: stage.bans,
-      protects: stage.protects,
       kind,
       snapshot,
       configSnapshot: tournament,
@@ -916,8 +910,6 @@ export class ConnectionManager {
     match: Match;
     flow: MatchFlow;
     bestOf: number;
-    bans: number;
-    protects: number;
     kind: 'irc' | 'referee_hub';
     snapshot: RoomSnapshot;
     configSnapshot: Tournament | null;
@@ -949,8 +941,6 @@ export class ConnectionManager {
         matchType: params.match.roomMode,
         transport: params.kind,
         bestOf: params.bestOf,
-        bans: params.bans,
-        protects: params.protects,
         configSnapshot: params.configSnapshot,
         winBy: winBy ? winBySnapshot(winBy) : null,
         firstTeamsSet: params.firstTeamsSet ?? false,
@@ -1643,8 +1633,6 @@ export class ConnectionManager {
         matchType: match.roomMode,
         transport: session.transport,
         bestOf: stage.bestOf,
-        bans: stage.bans,
-        protects: stage.protects,
         configSnapshot: replay
           ? this.resetMatchResult(this.snapshotFor(tournament), match.id)
           : this.snapshotFor(tournament),
@@ -3266,8 +3254,6 @@ export class ConnectionManager {
         match,
         flow,
         bestOf,
-        bans: stage.bans,
-        protects: stage.protects,
         kind: 'irc',
         snapshot,
         configSnapshot: tournament,

@@ -269,9 +269,6 @@ export interface CreateSessionInput {
   teamOneId: string;
   teamTwoId: string;
   tournamentRevision: number;
-  /** Stage ban/protect counts used by `useStageCount` phases. */
-  bans?: number;
-  protects?: number;
   rulesetId: number;
   matchType: MatchType;
   transport: 'irc' | 'referee_hub';
