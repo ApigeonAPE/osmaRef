@@ -23,6 +23,7 @@ export interface TemplateContext {
   next_team: string;
   mapscore_red: number;
   mapscore_blue: number;
+  mapscore_diff: number;
   slot: string;
   winner: string;
 }
@@ -67,6 +68,13 @@ export function buildTemplateContext(
       ? teamRedName
       : teamBlueName
     : '';
+  const winner =
+    extra.winner === 'team_one'
+      ? teamRedName
+      : extra.winner === 'team_two'
+        ? teamBlueName
+        : (extra.winner ?? '');
+  const mapscoreDiff = Math.abs((extra.mapscore_red ?? 0) - (extra.mapscore_blue ?? 0));
   return {
     tournament: tournament.name,
     stage: findStageForMatch(tournament, session.matchId)?.name ?? '',
@@ -81,11 +89,12 @@ export function buildTemplateContext(
     action: current?.kind ?? '',
     action_next: next?.kind ?? '',
     next_team: nextTeam,
-    mapscore_red: 0,
-    mapscore_blue: 0,
+    mapscore_red: extra.mapscore_red ?? 0,
+    mapscore_blue: extra.mapscore_blue ?? 0,
     slot: session.currentSlotLabel ?? '',
-    winner: '',
     ...extra,
+    winner,
+    mapscore_diff: mapscoreDiff,
   };
 }
 

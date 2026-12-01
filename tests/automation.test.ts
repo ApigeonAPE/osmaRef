@@ -119,9 +119,18 @@ describe('automatic messages', () => {
       next_team: 'Red',
       mapscore_red: 0,
       mapscore_blue: 0,
+      mapscore_diff: 0,
       winner: '',
     });
     expect(renderTemplate('{{ unknown }}', context)).toBe('{{ unknown }}');
+    expect(
+      buildTemplateContext(tournament, session, 'Red', 'Blue', { winner: 'team_two' }).winner,
+    ).toBe('Blue');
+    const diffContext = buildTemplateContext(tournament, session, 'Red', 'Blue', {
+      mapscore_red: 3,
+      mapscore_blue: 5,
+    });
+    expect(diffContext.mapscore_diff).toBe(2);
   });
 
   it('parses chat actions stored on a tournament', () => {

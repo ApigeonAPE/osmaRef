@@ -170,7 +170,10 @@ export function buildAutomationEmbeds(input: AutomationEmbedInput): DiscordEmbed
       ];
     }
     case 'beatmap_completed': {
-      const winner = sideName(tournament, session, context.winner);
+      const winner =
+        context.winner && context.winner !== 'team_one' && context.winner !== 'team_two'
+          ? context.winner
+          : sideName(tournament, session, context.winner);
       const left = teamName(tournament, session.teamOneId);
       const right = teamName(tournament, session.teamTwoId);
       const outcome = winner

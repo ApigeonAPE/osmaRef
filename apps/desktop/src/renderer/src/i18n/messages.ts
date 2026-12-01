@@ -341,6 +341,7 @@ export const zhCN: Record<string, string> = {
   'Next action': '接下来的操作',
   'Red team map score': '红队本图总分',
   'Blue team map score': '蓝队本图总分',
+  'Map score difference': '两队本图总分差值',
   'Beatmap winner': '本图胜者',
   next: '下一张',
   played: '已游玩',

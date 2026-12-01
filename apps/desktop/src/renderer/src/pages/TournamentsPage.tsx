@@ -2591,6 +2591,7 @@ const TEMPLATE_VARIABLES = [
   { key: 'next_team', description: 'Team performing the next action' },
   { key: 'mapscore_red', description: 'Red team map score' },
   { key: 'mapscore_blue', description: 'Blue team map score' },
+  { key: 'mapscore_diff', description: 'Map score difference' },
   { key: 'slot', description: 'Current mappool slot' },
   { key: 'winner', description: 'Beatmap winner' },
 ] as const;

@@ -3550,6 +3550,15 @@ export class ConnectionManager {
         : session.currentBeatmapId ?? (usesCurrentMap ? lastResult?.beatmapId ?? null : null);
     const info = beatmapId ? this.beatmapCache.get(beatmapId) : undefined;
     const mapScores = usesCurrentMap ? this.mapScores(session, lastResult) : null;
+    const winnerSide =
+      extra.winner ??
+      (trigger === 'match_finished'
+        ? session.wins.team_one > session.wins.team_two
+          ? 'team_one'
+          : session.wins.team_two > session.wins.team_one
+            ? 'team_two'
+            : ''
+        : '');
     return buildTemplateContext(
       tournament,
       session,
@@ -3557,6 +3566,7 @@ export class ConnectionManager {
       findTeam(tournament, session.teamTwoId)?.name ?? 'Team 2',
       {
         ...extra,
+        winner: winnerSide,
         beatmap: info ? `${info.title} - [${info.difficultyName}]` : '',
         beatmap_id: beatmapId ? String(beatmapId) : '',
         mapscore_red: mapScores?.red ?? 0,
