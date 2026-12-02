@@ -257,6 +257,10 @@
   gap: 4px;
 }
 
+.tournament-list > .tournament-item {
+  flex: none;
+}
+
 .tournament-item {
   display: flex;
   flex-direction: column;
