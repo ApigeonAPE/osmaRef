@@ -21,7 +21,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   // Referee Hub needs multiplayer.write_manage, no longer requested.
   // const [quickTransport, setQuickTransport] = useState<'irc' | 'referee_hub'>('referee_hub');
   const [quickTransport, setQuickTransport] = useState<'irc' | 'referee_hub'>('irc');
-  const [quickMax, setQuickMax] = useState(4);
+  const [quickRoomSize, setQuickRoomSize] = useState(8);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -100,6 +100,14 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
       toast.error(t('lazer needs a beatmap id.'));
       return;
     }
+    if (quickRoomSize === 1) {
+      toast.error(t('Room size cannot be 1.'));
+      return;
+    }
+    if (quickRoomSize === 0 && quickTransport !== 'referee_hub') {
+      toast.error(t('Room size 0 is only available on lazer.'));
+      return;
+    }
     await run('quick', async () => {
       const created = await window.osmaRef.sessions.openQuick({
         name: quickName.trim() || 'Quick room',
@@ -107,7 +115,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
         rulesetId: quickRuleset,
         matchType: quickMatchType,
         transport: quickTransport,
-        maxParticipants: quickMax,
+        maxParticipants: quickRoomSize,
         bestOf: DEFAULT_QUICK_BEST_OF,
       });
       await model.refreshSessions();
@@ -217,13 +225,16 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
               </Field>
             </div>
             <div className="open-row">
-              <Field label={t('Team size')}>
+              <Field label={t('Room size')}>
                 <input
                   type="number"
                   min={0}
-                  max={7}
-                  value={quickMax}
-                  onChange={(event) => setQuickMax(Number(event.target.value) || 0)}
+                  max={16}
+                  value={quickRoomSize}
+                  onChange={(event) => {
+                    const value = Math.round(Number(event.target.value));
+                    if (Number.isFinite(value)) setQuickRoomSize(Math.min(16, Math.max(0, value)));
+                  }}
                 />
               </Field>
               <button

@@ -372,7 +372,12 @@ export const QuickRoomInputSchema = z.object({
   rulesetId: z.number().int().min(0).max(3),
   matchType: z.enum(['head_to_head', 'team_versus']),
   transport: z.enum(['irc', 'referee_hub']),
-  maxParticipants: z.number().int().min(0).max(16),
+  maxParticipants: z
+    .number()
+    .int()
+    .min(0)
+    .max(16)
+    .refine((value) => value !== 1, 'room size must be 0 or between 2 and 16'),
   bestOf: z.number().int().min(1).max(31),
 });
 

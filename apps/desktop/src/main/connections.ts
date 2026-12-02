@@ -792,8 +792,8 @@ export class ConnectionManager {
     if (!match || !flow) throw new Error('failed to build the quick room configuration');
 
     const quickWinCondition = input.transport === 'referee_hub' ? 'score' : 'score_v2';
-    const maxParticipants =
-      input.maxParticipants <= 0 ? 0 : Math.min(16, input.maxParticipants * 2 + 2);
+    // 0 means "unlimited" on the Referee Hub; Bancho IRC ignores it.
+    const maxParticipants = Math.min(16, Math.max(0, input.maxParticipants));
 
     const snapshot = await transport.createRoom({
       name,
