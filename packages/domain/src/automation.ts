@@ -28,15 +28,38 @@ export interface TemplateContext {
   winner: string;
 }
 
-export function renderTemplate(template: string, context: Partial<TemplateContext>): string {
-  return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, key: string) => {
+export interface RenderedTemplate {
+  text: string;
+  /** Keys that resolved to an empty string, in first-seen order. */
+  emptyKeys: string[];
+}
+
+/**
+ * Renders a template and reports which variables were present but empty.
+ * A message that references an empty variable is considered unusable: a
+ * half-rendered line like `Next : ` is worse than no line at all.
+ */
+export function renderTemplateReport(
+  template: string,
+  context: Partial<TemplateContext>,
+): RenderedTemplate {
+  const emptyKeys: string[] = [];
+  const text = template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, key: string) => {
     // Only own, top-level keys: inherited names like `constructor` must never
     // leak into a generated message.
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return match;
     if (!Object.prototype.hasOwnProperty.call(context, key)) return match;
     const value = (context as Record<string, unknown>)[key];
-    return value === undefined || value === null ? match : String(value);
+    if (value === undefined || value === null) return match;
+    const rendered = String(value);
+    if (rendered === '' && !emptyKeys.includes(key)) emptyKeys.push(key);
+    return rendered;
   });
+  return { text, emptyKeys };
+}
+
+export function renderTemplate(template: string, context: Partial<TemplateContext>): string {
+  return renderTemplateReport(template, context).text;
 }
 
 /** Actions configured for one trigger timing, in run order. */
@@ -55,7 +78,10 @@ export function buildTemplateContext(
   extra: Partial<TemplateContext> = {},
 ): TemplateContext {
   const current = session.actions.at(-1) ?? null;
-  const next = session.queue[session.cursor] ?? null;
+  // A finished match must not advertise a next action: the flow can still hold
+  // unused picks or bans after the deciding map, and those will never run.
+  const next =
+    session.status === 'finished' ? null : (session.queue[session.cursor] ?? null);
   const currentTeam = current
     ? current.teamId === session.teamOneId
       ? teamRedName
@@ -99,17 +125,64 @@ export function buildTemplateContext(
 }
 
 /**
- * Applies `{{variables}}` to every configured message and drops blank entries.
- * The returned order is the configured order.
+ * Applies `{{variables}}` to every configured message and drops blank entries
+ * as well as entries that referenced an empty variable. The returned order is
+ * the configured order.
  */
 export function expandAutomationMessages(
   messages: string[],
   context: Partial<TemplateContext>,
+  onDrop?: (dropped: { template: string; emptyKeys: string[] }) => void,
 ): string[] {
   const rendered: string[] = [];
   for (const template of messages) {
-    const message = renderTemplate(template, context).trim();
-    if (message) rendered.push(message);
+    const result = renderTemplateReport(template, context);
+    const message = result.text.trim();
+    if (!message) continue;
+    if (result.emptyKeys.length > 0) {
+      onDrop?.({ template, emptyKeys: result.emptyKeys });
+      continue;
+    }
+    rendered.push(message);
   }
   return rendered;
+}
+
+/**
+ * Built-in lines for one completed beatmap. A normal result renders three
+ * lines. A skipped beatmap has no map score to show and a pending result has no
+ * winner, so both drop the map score line. The Next segment is appended to the
+ * series line only when it exists.
+ */
+export function formatResultMessages(
+  context: Partial<TemplateContext>,
+  hasMapScores = true,
+): string[] {
+  const beatmap = context.beatmap?.trim() ?? '';
+  const slot = context.slot?.trim() ?? '';
+  const winner = context.winner?.trim() ?? '';
+  const red = context.team_red?.trim() || 'Team 1';
+  const blue = context.team_blue?.trim() || 'Team 2';
+  const label = beatmap || slot || 'Beatmap';
+
+  let series = `${red} | ${context.score_red ?? 0} - ${context.score_blue ?? 0} | ${blue}`;
+  if (context.action_next && context.next_team) {
+    series += ` \\\\ Next ${context.action_next}: ${context.next_team}`;
+  }
+
+  const lines: string[] = [];
+  if (!winner) {
+    lines.push(`${label} finished`);
+  } else if (!hasMapScores) {
+    lines.push(`${label} finished | ${winner} win`);
+  } else {
+    lines.push(`${label} finished | ${winner} win by ${context.mapscore_diff ?? 0}`);
+  }
+  if (winner && hasMapScores) {
+    lines.push(
+      `${red} score: ${context.mapscore_red ?? 0} | ${blue} score: ${context.mapscore_blue ?? 0}`,
+    );
+  }
+  lines.push(series);
+  return lines.map((message) => message.slice(0, 450));
 }

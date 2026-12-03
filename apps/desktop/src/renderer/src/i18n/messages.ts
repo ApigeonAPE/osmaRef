@@ -331,6 +331,8 @@ export const zhCN: Record<string, string> = {
   'Address': '地址',
   Help: '帮助',
   '+ Message': '+ 消息',
+  '+ Auto Send Result': '+ 自动发送结果',
+  'Auto Send Result': '自动发送结果',
   'Add presets': '添加常用',
   'Referenceable strings': '可引用字符串',
   'Tournament name': '赛事名称',

@@ -69,7 +69,7 @@ function richTournament(): Tournament {
     automation: {
       ...emptyAutomationMessages(),
       match_created: [{ type: 'chat', template: 'hello' }],
-      beatmap_completed: [{ type: 'chat', template: 'done' }],
+      beatmap_completed: [{ type: 'chat', template: 'done' }, { type: 'result' }],
     },
     webhooks: [
       {
@@ -218,7 +218,7 @@ describe('structured tournament storage', () => {
       expect(count(db, 'match_referees')).toBe(3);
       expect(count(db, 'match_beatmaps')).toBe(2);
       expect(count(db, 'match_beatmap_scores')).toBe(2);
-      expect(count(db, 'automation_messages')).toBe(2);
+      expect(count(db, 'automation_messages')).toBe(3);
       expect(count(db, 'webhooks')).toBe(1);
       expect(count(db, 'webhook_triggers')).toBe(2);
     } finally {
@@ -245,6 +245,28 @@ describe('structured tournament storage', () => {
       db.close();
     }
     expect(instance.getTournament(second.id)).toEqual(second);
+  });
+
+  it('skips unknown automation action types instead of degrading them to chat', async () => {
+    const dir = tempDir();
+    const instance = await createAppStore(dir);
+    stores.push(instance);
+
+    const saved = instance.saveTournament(richTournament());
+    const db = new DatabaseSync(join(dir, 'osmaRef.db'));
+    try {
+      db.prepare(
+        `INSERT INTO automation_messages (tournament_id, trigger, position, action_type, template)
+         VALUES (?, 'beatmap_completed', 9, 'poll', '')`,
+      ).run(saved.id);
+    } finally {
+      db.close();
+    }
+
+    expect(instance.getTournament(saved.id)?.automation.beatmap_completed).toEqual([
+      { type: 'chat', template: 'done' },
+      { type: 'result' },
+    ]);
   });
 
   it('keeps tournaments independent and cascades child rows on delete', async () => {

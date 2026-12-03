@@ -3,6 +3,7 @@ import {
   automationActionsFor,
   buildTemplateContext,
   expandAutomationMessages,
+  formatResultMessages,
   renderTemplate,
 } from '@osmaref/domain';
 import {
@@ -18,6 +19,96 @@ describe('automatic messages', () => {
       { team_red: 'Red', score_blue: 3 },
     );
     expect(messages).toEqual(['first Red', 'second 3']);
+  });
+
+  it('drops a message that references an empty variable', () => {
+    const dropped: { template: string; emptyKeys: string[] }[] = [];
+    const messages = expandAutomationMessages(
+      ['{{team_red}} | Next {{action_next}}: {{next_team}}', 'kept {{team_red}}'],
+      { team_red: 'Red', action_next: '', next_team: '' },
+      (info) => dropped.push(info),
+    );
+    expect(messages).toEqual(['kept Red']);
+    expect(dropped).toEqual([
+      {
+        template: '{{team_red}} | Next {{action_next}}: {{next_team}}',
+        emptyKeys: ['action_next', 'next_team'],
+      },
+    ]);
+  });
+
+  it('keeps unknown placeholders instead of dropping the message', () => {
+    expect(expandAutomationMessages(['{{unknown}}'], {})).toEqual(['{{unknown}}']);
+  });
+
+  it('formats the built-in result as three preset lines', () => {
+    expect(
+      formatResultMessages({
+        beatmap: 'Song - [Insane]',
+        winner: 'Red',
+        team_red: 'Red',
+        team_blue: 'Blue',
+        mapscore_red: 1200,
+        mapscore_blue: 900,
+        mapscore_diff: 300,
+        score_red: 2,
+        score_blue: 1,
+        action_next: 'pick',
+        next_team: 'Blue',
+      }),
+    ).toEqual([
+      'Song - [Insane] finished | Red win by 300',
+      'Red score: 1200 | Blue score: 900',
+      'Red | 2 - 1 | Blue \\\\ Next pick: Blue',
+    ]);
+  });
+
+  it('omits the next segment when there is no next action', () => {
+    const [, , series] = formatResultMessages({
+      beatmap: 'Song',
+      winner: 'Red',
+      team_red: 'Red',
+      team_blue: 'Blue',
+      score_red: 2,
+      score_blue: 0,
+    });
+    expect(series).toBe('Red | 2 - 0 | Blue');
+  });
+
+  it('omits the map score line when a beatmap is skipped', () => {
+    expect(
+      formatResultMessages(
+        {
+          beatmap: 'Song - [Insane]',
+          winner: 'Red',
+          team_red: 'Red',
+          team_blue: 'Blue',
+          mapscore_red: 1,
+          mapscore_blue: 0,
+          mapscore_diff: 1,
+          score_red: 2,
+          score_blue: 1,
+          action_next: 'pick',
+          next_team: 'Blue',
+        },
+        false,
+      ),
+    ).toEqual([
+      'Song - [Insane] finished | Red win',
+      'Red | 2 - 1 | Blue \\\\ Next pick: Blue',
+    ]);
+  });
+
+  it('drops the winner and map score lines when no side won', () => {
+    expect(
+      formatResultMessages({
+        beatmap: 'Song',
+        team_red: 'Red',
+        team_blue: 'Blue',
+        score_red: 2,
+        score_blue: 0,
+      }),
+    ).toEqual(['Song finished', 'Red | 2 - 0 | Blue']);
   });
 
   it('returns the actions configured for one timing', () => {
@@ -131,6 +222,19 @@ describe('automatic messages', () => {
       mapscore_blue: 5,
     });
     expect(diffContext.mapscore_diff).toBe(2);
+
+    const finished = buildTemplateContext(
+      tournament,
+      { ...session, status: 'finished' as const },
+      'Red',
+      'Blue',
+    );
+    expect(finished.action_next).toBe('');
+    expect(finished.next_team).toBe('');
+    expect(formatResultMessages(finished).at(-1)).toBe('Red | 2 - 1 | Blue');
+    expect(
+      expandAutomationMessages(['Next {{action_next}}: {{next_team}}'], finished),
+    ).toEqual([]);
   });
 
   it('parses chat actions stored on a tournament', () => {

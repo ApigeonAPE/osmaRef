@@ -7,6 +7,7 @@ import {
   TOURNAMENT_MODES,
   assignSlotLabels,
   normalizeRoomMode,
+  type AutomationAction,
   type AutomationTrigger,
   type Platform,
   type RoomWinCondition,
@@ -2473,17 +2474,21 @@ function WebhooksEditor({
   );
 }
 
-const PRESET_MESSAGES: Record<AutomationTrigger, string[]> = {
+const PRESET_ACTIONS: Record<AutomationTrigger, AutomationAction[]> = {
   match_created: [],
   beatmap_started: [],
-  beatmap_completed: [
-    '{{beatmap}} finished | {{winner}} win by {{mapscore_diff}}',
-    '{{team_red}} score: {{mapscore_red}} | {{team_blue}} score: {{mapscore_blue}}',
-    '{{team_red}} | {{score_red}} - {{score_blue}} | {{team_blue}} \\\\ Next {{action_next}}: {{next_team}}',
+  beatmap_completed: [{ type: 'result' }],
+  match_finished: [
+    { type: 'chat', template: '{{match}} finished | Winner is {{winner}} \\\\ GGWP!' },
   ],
-  match_finished: ['{{match}} finished | Winner is {{winner}} \\\\ GGWP!'],
-  action_applied: ['{{action_team}} {{action}} {{slot}}'],
+  action_applied: [{ type: 'chat', template: '{{action_team}} {{action}} {{slot}}' }],
 };
+
+function clonePresetAction(action: AutomationAction): AutomationAction {
+  return action.type === 'chat'
+    ? { type: 'chat', template: action.template }
+    : { type: 'result' };
+}
 
 function AutomationEditor({
   draft,
@@ -2506,8 +2511,8 @@ function AutomationEditor({
             onClick={() =>
               edit((next) => {
                 for (const trigger of AUTOMATION_TRIGGERS) {
-                  for (const template of PRESET_MESSAGES[trigger]) {
-                    next.automation[trigger].push({ type: 'chat', template });
+                  for (const action of PRESET_ACTIONS[trigger]) {
+                    next.automation[trigger].push(clonePresetAction(action));
                   }
                 }
               })
@@ -2531,28 +2536,50 @@ function AutomationEditor({
         <div className="automation-group" key={trigger}>
           <div className="row automation-group-head">
             <span className="automation-timing">{t(automationTriggerLabel(trigger))}</span>
-            <button
-              type="button"
-              className="ghost small"
-              onClick={() =>
-                edit((next) => {
-                  next.automation[trigger].push({ type: 'chat', template: '' });
-                })
-              }
-            >
-              {t('+ Message')}
-            </button>
+            <div className="row">
+              <button
+                type="button"
+                className="ghost small"
+                onClick={() =>
+                  edit((next) => {
+                    next.automation[trigger].push({ type: 'chat', template: '' });
+                  })
+                }
+              >
+                {t('+ Message')}
+              </button>
+              {trigger === 'beatmap_completed' ? (
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={() =>
+                    edit((next) => {
+                      next.automation[trigger].push({ type: 'result' });
+                    })
+                  }
+                >
+                  {t('+ Auto Send Result')}
+                </button>
+              ) : null}
+            </div>
           </div>
           {draft.automation[trigger].map((action, index) => (
             <div className="row" key={`${trigger}-${index}`}>
-              <input
-                value={action.template}
-                onChange={(event) =>
-                  edit((next) => {
-                    next.automation[trigger][index] = { ...action, template: event.target.value };
-                  })
-                }
-              />
+              {action.type === 'result' ? (
+                <span className="automation-result-label">{t('Auto Send Result')}</span>
+              ) : (
+                <input
+                  value={action.template}
+                  onChange={(event) =>
+                    edit((next) => {
+                      next.automation[trigger][index] = {
+                        ...action,
+                        template: event.target.value,
+                      };
+                    })
+                  }
+                />
+              )}
               <button
                 type="button"
                 className="ghost small danger"

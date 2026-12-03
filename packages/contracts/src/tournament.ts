@@ -355,6 +355,9 @@ export const AutomationActionSchema = z.discriminatedUnion('type', [
     type: z.literal('chat'),
     template: AutomationMessageSchema,
   }),
+  z.object({
+    type: z.literal('result'),
+  }),
 ]);
 export type AutomationAction = z.infer<typeof AutomationActionSchema>;
 

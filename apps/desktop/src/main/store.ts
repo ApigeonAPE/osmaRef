@@ -887,7 +887,13 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
   );
   for (const trigger of AUTOMATION_TRIGGERS) {
     tournament.automation[trigger].forEach((action, position) => {
-      automationStmt.run(tournament.id, trigger, position, action.type, action.template);
+      if (action.type === 'chat') {
+        automationStmt.run(tournament.id, trigger, position, 'chat', action.template);
+      } else if (action.type === 'result') {
+        automationStmt.run(tournament.id, trigger, position, 'result', '');
+      }
+      // Unknown action types are not written; reading them back as an empty
+      // chat action would silently rewrite the configuration.
     });
   }
 
@@ -1138,7 +1144,16 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
   for (const entry of automationRows) {
     const trigger = String(entry['trigger']);
     const messages = automation[trigger] ?? [];
-    messages.push({ type: String(entry['action_type']), template: String(entry['template']) });
+    const type = String(entry['action_type']);
+    if (type === 'chat') {
+      messages.push({ type: 'chat', template: String(entry['template']) });
+    } else if (type === 'result') {
+      messages.push({ type: 'result' });
+    } else {
+      // Unknown action types from older or newer builds are skipped instead of
+      // degrading into an empty chat action.
+      continue;
+    }
     automation[trigger] = messages;
   }
 

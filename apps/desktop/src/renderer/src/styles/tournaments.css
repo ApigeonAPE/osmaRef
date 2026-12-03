@@ -831,6 +831,12 @@
   color: var(--muted);
 }
 
+.automation-result-label {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 13px;
+}
+
 .reference-list {
   display: grid;
   gap: 8px;

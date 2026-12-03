@@ -54,6 +54,7 @@ import {
   evaluateWinBy,
   automationActionsFor,
   expandAutomationMessages,
+  formatResultMessages,
   type TemplateContext,
   linkRoom,
   normalizeBestOf,
@@ -3442,8 +3443,22 @@ export class ConnectionManager {
         for (const action of actions) {
           switch (action.type) {
             case 'chat': {
-              const [message] = expandAutomationMessages([action.template], context);
+              const [message] = expandAutomationMessages([action.template], context, (dropped) => {
+                this.log(
+                  'info',
+                  'automation',
+                  `skipped ${trigger}: ${dropped.emptyKeys
+                    .map((key) => `{{${key}}}`)
+                    .join(', ')} rendered empty`,
+                );
+              });
               if (message) messages.push(message);
+              break;
+            }
+            case 'result': {
+              const lastResult = session.results.at(-1);
+              const hasMapScores = (lastResult?.scores.length ?? 0) > 0;
+              messages.push(...formatResultMessages(context, hasMapScores));
               break;
             }
           }
@@ -3595,6 +3610,8 @@ export class ConnectionManager {
       }
       return { red, blue };
     }
+    // A skipped result only records the winner; teamMapScores is 1/0 and is
+    // not a map score, so the built-in result line omits it.
     return {
       red: result.teamMapScores.team_one ?? 0,
       blue: result.teamMapScores.team_two ?? 0,
