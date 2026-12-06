@@ -34,7 +34,7 @@ export function MatchResultDialog({
 
   return (
     <Modal
-      title={t('Match finished')}
+      title={session.matchKind === 'lobby' ? t('Lobby finished') : t('Match finished')}
       onClose={onClose}
       footer={
         <>
@@ -53,24 +53,28 @@ export function MatchResultDialog({
       }
     >
       {error ? <div className="banner error">{error}</div> : null}
-      <div className="match-result-score">
-        <span className="match-result-team red">{teamOneName}</span>
-        <strong>
-          {session.wins.team_one} : {session.wins.team_two}
-        </strong>
-        <span className="match-result-team blue">{teamTwoName}</span>
-      </div>
+      {session.matchKind === 'lobby' ? null : (
+        <div className="match-result-score">
+          <span className="match-result-team red">{teamOneName}</span>
+          <strong>
+            {session.wins.team_one} : {session.wins.team_two}
+          </strong>
+          <span className="match-result-team blue">{teamTwoName}</span>
+        </div>
+      )}
       <ul className="match-result-maps">
         {session.results.map((result) => (
           <li key={result.id}>
             <span>{result.slotLabel}</span>
-            <span>
-              {result.winner === 'team_one'
-                ? teamOneName
-                : result.winner === 'team_two'
-                  ? teamTwoName
-                  : '—'}
-            </span>
+            {session.matchKind === 'lobby' ? null : (
+              <span>
+                {result.winner === 'team_one'
+                  ? teamOneName
+                  : result.winner === 'team_two'
+                    ? teamTwoName
+                    : '—'}
+              </span>
+            )}
           </li>
         ))}
       </ul>

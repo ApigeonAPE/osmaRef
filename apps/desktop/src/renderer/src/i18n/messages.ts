@@ -94,6 +94,7 @@ export const zhCN: Record<string, string> = {
   'Close this multiplayer room?': '确定关闭该多人房间？',
   'match finished': '比赛结束',
   'Match finished': '比赛结束',
+  'Lobby finished': 'Lobby 结束',
   'Sync to tournament': '同步到赛事',
   'Active': '活跃',
   'flow complete': '流程完成',

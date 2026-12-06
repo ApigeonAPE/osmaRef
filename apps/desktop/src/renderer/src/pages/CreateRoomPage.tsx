@@ -251,7 +251,11 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
       </div>
       {mode === 'configured' ? (
         <Section
-          title={`${t('Match')} | ${formatUtc(now.toISOString())}`}
+          title={
+            <>
+              {t('Match')} | <UtcClock />
+            </>
+          }
           className="match-pick-section"
           actions={
             <label className="switch">
@@ -374,4 +378,14 @@ function formatUtc(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+/** Ticks on its own so the page does not re-render once per second. */
+function UtcClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <>{`${now.toISOString().slice(0, 19).replace('T', ' ')} UTC`}</>;
 }

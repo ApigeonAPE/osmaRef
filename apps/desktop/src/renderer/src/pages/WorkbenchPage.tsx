@@ -211,7 +211,11 @@ export function WorkbenchPage({
 
   // The tournament is only overwritten once the referee confirms it.
   useEffect(() => {
-    if (!session || session.status !== 'finished') return;
+    if (!session) return;
+    const syncable =
+      session.status === 'finished' ||
+      (session.matchKind === 'lobby' && session.status === 'closed');
+    if (!syncable) return;
     if (resultSeen.current.has(session.id)) return;
     resultSeen.current.add(session.id);
     setResultOpen(true);
@@ -1395,8 +1399,10 @@ export function WorkbenchPage({
                       if (window.confirm(t('Close this multiplayer room?'))) {
                         void run('close', async () => {
                           await window.osmaRef.sessions.close(session.id);
-                          setActiveId(null);
-                          onSessionChange(null);
+                          if (session.matchKind !== 'lobby') {
+                            setActiveId(null);
+                            onSessionChange(null);
+                          }
                           await model.refreshSessions();
                         });
                       }
@@ -1759,12 +1765,21 @@ export function WorkbenchPage({
           }}
         />
       ) : null}
-      {resultOpen && session && session.status === 'finished' ? (
+      {resultOpen &&
+      session &&
+      (session.status === 'finished' ||
+        (session.matchKind === 'lobby' && session.status === 'closed')) ? (
         <MatchResultDialog
           session={session}
           teamOneName={teamName(session.teamOneId)}
           teamTwoName={teamName(session.teamTwoId)}
-          onClose={() => setResultOpen(false)}
+          onClose={() => {
+            setResultOpen(false);
+            if (session.matchKind === 'lobby' && session.status === 'closed') {
+              setActiveId(null);
+              onSessionChange(null);
+            }
+          }}
           onSync={async () => {
             await window.osmaRef.sessions.syncMatch(session.id);
             await model.refreshTournaments();

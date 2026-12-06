@@ -386,4 +386,97 @@ describe('automatic messages in an IRC room', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('runs action_applied automation when a lobby selects a beatmap', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-automation-'));
+    const store = await createAppStore(dir);
+    const send = vi.fn(async () => undefined);
+    const logger = {
+      runtime: vi.fn(),
+      diagnostic: vi.fn(),
+      setEmitter: vi.fn(),
+      getRuntimeLogs: vi.fn(() => []),
+      getDiagnostics: vi.fn(() => []),
+    } as unknown as AppLogger;
+    const settings = {
+      get: () => ({ ...DEFAULT_SETTINGS }),
+      getIrcPassword: () => null,
+    } as unknown as SettingsStore;
+    const manager = new ConnectionManager({
+      store,
+      settings,
+      winby: new WinByStore(dir),
+      server: { osu: {} } as unknown as ServerClient,
+      logger,
+      emit: () => undefined,
+    });
+
+    try {
+      const tournament = createEmptyTournament('Cup');
+      const stage = tournament.stages[0]!;
+      stage.slots = [
+        {
+          id: 'slot_nm1',
+          label: 'NM1',
+          category: 'NM',
+          beatmapId: 1111,
+          rulesetId: 0,
+          requiredMods: [],
+          allowedMods: [],
+          freestyle: false,
+          freemod: false,
+          beatmap: null,
+        },
+      ];
+      stage.matches = [
+        {
+          type: 'lobby',
+          id: 'match_lobby',
+          groupId: null,
+          refereeIds: [],
+          scheduledAt: '2026-01-02T12:00:00.000Z',
+          result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+          teamIds: [0, 1],
+          roomMode: 'head_to_head',
+        },
+      ];
+      tournament.automation.action_applied = [{ type: 'chat', template: '{{slot}}' }];
+      const session = MatchSessionSchema.parse({
+        id: 'session-lobby',
+        tournamentId: tournament.id,
+        matchId: 'match_lobby',
+        tournamentRevision: tournament.revision,
+        matchName: 'Lobby',
+        matchKind: 'lobby',
+        participantIds: ['0', '1'],
+        teamOneId: '0',
+        teamTwoId: '1',
+        transport: 'irc',
+        status: 'active',
+        bestOf: 1,
+        roomId: '123',
+        roomName: 'Room',
+        configSnapshot: tournament,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      });
+      store.saveTournament(tournament);
+      store.saveSession(session);
+
+      const internal = manager as unknown as {
+        ircChat: { send: typeof send };
+        channels: Map<string, string>;
+      };
+      internal.ircChat = { send };
+      internal.channels.set(session.id, '#mp_123');
+
+      await manager.selectBeatmap({ sessionId: session.id, slotLabel: 'NM1' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(send).toHaveBeenCalledWith('#mp_123', 'NM1');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

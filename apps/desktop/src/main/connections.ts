@@ -1134,6 +1134,12 @@ export class ConnectionManager {
       slotLabel: slot.label,
       beatmapId: slot.beatmapId,
     });
+    if (session.matchKind === 'lobby') {
+      this.runAutomation(tournament, next, 'action_applied', {
+        slot: slot.label,
+        beatmap_id: String(slot.beatmapId),
+      });
+    }
     this.emit({ type: 'session_updated', session: next });
     return next;
   }
