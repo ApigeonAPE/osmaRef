@@ -233,7 +233,7 @@ describe('Bancho bot messages', () => {
       player: {
         userId: 3407743,
         username: 'Miyaguni Akari',
-        slot: 2,
+        slot: 1,
         team: 'red',
         mods: ['NoFail', 'HardRock'],
         ready: true,
@@ -248,7 +248,7 @@ describe('Bancho bot messages', () => {
       player: {
         userId: 34934805,
         username: 'NoHaxJustTaiwan',
-        slot: 4,
+        slot: 3,
         team: 'blue',
         mods: [],
         ready: false,
@@ -259,14 +259,34 @@ describe('Bancho bot messages', () => {
       parseBanchoLine(
         'Slot 7  Not Ready https://osu.ppy.sh/u/38363768 Vain_ [Team Red ]Incorrect slot, player should be in slot 1, 2 or 3',
       ),
-    ).toMatchObject({ kind: 'roster', player: { username: 'Vain_', slot: 7 } });
+    ).toMatchObject({ kind: 'roster', player: { username: 'Vain_', slot: 6 } });
+    // Observed in a HeadToHead lobby: no team or mod suffix.
+    expect(
+      parseBanchoLine('Slot 5  Ready     https://osu.ppy.sh/u/35792886 NMNMNMU'),
+    ).toEqual({
+      kind: 'roster',
+      player: {
+        userId: 35792886,
+        username: 'NMNMNMU',
+        slot: 4,
+        team: null,
+        mods: [],
+        ready: true,
+      },
+    });
+    // Observed in TeamVS rooms: host flag before the team.
+    expect(
+      parseBanchoLine(
+        'Slot 1  Ready     https://osu.ppy.sh/u/3407743 Host Name  [Host / Team Blue / NoFail]',
+      ),
+    ).toMatchObject({ kind: 'roster', player: { username: 'Host Name', team: 'blue', mods: ['NoFail'] } });
   });
 
   it('parses joins, leaves, moves and team changes', () => {
     expect(parseBanchoLine('Murasaki Shion joined in slot 1 for team blue.')).toEqual({
       kind: 'player_joined',
       username: 'Murasaki Shion',
-      slot: 1,
+      slot: 0,
       team: 'blue',
     });
     expect(parseBanchoLine('Murasaki Shion left the game.')).toEqual({
@@ -276,7 +296,24 @@ describe('Bancho bot messages', () => {
     expect(parseBanchoLine('Nagato moved to slot 8')).toEqual({
       kind: 'player_moved',
       username: 'Nagato',
-      slot: 8,
+      slot: 7,
+    });
+    // Observed in HeadToHead rooms: no team and no trailing period.
+    expect(parseBanchoLine('NMNMNMU joined in slot 5.')).toEqual({
+      kind: 'player_joined',
+      username: 'NMNMNMU',
+      slot: 4,
+      team: null,
+    });
+    expect(parseBanchoLine('ruowu moved to slot 1')).toEqual({
+      kind: 'player_moved',
+      username: 'ruowu',
+      slot: 0,
+    });
+    expect(parseBanchoLine('AkiYukie changed to Team Blue.')).toEqual({
+      kind: 'player_team',
+      username: 'AkiYukie',
+      team: 'blue',
     });
     expect(parseBanchoLine('AkiYukie changed to Blue')).toEqual({
       kind: 'player_team',
@@ -314,6 +351,7 @@ describe('Bancho bot messages', () => {
       reason: 'aborted',
     });
     expect(parseBanchoLine('The match has started!')).toEqual({ kind: 'match_started' });
+    expect(parseBanchoLine('All players are ready')).toEqual({ kind: 'all_ready' });
     expect(parseBanchoLine('The match has finished!')).toEqual({ kind: 'match_finished' });
     expect(parseBanchoLine('Aborted the match')).toEqual({ kind: 'match_aborted' });
     expect(parseBanchoLine('Closed the match')).toEqual({ kind: 'match_closed' });
@@ -411,6 +449,59 @@ describe('Bancho bot messages', () => {
     const snapshot = transport.snapshot('123');
     expect(snapshot.players).toHaveLength(1);
     expect(snapshot.players[0]?.mods).toEqual(['NoFail', 'HardRock']);
+  });
+
+  it('updates HeadToHead room slots from !mp settings lines', () => {
+    const transport = new IrcMatchTransport({
+      host: 'irc.ppy.sh',
+      port: 6667,
+      username: 'referee',
+      password: 'token',
+    });
+    const internal = transport as unknown as {
+      rooms: Map<string, ReturnType<typeof createBanchoRoomState>>;
+      handleBotMessage: (from: string, target: string, text: string) => void;
+    };
+    internal.rooms.set('123', createBanchoRoomState('123'));
+    internal.handleBotMessage(
+      'BanchoBot',
+      '#mp_123',
+      'Slot 5  Ready     https://osu.ppy.sh/u/35792886 NMNMNMU',
+    );
+    internal.handleBotMessage(
+      'BanchoBot',
+      '#mp_123',
+      'Slot 2  Not Ready https://osu.ppy.sh/u/33708038 Shinme_72',
+    );
+    internal.handleBotMessage('BanchoBot', '#mp_123', 'NMNMNMU joined in slot 5.');
+
+    const snapshot = transport.snapshot('123');
+    expect(snapshot.players.map((player) => ({ username: player.username, slot: player.slot }))).toEqual([
+      { username: 'Shinme_72', slot: 1 },
+      { username: 'NMNMNMU', slot: 4 },
+    ]);
+  });
+
+  it('marks every player ready when Bancho announces all players are ready', () => {
+    const state = createBanchoRoomState('1');
+    applyBanchoEvent(state, {
+      kind: 'roster',
+      player: {
+        userId: 1,
+        username: 'Player_One',
+        slot: 0,
+        team: null,
+        mods: [],
+        ready: false,
+      },
+    });
+    applyBanchoEvent(state, {
+      kind: 'roster',
+      player: { userId: 2, username: 'Player_Two', slot: 1, team: null, mods: [], ready: false },
+    });
+    applyBanchoEvent(state, { kind: 'all_ready' });
+    expect(state.players.get('player_one')?.ready).toBe(true);
+    expect(state.players.get('player_two')?.ready).toBe(true);
   });
 
   it('tracks roster and room state from real events', () => {

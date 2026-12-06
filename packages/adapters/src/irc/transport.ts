@@ -246,6 +246,15 @@ export class IrcMatchTransport implements MatchTransport {
     }
     client.join(channelForRoom(roomId));
     this.emit({ type: 'room_joined', snapshot: this.snapshot(roomId) });
+    // Bancho only reports existing players, their slots and the room settings
+    // when asked, so pull them once after joining.
+    setTimeout(() => {
+      try {
+        this.requestRoomSettings(roomId);
+      } catch {
+        // transport disconnected in the meantime
+      }
+    }, 800);
     return this.snapshot(roomId);
   }
 

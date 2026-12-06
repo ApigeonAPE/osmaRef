@@ -34,11 +34,12 @@ export type BanchoEvent =
   | { kind: 'countdown_stopped'; reason: 'finished' | 'aborted' }
   | { kind: 'match_starting'; seconds: number }
   | { kind: 'match_started' }
+  | { kind: 'all_ready' }
   | { kind: 'match_finished' }
   | { kind: 'match_aborted' }
   | { kind: 'match_closed' }
   | { kind: 'roster'; player: BanchoPlayer }
-  | { kind: 'player_joined'; username: string; slot: number; team: BanchoTeam }
+  | { kind: 'player_joined'; username: string; slot: number; team: BanchoTeam | null }
   | { kind: 'player_left'; username: string }
   | { kind: 'player_moved'; username: string; slot: number }
   | { kind: 'player_team'; username: string; team: BanchoTeam }
@@ -82,19 +83,25 @@ const MATCH_FINISHED = /^The match has finished!$/i;
 const MATCH_ABORTED = /^Aborted the match$/i;
 const MATCH_CLOSED = /^Closed the match$/i;
 
-// Observed: "Slot 2  Ready     https://osu.ppy.sh/u/3407743 Miyaguni Akari  [Team Red  / NoFail, HardRock]"
-// A trailing "Incorrect slot..." warning may follow the bracket, so this is not anchored at the end.
+// Observed in a HeadToHead lobby (no team or mod suffix):
+//   "Slot 5  Ready     https://osu.ppy.sh/u/35792886 NMNMNMU"
+// Observed in TeamVS rooms:
+//   "Slot 2  Ready     https://osu.ppy.sh/u/3407743 Miyaguni Akari  [Team Red  / NoFail, HardRock]"
+//   "Slot 1  Not Ready https://osu.ppy.sh/u/1234 Host Name  [Host / Team Red]"
+// A trailing "Incorrect slot..." warning may follow the bracket, so the
+// surname is captured up to the bracket and anything after it is ignored.
 const SLOT_LINE =
-  /^Slot (\d+)\s+(Ready|Not Ready)\s+https?:\/\/osu\.ppy\.sh\/u\/(\d+)\s+(.+?)\s+\[Team (Red|Blue)\s*(?:\/\s*(.+?))?\s*\]/i;
+  /^Slot (\d+)\s+(Ready|Not Ready)\s+https?:\/\/osu\.ppy\.sh\/u\/(\d+)\s+([^[]+?)(?:\s+\[([^\]]*)\][^[]*)?\s*$/i;
 
 // Observed: "Murasaki Shion joined in slot 1 for team blue."
-const JOINED_SLOT = /^(.+?) joined in slot (\d+) for team (red|blue)\.$/i;
+// Observed in HeadToHead rooms: "NMNMNMU joined in slot 5."
+const JOINED_SLOT = /^(.+?) joined in slot (\d+)(?: for team (red|blue))?\.?$/i;
 // Observed: "Murasaki Shion left the game."
 const LEFT_GAME = /^(.+?) left the game\.$/i;
 // Observed: "Nagato moved to slot 8"
-const MOVED_SLOT = /^(.+?) moved to slot (\d+)$/i;
+const MOVED_SLOT = /^(.+?) moved to slot (\d+)\.?$/i;
 // Observed: "AkiYukie changed to Blue"
-const CHANGED_TEAM = /^(.+?) changed to (Red|Blue)$/i;
+const CHANGED_TEAM = /^(.+?) changed to (?:team\s+)?(Red|Blue)\.?$/i;
 
 // Observed: 'Room name: 4DCI26: China vs Taiwan, History: https://osu.ppy.sh/mp/122128684'
 const ROOM_NAME = /^Room name:\s*(.+?)(?:,\s*History:.*)?$/i;
@@ -113,6 +120,8 @@ const ROOM_SIZE = /^Room size:\s*(\d+)/i;
 // Observed: "Players: 0"
 const PLAYERS_COUNT = /^Players:\s*(\d+)$/i;
 // Observed: "Locked the match" / "Unlocked the match"
+// Observed: "All players are ready"
+const ALL_READY = /^All players are ready\.?$/i;
 const LOCKED = /^Locked the match$/i;
 const UNLOCKED = /^Unlocked the match$/i;
 // Observed: "Active mods: NoFail, Hidden"
@@ -184,13 +193,22 @@ export function parseBanchoLine(text: string): BanchoEvent | null {
   }
 
   if (MATCH_STARTED.test(line)) return { kind: 'match_started' };
+  if (ALL_READY.test(line)) return { kind: 'all_ready' };
   if (MATCH_FINISHED.test(line)) return { kind: 'match_finished' };
   if (MATCH_ABORTED.test(line)) return { kind: 'match_aborted' };
   if (MATCH_CLOSED.test(line)) return { kind: 'match_closed' };
 
   const slot = SLOT_LINE.exec(line);
   if (slot) {
-    const mods = (slot[6] ?? '')
+    const details = (slot[5] ?? '')
+      .split('/')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const teamPart = details.find((part) => /^team\s+(red|blue)$/i.test(part));
+    const team: BanchoTeam | null = teamPart ? (/blue$/i.test(teamPart) ? 'blue' : 'red') : null;
+    const mods = details
+      .filter((part) => !/^host$/i.test(part) && part !== teamPart)
+      .join(',')
       .split(',')
       .map((mod) => mod.trim())
       .filter(Boolean);
@@ -199,8 +217,9 @@ export function parseBanchoLine(text: string): BanchoEvent | null {
       player: {
         userId: Number(slot[3]),
         username: slot[4]!.trim(),
-        slot: Number(slot[1]),
-        team: slot[5]!.toLowerCase() as BanchoTeam,
+        // Bancho reports slots as 1-based; the room snapshot uses array indexes.
+        slot: Number(slot[1]) - 1,
+        team,
         mods,
         ready: slot[2]!.toLowerCase() === 'ready',
       },
@@ -212,8 +231,8 @@ export function parseBanchoLine(text: string): BanchoEvent | null {
     return {
       kind: 'player_joined',
       username: joined[1]!.trim(),
-      slot: Number(joined[2]),
-      team: joined[3]!.toLowerCase() as BanchoTeam,
+      slot: Number(joined[2]) - 1,
+      team: joined[3] ? (joined[3].toLowerCase() as BanchoTeam) : null,
     };
   }
 
@@ -225,7 +244,7 @@ export function parseBanchoLine(text: string): BanchoEvent | null {
     return {
       kind: 'player_moved',
       username: moved[1]!.trim(),
-      slot: Number(moved[2]),
+      slot: Number(moved[2]) - 1,
     };
   }
 
@@ -399,7 +418,7 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
         userId: existing?.userId ?? null,
         username: existing?.username ?? event.username,
         slot: event.slot,
-        team: event.team,
+        team: event.team ?? existing?.team ?? null,
         mods: existing?.mods ?? [],
         ready: existing?.ready ?? false,
       });
@@ -423,6 +442,9 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       return;
     case 'match_started':
       state.startedAt = new Date().toISOString();
+      return;
+    case 'all_ready':
+      for (const player of state.players.values()) player.ready = true;
       return;
     default:
       return;

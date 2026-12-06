@@ -207,6 +207,7 @@ export function WorkbenchPage({
   // A finished match does not close its room: keep every room operation
   // available until the referee actually closes it.
   const roomOpen = session?.status === 'active' || session?.status === 'finished';
+  const isLobby = session?.matchKind === 'lobby';
 
   // The tournament is only overwritten once the referee confirms it.
   useEffect(() => {
@@ -319,11 +320,15 @@ export function WorkbenchPage({
   const playerRows = useMemo(() => {
     if (!room) return [] as { key: string; slot: number | null; player: RoomPlayer | null }[];
     if (room.maxParticipants <= 0) {
-      return room.players.map((player) => ({
-        key: `p-${player.userId}`,
-        slot: player.slot,
-        player,
-      }));
+      return [...room.players]
+        .sort(
+          (a, b) => (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER),
+        )
+        .map((player) => ({
+          key: `p-${player.userId}`,
+          slot: player.slot,
+          player,
+        }));
     }
     const rows: { key: string; slot: number | null; player: RoomPlayer | null }[] = Array.from(
       { length: room.maxParticipants },
@@ -345,6 +350,10 @@ export function WorkbenchPage({
     }
     return rows;
   }, [room]);
+
+  const showPlayerSlots = Boolean(
+    room && (room.maxParticipants > 0 || room.players.some((player) => player.slot !== null)),
+  );
 
   useEffect(() => {
     if (!beatmapKey) return;
@@ -412,9 +421,15 @@ export function WorkbenchPage({
     return null;
   };
 
-  const matchTeams = [session?.teamOneId, session?.teamTwoId].flatMap((id, index) => {
+  const sessionTeamIds = (
+    isLobby && session && session.participantIds.length > 0
+      ? session.participantIds
+      : [session?.teamOneId, session?.teamTwoId]
+  ).filter((id): id is string => Boolean(id));
+  const matchTeams = [...new Set(sessionTeamIds)].flatMap((id, index) => {
     const team = tournament?.teams.find((entry) => String(entry.id) === id);
-    return team ? [{ team, side: index === 0 ? ('red' as const) : ('blue' as const) }] : [];
+    const side = isLobby ? null : index === 0 ? ('red' as const) : ('blue' as const);
+    return team ? [{ team, side }] : [];
   });
 
   const inviteMember = async (userId: number) => {
@@ -565,8 +580,6 @@ export function WorkbenchPage({
       }),
     );
   };
-
-  const isLobby = session?.matchKind === 'lobby';
 
   const applySlot = (slot: MappoolSlot) => {
     if (!session || busyRef.current !== null) return;
@@ -1039,7 +1052,7 @@ export function WorkbenchPage({
                           {playerRows.map(({ key, slot, player }) => (
                             <div
                               key={key}
-                              className={`player-row${room.maxParticipants > 0 ? ' slotted' : ''}${
+                              className={`player-row${showPlayerSlots ? ' slotted' : ''}${
                                 player
                                   ? ` ${player.team ?? 'none'}${
                                       player.status === 'ready'
@@ -1067,7 +1080,7 @@ export function WorkbenchPage({
                                   </button>
                                 ) : null}
                               </span>
-                              {room.maxParticipants > 0 ? (
+                              {showPlayerSlots ? (
                                 <span className="player-slot">{slot !== null ? slot + 1 : '—'}</span>
                               ) : null}
                               <span className="player-name">
@@ -1111,54 +1124,64 @@ export function WorkbenchPage({
           />
 
           <section className="wb-column wb-center">
-            <div className="flat-scoreboard">
-              <div className="score-side left">
-                {pending?.side === 'team_one' ? (
-                  <span className="score-action left">{actionLabel}</span>
-                ) : null}
-                <div
-                  className={`flat-team red${pending?.side === 'team_one' ? ' active' : ''}`}
-                  role="group"
-                  title={isLobby ? undefined : t('left click +1') + ' / ' + t('right click -1')}
-                  onClick={() => { if (!isLobby) adjustScore('team_one', 1); }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    if (!isLobby) adjustScore('team_one', -1);
-                  }}
-                >
-                  <strong>{teamName(session.teamOneId)}</strong>
-                  <span className="flat-score">{session.wins.team_one}</span>
-                </div>
+            {isLobby ? (
+              <div className="flat-scoreboard lobby">
+                {matchTeams.map(({ team }) => (
+                  <span className="flat-team" key={team.id}>
+                    <strong>{team.name}</strong>
+                  </span>
+                ))}
               </div>
-              <span className="flat-dash">-</span>
-              <div className="score-side right">
-                <div
-                  className={`flat-team blue${pending?.side === 'team_two' ? ' active' : ''}`}
-                  role="group"
-                  title={isLobby ? undefined : t('left click +1') + ' / ' + t('right click -1')}
-                  onClick={() => { if (!isLobby) adjustScore('team_two', 1); }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    if (!isLobby) adjustScore('team_two', -1);
-                  }}
-                >
-                  <span className="flat-score">{session.wins.team_two}</span>
-                  <strong>{teamName(session.teamTwoId)}</strong>
-                </div>
-                {pending?.side === 'team_two' ? (
-                  <span className="score-action right">{actionLabel}</span>
-                ) : null}
-                {!isLobby && session.phase === 'playing' && session.currentSlotLabel ? (
-                  <button
-                    type="button"
-                    className="primary score-result"
-                    onClick={() => setSkipOpen(true)}
+            ) : (
+              <div className="flat-scoreboard">
+                <div className="score-side left">
+                  {pending?.side === 'team_one' ? (
+                    <span className="score-action left">{actionLabel}</span>
+                  ) : null}
+                  <div
+                    className={`flat-team red${pending?.side === 'team_one' ? ' active' : ''}`}
+                    role="group"
+                    title={t('left click +1') + ' / ' + t('right click -1')}
+                    onClick={() => adjustScore('team_one', 1)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      adjustScore('team_one', -1);
+                    }}
                   >
-                    {t('Skip Score')}
-                  </button>
-                ) : null}
+                    <strong>{teamName(session.teamOneId)}</strong>
+                    <span className="flat-score">{session.wins.team_one}</span>
+                  </div>
+                </div>
+                <span className="flat-dash">-</span>
+                <div className="score-side right">
+                  <div
+                    className={`flat-team blue${pending?.side === 'team_two' ? ' active' : ''}`}
+                    role="group"
+                    title={t('left click +1') + ' / ' + t('right click -1')}
+                    onClick={() => adjustScore('team_two', 1)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      adjustScore('team_two', -1);
+                    }}
+                  >
+                    <span className="flat-score">{session.wins.team_two}</span>
+                    <strong>{teamName(session.teamTwoId)}</strong>
+                  </div>
+                  {pending?.side === 'team_two' ? (
+                    <span className="score-action right">{actionLabel}</span>
+                  ) : null}
+                  {session.phase === 'playing' && session.currentSlotLabel ? (
+                    <button
+                      type="button"
+                      className="primary score-result"
+                      onClick={() => setSkipOpen(true)}
+                    >
+                      {t('Skip Score')}
+                    </button>
+                  ) : null}
+                </div>
               </div>
-            </div>
+            )}
 
             <div
               className="wb-split"
@@ -1571,6 +1594,34 @@ export function WorkbenchPage({
                                 : grouped.red.length > 0 && grouped.blue.length > 0
                                   ? Math.abs(totals.red - totals.blue)
                                   : null;
+                            const knownUserIds = new Set(
+                              matchTeams.flatMap(({ team }) =>
+                                team.members.map((member) => member.userId),
+                              ),
+                            );
+                            const unassigned = isLobby
+                              ? scores.filter((score) => !knownUserIds.has(score.userId))
+                              : [];
+                            const renderScore = (score: (typeof scores)[number]) => (
+                              <div className="result-score-row" key={score.userId}>
+                                <span className="result-score-name">
+                                  {score.username ??
+                                    room?.players.find(
+                                      (player) => player.userId === score.userId,
+                                    )?.username ??
+                                    rosterName(score.userId) ??
+                                    `#${score.userId}`}
+                                </span>
+                                <span className="result-score-value">
+                                  {score.score.toLocaleString()}
+                                </span>
+                                <span className="result-score-meta">
+                                  {score.accuracy > 0
+                                    ? `${(score.accuracy * 100).toFixed(2)}%`
+                                    : '—'}
+                                </span>
+                              </div>
+                            );
                             return (
                               <div className="result-history-item" key={result.id}>
                                 <div className="result-history-head">
@@ -1581,52 +1632,62 @@ export function WorkbenchPage({
                                       : `Beatmap #${result.beatmapId}`}
                                   </span>
                                 </div>
-                                <div className="result-diff">
-                                  <span className="result-diff-value">
-                                    {diff === null ? '—' : diff.toLocaleString()}
-                                  </span>
-                                  <span className="muted small">-</span>
-                                  <span
-                                    className={`result-diff-winner${
-                                      result.winner === 'team_one'
-                                        ? ' red'
-                                        : result.winner === 'team_two'
-                                          ? ' blue'
-                                          : ''
-                                    }`}
-                                  >
-                                    {winner ?? (result.needsReview ? t('Needs review') : '—')}
-                                  </span>
-                                </div>
-                                {(['red', 'blue', 'neutral'] as const).map((side) =>
-                                  grouped[side].length === 0 && side === 'neutral' ? null : (
-                                    <div className={`result-team-block ${side}`} key={side}>
-                                      {grouped[side].length === 0 ? (
-                                        <span className="muted small">—</span>
-                                      ) : (
-                                        grouped[side].map((score) => (
-                                          <div className="result-score-row" key={score.userId}>
-                                            <span className="result-score-name">
-                                              {score.username ??
-                                                room?.players.find(
-                                                  (player) => player.userId === score.userId,
-                                                )?.username ??
-                                                rosterName(score.userId) ??
-                                                `#${score.userId}`}
-                                            </span>
-                                            <span className="result-score-value">
-                                              {score.score.toLocaleString()}
-                                            </span>
-                                            <span className="result-score-meta">
-                                              {score.accuracy > 0
-                                                ? `${(score.accuracy * 100).toFixed(2)}%`
-                                                : '—'}
-                                            </span>
-                                          </div>
-                                        ))
-                                      )}
-                                    </div>
-                                  ),
+                                {!isLobby ? (
+                                  <div className="result-diff">
+                                    <span className="result-diff-value">
+                                      {diff === null ? '—' : diff.toLocaleString()}
+                                    </span>
+                                    <span className="muted small">-</span>
+                                    <span
+                                      className={`result-diff-winner${
+                                        result.winner === 'team_one'
+                                          ? ' red'
+                                          : result.winner === 'team_two'
+                                            ? ' blue'
+                                            : ''
+                                      }`}
+                                    >
+                                      {winner ?? (result.needsReview ? t('Needs review') : '—')}
+                                    </span>
+                                  </div>
+                                ) : null}
+                                {isLobby ? (
+                                  <>
+                                    {matchTeams.map(({ team }) => {
+                                      const teamScores = scores.filter((score) =>
+                                        team.members.some(
+                                          (member) => member.userId === score.userId,
+                                        ),
+                                      );
+                                      return (
+                                        <div className="result-team-block lobby-team" key={team.id}>
+                                          <span className="result-team-name">{team.name}</span>
+                                          {teamScores.length === 0 ? (
+                                            <span className="muted small">—</span>
+                                          ) : (
+                                            teamScores.map(renderScore)
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                    {unassigned.length > 0 ? (
+                                      <div className="result-team-block" key="unassigned">
+                                        {unassigned.map(renderScore)}
+                                      </div>
+                                    ) : null}
+                                  </>
+                                ) : (
+                                  (['red', 'blue', 'neutral'] as const).map((side) =>
+                                    grouped[side].length === 0 && side === 'neutral' ? null : (
+                                      <div className={`result-team-block ${side}`} key={side}>
+                                        {grouped[side].length === 0 ? (
+                                          <span className="muted small">—</span>
+                                        ) : (
+                                          grouped[side].map(renderScore)
+                                        )}
+                                      </div>
+                                    ),
+                                  )
                                 )}
                               </div>
                             );
@@ -1639,7 +1700,10 @@ export function WorkbenchPage({
                           <p className="muted small">{t('No teams in this match.')}</p>
                         ) : (
                           matchTeams.map(({ team, side }) => (
-                            <div className={`team-card ${side}`} key={team.id}>
+                            <div
+                              className={`team-card${side ? ` ${side}` : ''}`}
+                              key={team.id}
+                            >
                               <div className="team-card-head">
                                 <span className="team-card-name">{team.name}</span>
                                 <span className="muted small">{team.members.length}</span>

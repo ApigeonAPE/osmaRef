@@ -1,5 +1,6 @@
 import {
   MatchSessionSchema,
+  normalizeSlotLabel,
   requiredWins,
   type BeatmapResult,
   type CreateSessionInput,
@@ -170,15 +171,25 @@ export function recordResult(
     throw new DomainError('SESSION_NOT_ACTIVE', `session is ${session.status}`);
   }
   if (session.matchKind === 'lobby') {
+    // A delayed result (mplink wait, reconnect) must not wipe a beatmap the
+    // referee already selected for the next round.
+    const keepsCurrent = Boolean(
+      session.currentSlotLabel &&
+        normalizeSlotLabel(session.currentSlotLabel) !== normalizeSlotLabel(result.slotLabel),
+    );
     return MatchSessionSchema.parse({
       ...session,
       results: [...session.results, result],
       updatedAt: at,
-      phase: session.phase === 'playing' ? 'lobby' : session.phase,
-      currentSlotLabel: null,
-      currentBeatmapId: null,
+      phase: keepsCurrent ? session.phase : session.phase === 'playing' ? 'lobby' : session.phase,
+      currentSlotLabel: keepsCurrent ? session.currentSlotLabel : null,
+      currentBeatmapId: keepsCurrent ? session.currentBeatmapId : null,
     });
   }
+  const keepsCurrent = Boolean(
+    session.currentSlotLabel &&
+      normalizeSlotLabel(session.currentSlotLabel) !== normalizeSlotLabel(result.slotLabel),
+  );
   const next: MatchSession = {
     ...session,
     results: [...session.results, result],
@@ -187,8 +198,8 @@ export function recordResult(
       team_one: session.wins.team_one + (result.winner === 'team_one' ? 1 : 0),
       team_two: session.wins.team_two + (result.winner === 'team_two' ? 1 : 0),
     },
-    currentSlotLabel: null,
-    currentBeatmapId: null,
+    currentSlotLabel: keepsCurrent ? session.currentSlotLabel : null,
+    currentBeatmapId: keepsCurrent ? session.currentBeatmapId : null,
     needsReview: result.needsReview
       ? [...new Set([...session.needsReview, `${result.slotLabel}: score needs review`])]
       : session.needsReview,

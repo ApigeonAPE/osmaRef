@@ -264,6 +264,57 @@ describe('match state machine', () => {
     expect(twice.status).toBe('active');
   });
 
+  it('keeps the selected slot when a delayed result is recorded', () => {
+    const active = MatchSessionSchema.parse({
+      ...session(3),
+      currentSlotLabel: 'NM2',
+      currentBeatmapId: 22,
+      phase: 'playing',
+    });
+    const next = recordResult(active, result('team_one', 'NM1', 1));
+    expect(next.currentSlotLabel).toBe('NM2');
+    expect(next.currentBeatmapId).toBe(22);
+  });
+
+  it('clears the slot only when its own result is recorded', () => {
+    const active = MatchSessionSchema.parse({
+      ...session(3),
+      currentSlotLabel: 'NM1',
+      currentBeatmapId: 101,
+      phase: 'playing',
+    });
+    const next = recordResult(active, result('team_one', 'NM1', 1));
+    expect(next.currentSlotLabel).toBeNull();
+    expect(next.currentBeatmapId).toBeNull();
+  });
+
+  it('keeps the lobby selection when a delayed lobby result is recorded', () => {
+    const lobby = MatchSessionSchema.parse({
+      ...session(3),
+      id: 'session_lobby_keep',
+      matchKind: 'lobby',
+      currentSlotLabel: 'HB2',
+      currentBeatmapId: 9,
+      phase: 'playing',
+    });
+    const kept = recordResult(lobby, {
+      ...result('team_one', 'HB1', 1),
+      winner: null,
+      teamMapScores: { team_one: null, team_two: null },
+    });
+    expect(kept.currentSlotLabel).toBe('HB2');
+    expect(kept.currentBeatmapId).toBe(9);
+    expect(kept.phase).toBe('playing');
+
+    const cleared = recordResult(lobby, {
+      ...result('team_one', 'HB2', 2),
+      winner: null,
+      teamMapScores: { team_one: null, team_two: null },
+    });
+    expect(cleared.currentSlotLabel).toBeNull();
+    expect(cleared.phase).toBe('lobby');
+  });
+
   it('never blocks recording another result for the same slot', () => {
     const first = recordResult(session(), result('team_one', 'NM1', 1));
     const second = recordResult(first, result('team_two', 'NM1', 2));

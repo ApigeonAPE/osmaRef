@@ -2069,14 +2069,6 @@ export class ConnectionManager {
           this.snapshots.set(session.id, safe);
           this.channels.set(session.id, safe.chatChannelId ?? `#mp_${roomId}`);
           this.emit({ type: 'room_snapshot', sessionId: session.id, snapshot: safe });
-          // The join needs a moment before Bancho answers in the channel.
-          setTimeout(() => {
-            try {
-              transport.requestRoomSettings(roomId);
-            } catch {
-              // transport disconnected in the meantime
-            }
-          }, 800);
         } else {
           const transport = this.hub;
           if (!transport) return;
@@ -2413,13 +2405,16 @@ export class ConnectionManager {
     const teamSize = (this.snapshots.get(session.id)?.matchType ?? session.matchType) === 'team_versus'
       ? tournament.teamSize
       : 1;
-    const complete = hasCompleteTeamScores(
-      scores,
-      teamByUser,
-      teamSize,
-      session.teamOneId,
-      session.teamTwoId,
-    );
+    const complete =
+      session.matchKind === 'lobby'
+        ? hasCompleteLobbyScores(scores, roomPlayers)
+        : hasCompleteTeamScores(
+            scores,
+            teamByUser,
+            teamSize,
+            session.teamOneId,
+            session.teamTwoId,
+          );
 
     try {
       let finalScores = scores;
@@ -2433,13 +2428,7 @@ export class ConnectionManager {
             return;
           }
         } else {
-          const merged = await this.waitForMplinkScores(
-            session,
-            beatmapId,
-            scores,
-            teamByUser,
-            teamSize,
-          );
+          const merged = await this.waitForMplinkScores(session, beatmapId, scores);
           if (merged) {
             finalScores = merged;
           } else if (scores.length === 0) {
@@ -2537,34 +2526,20 @@ export class ConnectionManager {
     session: MatchSession,
     beatmapId: number,
     ircScores: readonly PlayerScore[],
-    teamByUser: ReadonlyMap<number, string>,
-    teamSize: number,
   ): Promise<PlayerScore[] | null> {
     const deadline = Date.now() + 120_000;
-    let latest: PlayerScore[] | null = null;
     while (Date.now() < deadline) {
       try {
         const merged = await this.mplinkScores(session, beatmapId, ircScores);
-        if (merged) {
-          latest = merged;
-          if (
-            hasCompleteTeamScores(
-              merged,
-              teamByUser,
-              teamSize,
-              session.teamOneId,
-              session.teamTwoId,
-            )
-          ) {
-            return merged;
-          }
-        }
+        // A game that already exists on mplink is final: osu! does not rewrite
+        // the scores of a finished multiplayer game, so stop on the first hit.
+        if (merged) return merged;
       } catch (error) {
         this.diagnose('warn', 'osu', `mplink lookup failed: ${errorMessage(error)}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 10_000));
     }
-    return latest;
+    return null;
   }
 
   /** Formats a before/after score summary for the correction toast. */
@@ -2606,11 +2581,13 @@ export class ConnectionManager {
       if (!tournament || !stage || !slot) return;
       const winBy =
         session.winBy ?? winBySnapshot(this.winby.get(stage.winByRuleId) ?? BUILTIN_WIN_BY_RULE);
-      const teamByUser = this.memberTeamFor(session, tournament);
       const teamSize =
         (this.snapshots.get(session.id)?.matchType ?? session.matchType) === 'team_versus'
           ? tournament.teamSize
           : 1;
+      const players = session.matchPlayers.length
+        ? session.matchPlayers
+        : (this.snapshots.get(session.id)?.players ?? []);
 
       let merged: PlayerScore[] | null = null;
       for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -2619,27 +2596,12 @@ export class ConnectionManager {
         } catch (error) {
           this.diagnose('warn', 'osu', `mplink correction lookup failed: ${errorMessage(error)}`);
         }
-        if (
-          merged &&
-          scoresDiffer(result.scores, merged) &&
-          hasCompleteTeamScores(
-            merged,
-            teamByUser,
-            teamSize,
-            session.teamOneId,
-            session.teamTwoId,
-          )
-        ) {
-          break;
-        }
-        merged = null;
+        // Once the game exists on mplink its scores are final; compare once
+        // instead of polling for a completeness change that will never come.
+        if (merged) break;
         await new Promise((resolve) => setTimeout(resolve, 10_000));
       }
       if (!merged || !scoresDiffer(result.scores, merged)) return;
-
-      const players = session.matchPlayers.length
-        ? session.matchPlayers
-        : (this.snapshots.get(session.id)?.players ?? []);
       const [teamOneMembers, teamTwoMembers] = this.winByTeamMembers(
         session,
         tournament,
@@ -3758,6 +3720,17 @@ function errorMessage(error: unknown): string {
  * Room passwords are only meaningful to the transport. Never persist or send
  * them to the renderer/audit log.
  */
+/** Every participant captured at map start needs a score; lobby rooms have no fixed sides. */
+function hasCompleteLobbyScores(
+  scores: readonly PlayerScore[],
+  players: readonly { userId: number }[],
+): boolean {
+  const participants = players.filter((player) => player.userId > 0);
+  if (participants.length === 0) return false;
+  const scored = new Set(scores.filter((score) => score.userId > 0).map((score) => score.userId));
+  return participants.every((player) => scored.has(player.userId));
+}
+
 export function sanitizeSnapshot(snapshot: RoomSnapshot): RoomSnapshot {
   const clone = structuredClone(snapshot);
   clone.password = null;

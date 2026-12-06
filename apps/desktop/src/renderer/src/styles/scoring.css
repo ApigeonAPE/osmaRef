@@ -81,6 +81,18 @@
   color: var(--muted);
 }
 
+.flat-scoreboard.lobby {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.flat-scoreboard.lobby .flat-team {
+  cursor: default;
+}
+
 .score-action {
   font-size: 0.78rem;
   color: var(--muted);
@@ -246,12 +258,23 @@
   border-radius: var(--radius-xs);
 }
 
+.result-team-block.lobby-team {
+  border: 1px solid var(--line-soft);
+  background: var(--panel-2);
+}
+
 .result-team-block.red {
   background: var(--red-soft);
 }
 
 .result-team-block.blue {
   background: var(--blue-soft);
+}
+
+.result-team-block .result-team-name {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .team-list {
