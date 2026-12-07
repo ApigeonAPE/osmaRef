@@ -390,7 +390,7 @@ describe('automatic messages in an IRC room', () => {
   it('runs action_applied automation when a lobby selects a beatmap', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-automation-'));
     const store = await createAppStore(dir);
-    const send = vi.fn(async () => undefined);
+    const send = vi.fn(async (_channel: string, _message: string) => undefined);
     const logger = {
       runtime: vi.fn(),
       diagnostic: vi.fn(),
@@ -436,11 +436,15 @@ describe('automatic messages in an IRC room', () => {
           refereeIds: [],
           scheduledAt: '2026-01-02T12:00:00.000Z',
           result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
-          teamIds: [0, 1],
+          teamIds: [0],
           roomMode: 'head_to_head',
         },
       ];
       tournament.automation.action_applied = [{ type: 'chat', template: '{{slot}}' }];
+      tournament.automation.beatmap_completed = [{ type: 'result' }];
+      tournament.automation.beatmap_started = [
+        { type: 'chat', template: '{{team_red}} vs {{team_blue}}' },
+      ];
       const session = MatchSessionSchema.parse({
         id: 'session-lobby',
         tournamentId: tournament.id,
@@ -448,9 +452,9 @@ describe('automatic messages in an IRC room', () => {
         tournamentRevision: tournament.revision,
         matchName: 'Lobby',
         matchKind: 'lobby',
-        participantIds: ['0', '1'],
+        participantIds: ['0'],
         teamOneId: '0',
-        teamTwoId: '1',
+        teamTwoId: '0',
         transport: 'irc',
         status: 'active',
         bestOf: 1,
@@ -466,14 +470,27 @@ describe('automatic messages in an IRC room', () => {
       const internal = manager as unknown as {
         ircChat: { send: typeof send };
         channels: Map<string, string>;
+        runAutomation: (
+          tournament: Tournament,
+          session: MatchSession,
+          trigger: 'beatmap_started' | 'beatmap_completed',
+        ) => void;
       };
       internal.ircChat = { send };
       internal.channels.set(session.id, '#mp_123');
 
       await manager.selectBeatmap({ sessionId: session.id, slotLabel: 'NM1' });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      const selected = { ...session, currentSlotLabel: 'NM1', currentBeatmapId: 1111 };
+      internal.runAutomation(tournament, selected, 'beatmap_started');
+      internal.runAutomation(tournament, selected, 'beatmap_completed');
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
       expect(send).toHaveBeenCalledWith('#mp_123', 'NM1');
+      // A single-team lobby has no opponent, so templates that reference the
+      // blue side are dropped and the result has no team series line.
+      expect(send).toHaveBeenCalledWith('#mp_123', 'NM1 finished');
+      expect(send.mock.calls.every(([, message]) => !message.includes('vs'))).toBe(true);
+      expect(send.mock.calls.every(([, message]) => !message.includes('0 - 0'))).toBe(true);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

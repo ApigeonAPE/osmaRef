@@ -152,11 +152,13 @@ export function expandAutomationMessages(
  * Built-in lines for one completed beatmap. A normal result renders three
  * lines. A skipped beatmap has no map score to show and a pending result has no
  * winner, so both drop the map score line. The Next segment is appended to the
- * series line only when it exists.
+ * series line only when it exists. Lobby sessions have no team sides, so they
+ * pass `hasTeamSeries = false` and drop the series line entirely.
  */
 export function formatResultMessages(
   context: Partial<TemplateContext>,
   hasMapScores = true,
+  hasTeamSeries = true,
 ): string[] {
   const beatmap = context.beatmap?.trim() ?? '';
   const slot = context.slot?.trim() ?? '';
@@ -183,6 +185,6 @@ export function formatResultMessages(
       `${red} score: ${context.mapscore_red ?? 0} | ${blue} score: ${context.mapscore_blue ?? 0}`,
     );
   }
-  lines.push(series);
+  if (hasTeamSeries) lines.push(series);
   return lines.map((message) => message.slice(0, 450));
 }

@@ -111,6 +111,22 @@ describe('automatic messages', () => {
     ).toEqual(['Song finished', 'Red | 2 - 0 | Blue']);
   });
 
+  it('omits the team series for lobby results', () => {
+    expect(
+      formatResultMessages(
+        {
+          beatmap: 'Song',
+          team_red: 'Red',
+          team_blue: '',
+          score_red: 0,
+          score_blue: 0,
+        },
+        true,
+        false,
+      ),
+    ).toEqual(['Song finished']);
+  });
+
   it('returns the actions configured for one timing', () => {
     const automation = emptyAutomationMessages();
     const actions = [

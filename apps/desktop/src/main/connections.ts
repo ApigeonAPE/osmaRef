@@ -3426,7 +3426,9 @@ export class ConnectionManager {
             case 'result': {
               const lastResult = session.results.at(-1);
               const hasMapScores = (lastResult?.scores.length ?? 0) > 0;
-              messages.push(...formatResultMessages(context, hasMapScores));
+              messages.push(
+                ...formatResultMessages(context, hasMapScores, session.matchKind !== 'lobby'),
+              );
               break;
             }
           }
@@ -3542,11 +3544,23 @@ export class ConnectionManager {
             ? 'team_two'
             : ''
         : '');
+    const lobbyTeams =
+      session.matchKind === 'lobby'
+        ? session.participantIds
+            .map((id) => findTeam(tournament, id)?.name)
+            .filter((name): name is string => Boolean(name))
+        : [];
+    const redName =
+      lobbyTeams[0] ?? findTeam(tournament, session.teamOneId)?.name ?? 'Team 1';
+    const blueName =
+      session.matchKind === 'lobby'
+        ? (lobbyTeams[1] ?? '')
+        : (findTeam(tournament, session.teamTwoId)?.name ?? 'Team 2');
     return buildTemplateContext(
       tournament,
       session,
-      findTeam(tournament, session.teamOneId)?.name ?? 'Team 1',
-      findTeam(tournament, session.teamTwoId)?.name ?? 'Team 2',
+      redName,
+      blueName,
       {
         ...extra,
         winner: winnerSide,

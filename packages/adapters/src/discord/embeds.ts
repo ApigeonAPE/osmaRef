@@ -176,9 +176,12 @@ export function buildAutomationEmbeds(input: AutomationEmbedInput): DiscordEmbed
           : sideName(tournament, session, context.winner);
       const left = teamName(tournament, session.teamOneId);
       const right = teamName(tournament, session.teamTwoId);
-      const outcome = winner
-        ? `__${escapeDiscord(winner)}__ | ${session.wins.team_one} - ${session.wins.team_two} | ${escapeDiscord(winner === left ? right : left)}`
-        : `${escapeDiscord(left)} | ${session.wins.team_one} - ${session.wins.team_two} | ${escapeDiscord(right)}`;
+      const isLobby = session.matchKind === 'lobby';
+      const outcome = isLobby
+        ? ''
+        : winner
+          ? `__${escapeDiscord(winner)}__ | ${session.wins.team_one} - ${session.wins.team_two} | ${escapeDiscord(winner === left ? right : left)}`
+          : `${escapeDiscord(left)} | ${session.wins.team_one} - ${session.wins.team_two} | ${escapeDiscord(right)}`;
       return [
         {
           ...baseEmbed(input, footerText),
@@ -187,8 +190,9 @@ export function buildAutomationEmbeds(input: AutomationEmbedInput): DiscordEmbed
             : `🏁 ${context.slot || 'Beatmap'} completed`.slice(0, TITLE_LIMIT),
           description: [
             outcome,
-            `Map score: ${context.mapscore_red} - ${context.mapscore_blue}`,
+            isLobby ? '' : `Map score: ${context.mapscore_red} - ${context.mapscore_blue}`,
           ]
+            .filter(Boolean)
             .join('\n')
             .slice(0, DESCRIPTION_LIMIT),
           color: winner ? WIN_COLOR : DISCORD_EMBED_COLOR,
