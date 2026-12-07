@@ -1,13 +1,13 @@
 # osmaRef
 Your all-in-one referee client. ~~(yeah same as [wyReferee](https://github.com/wesley-221/wyReferee))~~
 
-This client works on both stable and lazer, so you don't need another IRC client anymore.
+This client works on both stable ~~and lazer~~, so you don't need another IRC client anymore.
 
 Currently only support Windows. May support mac and linux soon. (Not until I release v1.0.0 or get a mac.)
 
 ## Features
 
-* Support both stable and lazer
+* Support both stable ~~and lazer~~ (lazer is currently not supported because of OAuth limits)
 * Easy import tournaments from `bracket.json` and [Mayumi](https://mayumi.xyz)
 * Unique "Win-by Rule" interpreter
 * Discord webhook support
