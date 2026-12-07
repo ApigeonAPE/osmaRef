@@ -1,6 +1,6 @@
 {
   "name": "@osmaref/desktop",
-  "version": "0.4.0-preview",
+  "version": "0.4.1",
   "private": true,
   "description": "osu! referee client",
   "author": "A-pigeon",
