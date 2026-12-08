@@ -70,6 +70,7 @@ import {
   IrcMatchTransport,
   isMpCommand,
   MP_HELP_TEXT,
+  OsuApiError,
   OsuChatSocket,
   parseMpCommand,
   RefereeHubTransport,
@@ -280,7 +281,11 @@ export class ConnectionManager {
             });
           } catch (error) {
             const message = errorMessage(error);
-            failed.push({ id, message, notFound: /\(404\)/.test(message) });
+            failed.push({
+              id,
+              message,
+              notFound: error instanceof OsuApiError && error.status === 404,
+            });
             this.diagnose('warn', 'osu', `could not load beatmap ${id}: ${message}`);
           }
         }),

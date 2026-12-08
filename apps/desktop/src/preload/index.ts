@@ -20,8 +20,23 @@ import {
   type WinByRule,
 } from '@osmaref/contracts';
 
-const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
-  ipcRenderer.invoke(channel, ...args) as Promise<T>;
+/**
+ * Electron prefixes every rejected `invoke` with the channel and an `Error:`
+ * label. The renderer only ever wants the handler's own message.
+ */
+const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/;
+
+const invoke = async <T>(channel: string, ...args: unknown[]): Promise<T> => {
+  try {
+    return (await ipcRenderer.invoke(channel, ...args)) as T;
+  } catch (cause) {
+    if (cause instanceof Error) {
+      const message = cause.message.replace(IPC_ERROR_PREFIX, '');
+      if (message !== cause.message) throw new Error(message);
+    }
+    throw cause;
+  }
+};
 
 const api: DesktopApi = {
   app: {

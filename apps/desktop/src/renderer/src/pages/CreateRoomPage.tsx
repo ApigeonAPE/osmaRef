@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { Field, Section } from '../ui';
 import { IdInput } from '../components/IdInput';
 import { useToast } from '../toast';
+import { errorText } from '../errors';
 
 export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) => void }) {
   const model = useModel();
@@ -75,7 +76,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
     try {
       await action();
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(errorText(cause));
     } finally {
       setBusy(null);
     }

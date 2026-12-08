@@ -13,6 +13,7 @@ import { useToast } from '../toast';
 import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
 import { useI18n } from '../i18n';
+import { errorText } from '../errors';
 import { Field, Modal, Section, formatBytes, formatDateTime } from '../ui';
 
 const harmonyLicense = (harmonyLicenseRaw.split('\u0000')[0] ?? '').trim();
@@ -66,8 +67,8 @@ export function SettingsPage() {
           setDownloaded(true);
           setProgress(100);
         } else if (event.type === 'update_error') {
+          // The message itself is surfaced by ToastProvider.
           setDownloading(false);
-          toast.error(event.message);
         }
       }),
     [toast],
@@ -142,8 +143,9 @@ export function SettingsPage() {
       } else {
         toast.info(t('This build does not support updates'));
       }
-    } catch (cause) {
-      toast.error(errorText(cause));
+    } catch {
+      // The updater reports failures through `update_error`, which ToastProvider
+      // already shows; a second toast here would repeat the same message.
     } finally {
       setChecking(false);
     }
@@ -154,9 +156,9 @@ export function SettingsPage() {
     setProgress(0);
     try {
       await window.osmaRef.app.downloadUpdate();
-    } catch (cause) {
+    } catch {
+      // See `checkUpdate`: the failure arrives as `update_error`.
       setDownloading(false);
-      toast.error(errorText(cause));
     }
   };
 
@@ -751,8 +753,4 @@ function WinBySection() {
       {error ? <p className="errorText">{error}</p> : null}
     </Section>
   );
-}
-
-function errorText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }

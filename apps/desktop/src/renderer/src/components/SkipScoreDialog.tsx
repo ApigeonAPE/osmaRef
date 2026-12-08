@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n';
+import { errorText } from '../errors';
 import { Modal } from '../ui';
 
 export function SkipScoreDialog({
@@ -25,7 +26,7 @@ export function SkipScoreDialog({
     try {
       await onPick(winner);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
       setBusy(false);
     }
   };

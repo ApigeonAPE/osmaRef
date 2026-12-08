@@ -16,6 +16,20 @@ export interface OsuScorePage {
   complete: boolean;
 }
 
+/**
+ * A non-2xx answer from osu!web. The response body is never kept: it is often
+ * an HTML error page and belongs in the diagnostics log, not in a toast.
+ */
+export class OsuApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly path: string,
+  ) {
+    super(status === 404 ? 'not found' : `osu! API request failed (${status})`);
+    this.name = 'OsuApiError';
+  }
+}
+
 export interface OsuMatchUser {
   id: number;
   username: string;
@@ -214,8 +228,9 @@ export class OsuApiClient {
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new Error(`osu! API ${path} failed (${response.status}): ${text.slice(0, 200)}`);
+      // Drain the body so the socket can be reused; its content is unreadable.
+      await response.text().catch(() => '');
+      throw new OsuApiError(response.status, path);
     }
     const text = await response.text();
     if (text.length > 4 * 1024 * 1024) {

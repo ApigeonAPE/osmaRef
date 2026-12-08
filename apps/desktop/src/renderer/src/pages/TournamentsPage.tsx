@@ -33,6 +33,7 @@ import { Field, Modal, Section, formatDateTime } from '../ui';
 import { IdInput } from '../components/IdInput';
 import { ModSelector } from '../components/ModSelector';
 import { useToast } from '../toast';
+import { errorText } from '../errors';
 
 const RULESET_LABELS = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
 
@@ -269,7 +270,8 @@ export function TournamentsPage() {
       } else {
         setWorkspaceView('teams');
       }
-      toast.error(`${t('Configuration issues')}: ${issue.path.join('.')}: ${issue.message}`);
+      // The banner above the editor lists every issue with its full path.
+      toast.error(t('Configuration issues'));
       return;
     }
     setBusy(true);
@@ -913,15 +915,16 @@ function TeamsEditor({
       });
       setMemberInput((previous) => ({ ...previous, [team.id]: '' }));
     } catch (cause) {
+      const message = t(errorText(cause));
       toast.error(
         userId !== null
           ? t('user lookup failed for #{id}: {message}', {
               id: userId,
-              message: errorText(cause),
+              message,
             })
           : t('user lookup failed for {name}: {message}', {
               name: raw,
-              message: errorText(cause),
+              message,
             }),
       );
     } finally {
@@ -1903,7 +1906,7 @@ function WinByEditor({
         if (alive) setRules(entries);
       })
       .catch((cause: unknown) => {
-        if (alive) setError(cause instanceof Error ? cause.message : String(cause));
+        if (alive) setError(errorText(cause));
       });
     return () => {
       alive = false;
@@ -1920,7 +1923,7 @@ function WinByEditor({
       });
       setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     }
   };
 
@@ -2724,6 +2727,3 @@ function toUtcInput(iso: string): string {
   return date.toISOString().slice(0, 16);
 }
 
-function errorText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}

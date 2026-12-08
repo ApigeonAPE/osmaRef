@@ -30,6 +30,20 @@ function isNoReleaseError(error: unknown): boolean {
   return typeof code === 'string' && NO_RELEASE_ERROR_CODES.has(code);
 }
 
+/**
+ * Updater errors carry feed URLs, response headers and stack traces. The UI gets
+ * one readable line; the full text still goes to the runtime log.
+ */
+function friendlyUpdateError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const line =
+    message
+      .split('\n')
+      .map((entry) => entry.trim())
+      .find((entry) => entry.length > 0) ?? message;
+  return line.length > 240 ? `${line.slice(0, 237)}…` : line;
+}
+
 function releaseNotes(info: UpdateInfo): string | null {
   const notes = info.releaseNotes;
   if (typeof notes === 'string') {
@@ -189,6 +203,8 @@ async function channelFileAt(
 export class UpdateManager {
   private busy = false;
   private suppressAnnounce = false;
+  /** De-duplicates an error that arrives both as an event and as a rejection. */
+  private lastError: { message: string; at: number } | null = null;
   /**
    * Set once the feed points at a specific release. After that the packaged
    * github provider is gone, so a failed release list is a real error rather
@@ -243,9 +259,10 @@ export class UpdateManager {
         this.logger.runtime('info', 'update', 'no release to compare against');
         return;
       }
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.runtime('error', 'update', message);
-      this.emit({ type: 'update_error', message });
+      const raw = error instanceof Error ? error.message : String(error);
+      const message = friendlyUpdateError(error);
+      this.logger.runtime('error', 'update', raw);
+      this.emitError(message);
     });
 
     this.applyChannel(this.settings.get().updateChannel);
@@ -253,6 +270,20 @@ export class UpdateManager {
 
   isSupported(): boolean {
     return updatesSupported;
+  }
+
+  /**
+   * `check()` and `download()` reject at the same time the updater emits
+   * `error`, so the same failure would reach the user twice. Whichever path
+   * reports it first wins.
+   */
+  private emitError(message: string): void {
+    const now = Date.now();
+    if (this.lastError && this.lastError.message === message && now - this.lastError.at < 5000) {
+      return;
+    }
+    this.lastError = { message, at: now };
+    this.emit({ type: 'update_error', message });
   }
 
   private applyChannel(channel: UpdaterChannel): void {
@@ -335,6 +366,7 @@ export class UpdateManager {
       };
     } catch (error) {
       if (isNoReleaseError(error)) return { status: 'none', version: app.getVersion() };
+      this.emitError(friendlyUpdateError(error));
       throw error;
     } finally {
       this.suppressAnnounce = false;
@@ -344,7 +376,13 @@ export class UpdateManager {
 
   async download(): Promise<void> {
     if (!updatesSupported) throw new Error('this build cannot download updates');
-    await autoUpdater.downloadUpdate();
+    try {
+      await autoUpdater.downloadUpdate();
+    } catch (error) {
+      // The event may already have reported it; emitError drops the duplicate.
+      this.emitError(friendlyUpdateError(error));
+      throw error;
+    }
   }
 
   install(): void {

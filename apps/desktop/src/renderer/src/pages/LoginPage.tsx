@@ -4,6 +4,7 @@ import { useToast } from '../toast';
 import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
 import { useI18n } from '../i18n';
+import { errorText } from '../errors';
 import { Section, Field } from '../ui';
 
 /**
@@ -340,8 +341,4 @@ function formatExpiry(iso: string): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function errorText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }

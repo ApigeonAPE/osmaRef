@@ -8,6 +8,7 @@ import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { Empty, formatDateTime } from '../ui';
 import { useToast } from '../toast';
+import { errorText } from '../errors';
 
 type CategoryFilter = 'all' | SessionEventCategory;
 
@@ -41,7 +42,7 @@ export function LogsPage() {
         const next = await window.osmaRef.sessions.getEvents(selectedId);
         if (!cancelled) setEvents(next);
       } catch (cause) {
-        if (!cancelled) toast.error(cause instanceof Error ? cause.message : String(cause));
+        if (!cancelled) toast.error(errorText(cause));
       }
     })();
     return () => {
@@ -91,7 +92,7 @@ export function LogsPage() {
       const path = await window.osmaRef.sessions.exportLog(selectedId);
       if (path) toast.success(t('exported logs to {path}', { path }));
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(errorText(cause));
     } finally {
       setBusy(false);
     }
@@ -118,7 +119,7 @@ export function LogsPage() {
       await model.refreshLobbyLogs();
       toast.success(t('Room log deleted.'));
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(errorText(cause));
     } finally {
       setBusy(false);
     }

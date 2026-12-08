@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { Settings } from '@osmaref/contracts';
 import { zhCN } from './i18n/messages';
+import { errorText } from './errors';
 
 interface SettingsContextValue {
   settings: Settings;
@@ -31,10 +32,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       window.osmaRef.app.getSettings().then(setSettings).catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(errorText(cause));
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     }
   }, []);
 

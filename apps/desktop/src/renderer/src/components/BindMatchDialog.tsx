@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { MatchSession, Tournament } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
+import { errorText } from '../errors';
 import { Field, Modal } from '../ui';
 
 export function BindMatchDialog({
@@ -78,7 +79,7 @@ export function BindMatchDialog({
     try {
       await onSave({ tournamentId, matchId });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
       setBusy(false);
     }

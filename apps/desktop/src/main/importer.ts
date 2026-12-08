@@ -50,8 +50,8 @@ export class TournamentImporter {
     });
     const file = result.filePaths[0];
     if (result.canceled || !file) return null;
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    const tournament = parseTournament(raw);
+    const raw = this.readJson(file);
+    const tournament = this.readTournament(raw, file);
     this.logger.runtime('info', 'tournament', `imported "${tournament.name}" from ${file}`);
     return this.buildPreview('file', basename(file, '.json'), null, null, tournament);
   }
@@ -69,10 +69,19 @@ export class TournamentImporter {
     });
     const file = result.filePaths[0];
     if (result.canceled || !file) return null;
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    const { tournament, notes } = convertBracketToTournament(raw, {
-      name: basename(file, '.json'),
-    });
+    const raw = this.readJson(file);
+    let converted: { tournament: Tournament; notes: string[] };
+    try {
+      converted = convertBracketToTournament(raw, { name: basename(file, '.json') });
+    } catch (error) {
+      this.logger.runtime(
+        'warn',
+        'tournament',
+        `bracket conversion failed for ${file}: ${errorMessage(error)}`,
+      );
+      throw new Error(summaryMessage(error));
+    }
+    const { tournament, notes } = converted;
     const remoteId = `bracket:${basename(file)}`.slice(0, 200);
     const matchCount = tournament.stages.reduce((total, stage) => total + stage.matches.length, 0);
     this.logger.runtime(
@@ -155,6 +164,36 @@ export class TournamentImporter {
     return created;
   }
 
+  /**
+   * Reads a JSON document. Both the read error and the parser's own wording are
+   * unreadable in a toast, so the detail goes to the runtime log instead.
+   */
+  private readJson(file: string): unknown {
+    let text: string;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch (error) {
+      this.logger.runtime('warn', 'tournament', `could not read ${file}: ${errorMessage(error)}`);
+      throw new Error('cannot read the selected file');
+    }
+    try {
+      return JSON.parse(text) as unknown;
+    } catch (error) {
+      this.logger.runtime('warn', 'tournament', `invalid JSON in ${file}: ${errorMessage(error)}`);
+      throw new Error('the selected file is not valid JSON');
+    }
+  }
+
+  /** Keeps the first issue for the toast and logs the full validation report. */
+  private readTournament(raw: unknown, file: string): Tournament {
+    try {
+      return parseTournament(raw);
+    } catch (error) {
+      this.logger.runtime('warn', 'tournament', `import failed for ${file}: ${errorMessage(error)}`);
+      throw new Error(summaryMessage(error));
+    }
+  }
+
   private buildPreview(
     provider: ImportPreview['provider'],
     remoteId: string,
@@ -182,8 +221,7 @@ export class TournamentImporter {
   }
 }
 
-function parseTournament(raw: unknown): Tournament {
-  const version =
+function parseTournament(raw: unknown): Tournament {  const version =
     typeof raw === 'object' && raw !== null && 'schemaVersion' in raw
       ? (raw as { schemaVersion?: unknown }).schemaVersion
       : undefined;
@@ -239,6 +277,19 @@ function looksLikeBracket(value: unknown): boolean {
     Array.isArray(record['Rounds']) &&
     Array.isArray(record['Matches'])
   );
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Validation reports use one line per issue; only the first one fits a toast. */
+function summaryMessage(error: unknown): string {
+  const first = errorMessage(error)
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  return first ?? 'the file could not be imported';
 }
 
 /** Appends a numeric suffix so repeated imports stay distinguishable. */

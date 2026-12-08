@@ -4,6 +4,7 @@ import { buildSlotMatcher } from '../chat-slots';
 import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { useSettings } from '../settings';
+import { errorText } from '../errors';
 import { formatTime } from '../ui';
 
 export function ChatPanel({
@@ -130,7 +131,7 @@ export function ChatPanel({
       }
       setText('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
       setSending(false);
     }

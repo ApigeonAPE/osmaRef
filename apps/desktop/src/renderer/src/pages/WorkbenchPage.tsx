@@ -26,6 +26,7 @@ import { BindMatchDialog } from '../components/BindMatchDialog';
 import { PlaylistModsDialog } from '../components/PlaylistModsDialog';
 import { JoinRoomDialog } from '../components/JoinRoomDialog';
 import { useToast } from '../toast';
+import { errorText } from '../errors';
 import { IdInput } from '../components/IdInput';
 import { SkipScoreDialog } from '../components/SkipScoreDialog';
 import { MatchResultDialog } from '../components/MatchResultDialog';
@@ -382,7 +383,7 @@ export function WorkbenchPage({
       })
       .catch((cause) => {
         if (cancelled) return;
-        const message = cause instanceof Error ? cause.message : String(cause);
+        const message = errorText(cause);
         setBeatmapFailures((previous) => {
           const next = { ...previous };
           for (const id of missing) next[id] = { id, message, notFound: false };
@@ -469,7 +470,7 @@ export function WorkbenchPage({
     try {
       await action();
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(errorText(cause));
     } finally {
       busyRef.current = null;
       setBusy(null);
@@ -739,7 +740,7 @@ export function WorkbenchPage({
       } catch (cause) {
         if (cancelled()) return;
         abortRandomFlow();
-        toast.error(cause instanceof Error ? cause.message : String(cause));
+        toast.error(errorText(cause));
       }
     })();
   };

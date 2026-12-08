@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { PlaylistEntry } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
+import { errorText } from '../errors';
 import { Modal } from '../ui';
 import { ModSelector } from './ModSelector';
 
@@ -38,7 +39,7 @@ export function PlaylistModsDialog({
       });
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
       setBusy(false);
     }

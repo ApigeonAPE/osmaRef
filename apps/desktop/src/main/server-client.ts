@@ -241,7 +241,11 @@ export class ServerClient {
       signal: options.signal ?? AbortSignal.timeout(15_000),
     }).catch((error: unknown) => {
       this.diag('warn', 'server', `${options.method ?? 'GET'} ${path}: ${errorMessage(error)}`);
-      throw error;
+      // A cancelled or timed-out request keeps its own identity; a failed
+      // connection is reported in words instead of undici's `fetch failed`.
+      const name = error instanceof Error ? error.name : '';
+      if (name === 'AbortError' || name === 'TimeoutError') throw error;
+      throw new Error('cannot reach the companion server');
     });
 
     const text = await response.text();

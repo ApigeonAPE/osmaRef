@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { MatchSession } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
+import { errorText } from '../errors';
 import { Modal } from '../ui';
 
 export function FirstTeamsDialog({
@@ -44,7 +45,7 @@ export function FirstTeamsDialog({
         })),
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
       setBusy(false);
     }

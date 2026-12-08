@@ -35,11 +35,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   // New toasts are appended, so the newest one sits at the bottom (the old
   // single-toast position) and older ones stack upwards.
-  const show = useCallback((message: string, kind: ToastKind = 'info') => {
-    nextId.current += 1;
-    const id = nextId.current;
-    setToasts((previous) => [...previous, { id, kind, message }]);
-  }, []);
+  const show = useCallback(
+    (message: string, kind: ToastKind = 'info') => {
+      nextId.current += 1;
+      const id = nextId.current;
+      // The main process and the adapters report in English; the catalogue is
+      // also the message dictionary. Unknown texts fall back to themselves.
+      const text = kind === 'error' ? t(message) : message;
+      setToasts((previous) => [...previous, { id, kind, message: text }]);
+    },
+    [t],
+  );
 
   const dismiss = useCallback((id: number) => {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
