@@ -171,14 +171,23 @@ export function parseMpCommand(input: string): ParseResult {
     }
 
     case 'timer': {
-      const error = arity(0, 1);
-      if (error) return { kind: 'invalid', error, raw };
+      // Strict shape: an optional first argument must be an integer duration.
+      // A reason without a duration is rejected rather than guessed as 30s.
+      const durationToken = tokens[0];
       let seconds: number | null = null;
-      if (tokens.length === 1) {
-        seconds = parseInteger(tokens[0]!);
+      let reason: string | undefined;
+      if (durationToken !== undefined) {
+        seconds = parseInteger(durationToken);
         if (seconds === null) return invalid('MP_BAD_ARGS', '!mp timer expects an integer', raw);
+        const reasonText = /^\S+\s*([\s\S]*)$/.exec(rest.trim())?.[1] ?? '';
+        const unquoted = unquote(reasonText.trim()).trim();
+        if (unquoted) reason = unquoted;
       }
-      return { kind: 'parsed', command: { verb: 'timer', seconds }, raw };
+      return {
+        kind: 'parsed',
+        command: { verb: 'timer', seconds, ...(reason ? { reason } : {}) },
+        raw,
+      };
     }
 
     case 'start': {

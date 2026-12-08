@@ -64,8 +64,19 @@ export type TransportEvent =
   | { type: 'player_finished'; roomId: string; username: string; score: number; passed: boolean }
   | { type: 'match_completed'; roomId: string; playlistItemId: string }
   | { type: 'match_aborted'; roomId: string }
-  | { type: 'countdown'; roomId: string; seconds: number; kind: 'match_start' | 'timer' | 'server_shutting_down' }
-  | { type: 'countdown_stopped'; roomId: string }
+  | {
+      type: 'countdown';
+      roomId: string;
+      seconds: number;
+      kind: 'match_start' | 'timer' | 'server_shutting_down';
+      reason?: string;
+    }
+  | {
+      type: 'countdown_stopped';
+      roomId: string;
+      kind?: 'match_start' | 'timer' | 'server_shutting_down';
+      reason?: string;
+    }
   | { type: 'player_changed'; roomId: string; userId: number }
   | { type: 'referee_invited'; roomId: string }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; message: string };
@@ -90,6 +101,8 @@ export interface MatchTransport {
   roll(roomId: string, max?: number): Promise<void>;
   startMatch(roomId: string, countdown: number | null): Promise<void>;
   stopCountdown(roomId: string): Promise<void>;
+  startTimer(roomId: string, seconds: number, reason?: string): Promise<void>;
+  stopTimer(roomId: string): Promise<void>;
   abortMatch(roomId: string): Promise<void>;
   onEvent(listener: (event: TransportEvent) => void): () => void;
 }

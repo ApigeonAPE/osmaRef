@@ -279,6 +279,18 @@ export class RefereeHubTransport implements MatchTransport {
     await this.invoke('StopMatchCountdown', toHubNumber(roomId));
   }
 
+  async startTimer(roomId: string, seconds: number, reason?: string): Promise<void> {
+    const trimmed = reason?.trim();
+    await this.invoke('StartTimer', toHubNumber(roomId), {
+      duration: seconds,
+      ...(trimmed ? { reason: trimmed } : {}),
+    });
+  }
+
+  async stopTimer(roomId: string): Promise<void> {
+    await this.invoke('StopTimer', toHubNumber(roomId));
+  }
+
   async abortMatch(roomId: string): Promise<void> {
     await this.invoke('AbortMatch', toHubNumber(roomId));
   }
@@ -345,8 +357,8 @@ export class RefereeHubTransport implements MatchTransport {
     });
     connection.on('CountdownStarted', (info: unknown) => this.countdownStarted(info));
     connection.on('CountdownStopped', (info: unknown) => {
-      const roomId = roomIdOf(info);
-      if (roomId) this.emit({ type: 'countdown_stopped', roomId });
+      const event = mapCountdownStopped(info);
+      if (event) this.emit(event);
     });
     connection.on('MatchStarted', (info: unknown) => {
       const raw = asRecord(info);
@@ -530,18 +542,10 @@ export class RefereeHubTransport implements MatchTransport {
   }
 
   private countdownStarted(info: unknown): void {
-    const raw = asRecord(info);
-    const roomId = roomIdOf(info);
-    if (!roomId) return;
-    const type = str(raw.type);
-    const kind =
-      type === 'server_shutting_down'
-        ? 'server_shutting_down'
-        : type === 'timer'
-          ? 'timer'
-          : 'match_start';
-    const seconds = num(raw.time_remaining ?? raw.seconds ?? 0);
-    this.emit({ type: 'countdown', roomId, seconds, kind });
+    const event = mapCountdownStarted(info);
+    if (!event) return;
+    const { kind } = event;
+    this.emit(event);
     if (kind === 'server_shutting_down') {
       this.emit({
         type: 'notice',
@@ -725,6 +729,58 @@ function roomIdOf(info: unknown): string | null {
   const raw = asRecord(info);
   if (raw.room_id === undefined) return null;
   return String(num(raw.room_id));
+}
+
+/**
+ * Normalises a `CountdownStarted` payload.
+ *
+ * The hub sends `seconds` as a fractional double; the room UI and logs work in
+ * whole seconds. `reason` is only present for user-defined timers and may be
+ * absent or null.
+ */
+export function mapCountdownStarted(
+  info: unknown,
+): Extract<TransportEvent, { type: 'countdown' }> | null {
+  const raw = asRecord(info);
+  const roomId = roomIdOf(raw);
+  if (!roomId) return null;
+  const reason = compactReason(raw.reason);
+  return {
+    type: 'countdown',
+    roomId,
+    seconds: Math.round(num(raw.seconds ?? raw.time_remaining ?? 0)),
+    kind: countdownKind(raw.type),
+    ...(reason ? { reason } : {}),
+  };
+}
+
+/** Normalises a `CountdownStopped` payload, which omits the remaining time. */
+export function mapCountdownStopped(
+  info: unknown,
+): Extract<TransportEvent, { type: 'countdown_stopped' }> | null {
+  const raw = asRecord(info);
+  const roomId = roomIdOf(raw);
+  if (!roomId) return null;
+  const reason = compactReason(raw.reason);
+  return {
+    type: 'countdown_stopped',
+    roomId,
+    kind: raw.type === undefined ? undefined : countdownKind(raw.type),
+    ...(reason ? { reason } : {}),
+  };
+}
+
+function countdownKind(value: unknown): 'match_start' | 'timer' | 'server_shutting_down' {
+  const type = str(value);
+  if (type === 'server_shutting_down') return 'server_shutting_down';
+  if (type === 'timer') return 'timer';
+  return 'match_start';
+}
+
+function compactReason(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function invalidMods(message: string): Set<string> {

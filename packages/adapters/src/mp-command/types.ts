@@ -51,7 +51,7 @@ export type MpCommand =
   | { verb: 'team'; user: string; team: HubTeam }
   | { verb: 'map'; beatmapId: number; playmode: number | null }
   | { verb: 'mods'; mods: string[] }
-  | { verb: 'timer'; seconds: number | null }
+  | { verb: 'timer'; seconds: number | null; reason?: string }
   | { verb: 'aborttimer' }
   | { verb: 'kick'; user: string }
   | { verb: 'ban'; user: string }
@@ -111,7 +111,9 @@ export type HubAction =
   | { type: 'setLock'; roomId: string; locked: boolean }
   | { type: 'roll'; roomId: string; max?: number }
   | { type: 'startMatch'; roomId: string; countdown: number | null }
-  | { type: 'stopMatchCountdown'; roomId: string }
+  | { type: 'stopMatchCountdown'; roomId: string; ignoreIfInactive?: boolean }
+  | { type: 'startTimer'; roomId: string; seconds: number; reason?: string }
+  | { type: 'stopTimer'; roomId: string }
   | { type: 'abortMatch'; roomId: string }
   | { type: 'closeRoom'; roomId: string };
 

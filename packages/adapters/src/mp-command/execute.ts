@@ -84,7 +84,21 @@ export async function applyAction(transport: MatchTransport, action: HubAction):
       await transport.startMatch(action.roomId, action.countdown);
       return;
     case 'stopMatchCountdown':
-      await transport.stopCountdown(action.roomId);
+      try {
+        await transport.stopCountdown(action.roomId);
+      } catch (error) {
+        // `!mp aborttimer` cancels whichever countdown exists. The hub reports
+        // Error 8 when there is no match start countdown to stop, which is not
+        // a failure for that command.
+        if (action.ignoreIfInactive && isNoActiveCountdownError(error)) return;
+        throw error;
+      }
+      return;
+    case 'startTimer':
+      await transport.startTimer(action.roomId, action.seconds, action.reason);
+      return;
+    case 'stopTimer':
+      await transport.stopTimer(action.roomId);
       return;
     case 'abortMatch':
       await transport.abortMatch(action.roomId);
@@ -125,6 +139,10 @@ function describeAction(action: HubAction): string {
       return 'start match';
     case 'stopMatchCountdown':
       return 'stop countdown';
+    case 'startTimer':
+      return 'start timer';
+    case 'stopTimer':
+      return 'stop timer';
     case 'abortMatch':
       return 'abort match';
     case 'closeRoom':
@@ -137,4 +155,13 @@ function describeAction(action: HubAction): string {
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return typeof error === 'string' ? error : 'unknown error';
+}
+
+/**
+ * Detects the hub's `ThrowHelper.ThrowNoActiveCountdown` (Error 8).
+ * SignalR only forwards the exception message, so this is the only signal.
+ */
+function isNoActiveCountdownError(error: unknown): boolean {
+  const message = errorMessage(error);
+  return /\bError 8\b/i.test(message) || /no active match start countdown/i.test(message);
 }

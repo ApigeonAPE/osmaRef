@@ -376,6 +376,15 @@ export class IrcMatchTransport implements MatchTransport {
     this.sendToRoom(roomId, '!mp aborttimer');
   }
 
+  async startTimer(roomId: string, seconds: number): Promise<void> {
+    // Bancho has no way to label a timer, so an optional reason is dropped here.
+    this.sendToRoom(roomId, `!mp timer ${seconds}`);
+  }
+
+  async stopTimer(roomId: string): Promise<void> {
+    this.sendToRoom(roomId, '!mp aborttimer');
+  }
+
   async abortMatch(roomId: string): Promise<void> {
     this.sendToRoom(roomId, '!mp abort');
   }

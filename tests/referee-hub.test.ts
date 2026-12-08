@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   activePlaylistItem,
   applyRoomSettings,
+  mapCountdownStarted,
+  mapCountdownStopped,
   mapPlaylistEvent,
   mapRoomJoined,
   resolvePlaylistRuleset,
@@ -161,5 +163,53 @@ describe('Referee Hub playlist mapping', () => {
 
   it('rejects malformed playlist events without an id', () => {
     expect(mapPlaylistEvent({ room_id: 1, playlist_item: { beatmap_id: 5 } })).toBeNull();
+  });
+});
+
+describe('Referee Hub countdown mapping', () => {
+  it('maps a timer with a reason and rounds fractional seconds', () => {
+    expect(
+      mapCountdownStarted({
+        room_id: 1001,
+        countdown_id: 7,
+        seconds: 29.6,
+        type: 'timer',
+        reason: 'Pick',
+      }),
+    ).toEqual({ type: 'countdown', roomId: '1001', seconds: 30, kind: 'timer', reason: 'Pick' });
+  });
+
+  it('drops a blank timer reason', () => {
+    expect(
+      mapCountdownStarted({ room_id: 1001, seconds: 60, type: 'timer', reason: '   ' }),
+    ).toEqual({ type: 'countdown', roomId: '1001', seconds: 60, kind: 'timer' });
+  });
+
+  it('keeps the remaining countdown kinds', () => {
+    expect(mapCountdownStarted({ room_id: 1, seconds: 10, type: 'match_start' })?.kind).toBe(
+      'match_start',
+    );
+    expect(
+      mapCountdownStarted({ room_id: 1, seconds: 10, type: 'server_shutting_down' })?.kind,
+    ).toBe('server_shutting_down');
+  });
+
+  it('ignores countdown payloads without a room id', () => {
+    expect(mapCountdownStarted({ seconds: 3 })).toBeNull();
+    expect(mapCountdownStopped({ type: 'timer' })).toBeNull();
+  });
+
+  it('maps a stopped countdown with its type and reason', () => {
+    expect(
+      mapCountdownStopped({ room_id: 1001, countdown_id: 7, type: 'timer', reason: 'Pick' }),
+    ).toEqual({ type: 'countdown_stopped', roomId: '1001', kind: 'timer', reason: 'Pick' });
+  });
+
+  it('tolerates a stopped payload without a type', () => {
+    expect(mapCountdownStopped({ room_id: 1001 })).toEqual({
+      type: 'countdown_stopped',
+      roomId: '1001',
+      kind: undefined,
+    });
   });
 });

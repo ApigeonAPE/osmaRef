@@ -212,9 +212,12 @@ export function buildMpPlan(command: MpCommand, ctx: MpContext): PlanResult {
     case 'aborttimer':
       return requireRoom(ctx, (room) =>
         ok(
-          [{ type: 'stopMatchCountdown', roomId: room.roomId }],
+          [
+            { type: 'stopTimer', roomId: room.roomId },
+            { type: 'stopMatchCountdown', roomId: room.roomId, ignoreIfInactive: true },
+          ],
           [],
-          'match start countdown cancelled',
+          'countdown cancelled',
         ),
       );
 
@@ -231,10 +234,7 @@ export function buildMpPlan(command: MpCommand, ctx: MpContext): PlanResult {
       );
 
     case 'timer':
-      return err(
-        'MP_UNSUPPORTED',
-        '!mp timer (a general room timer) has no hub equivalent. !mp start <seconds> controls the match start countdown only.',
-      );
+      return planTimer(command.seconds, command.reason, ctx);
 
     default: {
       const never: never = command;
@@ -361,6 +361,20 @@ function planStart(seconds: number | null, ctx: MpContext): PlanResult {
       countdown === null ? 'match starting now' : `match starting in ${countdown}s`,
     );
   });
+}
+
+function planTimer(seconds: number | null, reason: string | undefined, ctx: MpContext): PlanResult {
+  const duration = seconds ?? 30;
+  if (duration < 1 || duration > 3600) {
+    return err('MP_BAD_COUNTDOWN', 'timer duration must be between 1 and 3600 seconds');
+  }
+  return requireRoom(ctx, (room) =>
+    ok(
+      [{ type: 'startTimer', roomId: room.roomId, seconds: duration, ...(reason ? { reason } : {}) }],
+      [],
+      reason ? `timer started: ${duration}s (${reason})` : `timer started: ${duration}s`,
+    ),
+  );
 }
 
 function planReferees(

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ChatDispatcher,
   buildMpPlan,
+  executeHubActions,
   parseMpCommand,
   resolveUser,
   routeMpCommand,
+  type MatchTransport,
   type MpContext,
   type RoomSnapshot,
 } from '@osmaref/adapters';
@@ -241,10 +243,56 @@ describe('referee hub !mp mapping', () => {
       roomId: '1001',
       locked: true,
     });
-    expect(routeMpCommand('!mp aborttimer', context()).actions[0]).toEqual({
-      type: 'stopMatchCountdown',
+    expect(routeMpCommand('!mp aborttimer', context()).actions).toEqual([
+      { type: 'stopTimer', roomId: '1001' },
+      { type: 'stopMatchCountdown', roomId: '1001', ignoreIfInactive: true },
+    ]);
+  });
+
+  it('defaults !mp timer to 30 seconds', () => {
+    expect(routeMpCommand('!mp timer', context()).actions).toEqual([
+      { type: 'startTimer', roomId: '1001', seconds: 30 },
+    ]);
+  });
+
+  it('passes an explicit timer duration and reason', () => {
+    const result = routeMpCommand('!mp timer 60 Pick phase', context());
+    expect(result.ok).toBe(true);
+    expect(result.actions).toEqual([
+      { type: 'startTimer', roomId: '1001', seconds: 60, reason: 'Pick phase' },
+    ]);
+    expect(result.message).toBe('timer started: 60s (Pick phase)');
+  });
+
+  it('keeps a quoted timer reason intact', () => {
+    const result = routeMpCommand('!mp timer 90 "Ban  phase"', context());
+    expect(result.actions[0]).toEqual({
+      type: 'startTimer',
       roomId: '1001',
+      seconds: 90,
+      reason: 'Ban  phase',
     });
+  });
+
+  it('rejects a timer reason without a duration', () => {
+    const result = routeMpCommand('!mp timer Pick', context());
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe('MP_BAD_ARGS');
+  });
+
+  it.each(['!mp timer 0', '!mp timer 3601'])(
+    'rejects the out-of-range timer %s',
+    (input) => {
+      const result = routeMpCommand(input, context());
+      expect(result.ok).toBe(false);
+      expect(result.errorCode).toBe('MP_BAD_COUNTDOWN');
+    },
+  );
+
+  it('requires a room for timers', () => {
+    const result = routeMpCommand('!mp timer 60', context({ room: null }));
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe('MP_NO_ROOM');
   });
 
   it('keeps password values out of the summary', () => {
@@ -312,7 +360,6 @@ describe('referee hub !mp mapping', () => {
     ['!mp makeprivate Secret Cup', 'MP_UNSUPPORTED'],
     ['!mp host Player_One', 'MP_UNSUPPORTED'],
     ['!mp clearhost', 'MP_UNSUPPORTED'],
-    ['!mp timer 60', 'MP_UNSUPPORTED'],
   ])('documents %s as unsupported', (input, code) => {
     const result = routeMpCommand(input, context());
     expect(result.handled).toBe(true);
@@ -387,6 +434,62 @@ describe('ChatDispatcher', () => {
     expect(outcome.ok).toBe(false);
   });
 });
+describe('timer action execution', () => {
+  function transport(overrides: Partial<MatchTransport> = {}): MatchTransport {
+    return {
+      stopTimer: async () => {},
+      stopCountdown: async () => {},
+      startTimer: async () => {},
+      ...overrides,
+    } as unknown as MatchTransport;
+  }
+
+  it('treats a missing match start countdown as success', async () => {
+    const calls: string[] = [];
+    const outcome = await executeHubActions(
+      transport({
+        stopTimer: async () => {
+          calls.push('stopTimer');
+        },
+        stopCountdown: async () => {
+          calls.push('stopCountdown');
+          throw new Error('Error 8: No active match start countdown.');
+        },
+      }),
+      routeMpCommand('!mp aborttimer', context()).actions,
+    );
+    expect(outcome.ok).toBe(true);
+    expect(calls).toEqual(['stopTimer', 'stopCountdown']);
+  });
+
+  it('still reports other countdown errors', async () => {
+    const outcome = await executeHubActions(
+      transport({
+        stopCountdown: async () => {
+          throw new Error('Error 5: The specified user is not in the room.');
+        },
+      }),
+      routeMpCommand('!mp aborttimer', context()).actions,
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.message).toContain('Error 5');
+  });
+
+  it('forwards the timer duration and reason', async () => {
+    const calls: Array<[string, number, string | undefined]> = [];
+    const outcome = await executeHubActions(
+      transport({
+        startTimer: async (roomId, seconds, reason) => {
+          calls.push([roomId, seconds, reason]);
+        },
+      }),
+      routeMpCommand('!mp timer 45 Pick', context()).actions,
+    );
+    expect(outcome.ok).toBe(true);
+    expect(calls).toEqual([['1001', 45, 'Pick']]);
+  });
+});
+
 describe('user references', () => {
   it('falls back to #id when the roster has no username', () => {
     expect(resolveUser('#42', [{ userId: 42, username: '' }])).toEqual({

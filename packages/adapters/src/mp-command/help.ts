@@ -25,7 +25,7 @@ export const MP_COMPATIBILITY: MpCompatibilityRow[] = [
   { command: '!mp settings', support: 'yes', note: 'renders the local authoritative snapshot' },
   { command: '!mp start [seconds]', support: 'yes', note: 'countdown controlled by the hub' },
   { command: '!mp abort', support: 'yes', note: 'abort the match, requires confirmation' },
-  { command: '!mp aborttimer', support: 'partial', note: 'cancels the match start countdown only' },
+  { command: '!mp aborttimer', support: 'yes', note: 'cancels active timer and match start countdown' },
   { command: '!mp kick <user>', support: 'yes', note: 'kicks a player' },
   { command: '!mp ban <user>', support: 'yes', note: 'bans a player' },
   { command: '!mp password [pw]', support: 'yes', note: 'no argument clears the password; values are redacted' },
@@ -34,7 +34,7 @@ export const MP_COMPATIBILITY: MpCompatibilityRow[] = [
   { command: '!mp close', support: 'yes', note: 'close the lobby, requires confirmation' },
   { command: '!mp makeprivate', support: 'no', note: 'no hub equivalent for private match history' },
   { command: '!mp host / clearhost', support: 'no', note: 'no hub equivalent' },
-  { command: '!mp timer [seconds]', support: 'no', note: 'general timer differs from the match start countdown' },
+  { command: '!mp timer [seconds] [reason]', support: 'yes', note: 'defaults to 30s; optional reason is shown in lazer' },
 ];
 
 export const MP_HELP_TEXT = [

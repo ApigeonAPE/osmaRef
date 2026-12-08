@@ -2298,11 +2298,16 @@ export class ConnectionManager {
       case 'countdown': {
         const session = this.findSessionByRoom(kind, event.roomId);
         if (!session) return;
+        const reasonSuffix = event.reason ? ` (${event.reason})` : '';
         this.appendEvent(
           session,
           'countdown',
-          `${event.kind} countdown: ${event.seconds}s`,
-          { kind: event.kind, seconds: event.seconds },
+          `${event.kind} countdown: ${event.seconds}s${reasonSuffix}`,
+          {
+            kind: event.kind,
+            seconds: event.seconds,
+            ...(event.reason ? { reason: event.reason } : {}),
+          },
         );
         if (event.kind === 'server_shutting_down') {
           this.emiteSystemChat(
@@ -2310,8 +2315,30 @@ export class ConnectionManager {
             'spectator server shutdown announced: finish the current game, then reopen the room on the new instance',
           );
         } else {
-          this.emitLifecycleChat(session, `${event.kind === 'timer' ? 'timer' : 'match start'} countdown: ${event.seconds}s`);
+          const label = event.kind === 'timer' ? 'timer' : 'match start';
+          this.emitLifecycleChat(
+            session,
+            `${label} countdown: ${event.seconds}s${reasonSuffix}`,
+          );
         }
+        return;
+      }
+      case 'countdown_stopped': {
+        const session = this.findSessionByRoom(kind, event.roomId);
+        if (!session) return;
+        const label =
+          event.kind === 'timer'
+            ? 'timer'
+            : event.kind === 'match_start'
+              ? 'match start countdown'
+              : 'countdown';
+        const reasonSuffix = event.reason ? ` (${event.reason})` : '';
+        this.appendEvent(session, 'countdown', `${label} stopped${reasonSuffix}`, {
+          stopped: true,
+          ...(event.kind ? { kind: event.kind } : {}),
+          ...(event.reason ? { reason: event.reason } : {}),
+        });
+        this.emitLifecycleChat(session, `${label} stopped${reasonSuffix}`);
         return;
       }
       case 'notice': {
