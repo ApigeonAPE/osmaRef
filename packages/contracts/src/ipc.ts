@@ -438,7 +438,8 @@ export const SelectBeatmapInputSchema = z.object({
 
 export const StartMatchInputSchema = z.object({
   sessionId: z.string().min(1).max(128),
-  countdown: z.number().int().min(0).max(120).nullable(),
+  /** Countdown in seconds; 0 starts immediately. */
+  countdown: z.number().int().min(0).max(3000).nullable(),
 });
 
 export const AddPlaylistBeatmapInputSchema = z.object({

@@ -39,6 +39,18 @@ const DEFAULT_RANDOM_PROMPT = 'Will pick ONE map randomly from the list below.';
 /** Chat backends rate-limit bursts; keep the pool listing readable and deliverable. */
 const RANDOM_PICK_SEND_INTERVAL_MS = 400;
 const ROLL_LISTEN_TIMEOUT_MS = 10_000;
+/** Upper bound of the start countdown in seconds (50 minutes). */
+const COUNTDOWN_MAX_SECONDS = 3000;
+
+/** Clamps out-of-range input to the nearest bound; empty stays empty. */
+function normalizeCountdownInput(raw: string): string {
+  if (raw === '') return '';
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return '';
+  if (value > COUNTDOWN_MAX_SECONDS) return String(COUNTDOWN_MAX_SECONDS);
+  if (value < 0) return '0';
+  return raw;
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -540,7 +552,8 @@ export function WorkbenchPage({
 
   const startMatch = async () => {
     if (!session) return;
-    const countdown = startCountdown === 'none' ? null : Number(startCountdown);
+    const seconds = Number(startCountdown);
+    const countdown = Number.isFinite(seconds) ? Math.round(seconds) : 0;
     await run('start', () =>
       window.osmaRef.sessions.startMatch({ sessionId: session.id, countdown }),
     );
@@ -1215,18 +1228,23 @@ export function WorkbenchPage({
                 {room && roomOpen ? (
                     <div className="playlist-head">
                       <div className="playlist-start">
-                        <select
+                        <input
+                          type="number"
+                          min={0}
+                          max={COUNTDOWN_MAX_SECONDS}
+                          step={1}
                           value={startCountdown}
-                          onChange={(event) => setStartCountdown(event.target.value)}
+                          onChange={(event) => {
+                            const raw = event.target.value;
+                            const next = normalizeCountdownInput(raw);
+                            // A controlled input keeps the typed text when the
+                            // state does not change, so write the clamped value
+                            // back to the element explicitly.
+                            if (event.target.value !== next) event.target.value = next;
+                            setStartCountdown(next);
+                          }}
                           aria-label={t('Countdown')}
-                        >
-                          <option value="none">{t('No countdown')}</option>
-                          {[5, 10, 15, 30, 60].map((seconds) => (
-                            <option key={seconds} value={seconds}>
-                              {seconds}s
-                            </option>
-                          ))}
-                        </select>
+                        />
                         <button
                           type="button"
                           className={`primary small${startConfirming ? ' confirm-start' : ''}`}

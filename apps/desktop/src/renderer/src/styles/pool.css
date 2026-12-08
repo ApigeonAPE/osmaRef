@@ -30,10 +30,15 @@
   gap: 6px;
 }
 
-.playlist-start select {
+.playlist-start select,
+.playlist-start input[type='number'] {
   height: 30px;
   padding: 3px 8px;
   font-size: 12px;
+}
+
+.playlist-start input[type='number'] {
+  width: 84px;
 }
 
 .playlist-start button {

@@ -8,6 +8,7 @@ import {
   PlaylistModsInputSchema,
   QuickRoomInputSchema,
   SkipScoreInputSchema,
+  StartMatchInputSchema,
   RemovePlaylistBeatmapInputSchema,
   SettingsPatchSchema,
 } from '@osmaref/contracts';
@@ -108,6 +109,15 @@ describe('IPC input validation', () => {
       SkipScoreInputSchema.safeParse({ sessionId: 's', slotLabel: 'NM1', winner: 'team_three' })
         .success,
     ).toBe(false);
+  });
+
+  it('accepts a start countdown between 0 and 3000 seconds', () => {
+    expect(StartMatchInputSchema.safeParse({ sessionId: 's', countdown: 0 }).success).toBe(true);
+    expect(StartMatchInputSchema.safeParse({ sessionId: 's', countdown: 3000 }).success).toBe(true);
+    expect(StartMatchInputSchema.safeParse({ sessionId: 's', countdown: null }).success).toBe(true);
+    expect(StartMatchInputSchema.safeParse({ sessionId: 's', countdown: 3001 }).success).toBe(false);
+    expect(StartMatchInputSchema.safeParse({ sessionId: 's', countdown: -1 }).success).toBe(false);
+    expect(StartMatchInputSchema.safeParse({ sessionId: 's', countdown: 1.5 }).success).toBe(false);
   });
 
   it('requires a valid tournament in an import preview', () => {
