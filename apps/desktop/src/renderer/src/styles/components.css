@@ -123,9 +123,9 @@
 }
 
 .toast.info {
-  background: var(--cyan-3);
-  border-color: var(--cyan-6);
-  color: var(--cyan-12);
+  background: var(--blue-3);
+  border-color: var(--blue-6);
+  color: var(--blue-12);
 }
 
 .toast.success {

@@ -306,7 +306,8 @@ export function TournamentsPage() {
 
   const removeTournament = async () => {
     if (!draft) return;
-    if (!window.confirm(t('Delete "{name}"? This cannot be undone.', { name: draft.name }))) return;
+    const name = draft.name;
+    if (!window.confirm(t('Delete "{name}"? This cannot be undone.', { name }))) return;
     setBusy(true);
     try {
       await window.osmaRef.tournaments.remove(draft.id);
@@ -314,6 +315,7 @@ export function TournamentsPage() {
       setDirty(false);
       setSelectedId(null);
       setDraft(null);
+      toast.success(t('Deleted: {name}', { name }));
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -331,6 +333,7 @@ export function TournamentsPage() {
         setSelectedId(null);
         setDraft(null);
       }
+      toast.success(t('Deleted: {name}', { name: entry.name }));
     } catch (cause) {
       toast.error(errorText(cause));
     }
@@ -366,6 +369,7 @@ export function TournamentsPage() {
       setDraft(structuredClone(saved));
       setActiveStageId(null);
       setWorkspaceView('basics');
+      toast.success(t('Imported: {name}', { name: saved.name }));
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -408,6 +412,7 @@ export function TournamentsPage() {
       setDraft(structuredClone(saved));
       setActiveStageId(null);
       setWorkspaceView('basics');
+      toast.success(t('Imported: {name}', { name: saved.name }));
     } catch (cause) {
       setMayumiError(errorText(cause));
     } finally {

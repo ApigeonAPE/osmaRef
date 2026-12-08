@@ -223,6 +223,8 @@ export const zhCN: Record<string, string> = {
   Tracing: '跟踪',
   'Updated: {name}': '已更新：{name}',
   'Update failed: {name}': '更新失败：{name}',
+  'Deleted: {name}': '已删除：{name}',
+  'Imported: {name}': '已导入：{name}',
   Name: '名称',
   Abbreviation: '缩写',
   Ruleset: '规则集',
