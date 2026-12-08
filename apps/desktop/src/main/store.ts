@@ -150,6 +150,7 @@ class SqliteStore implements AppStore {
       createTournamentTables(this.db);
     }
     ensureMatchSourceColumn(this.db);
+    ensureTournamentTracingColumn(this.db);
     this.db.exec('PRAGMA foreign_keys = ON;');
   }
 
@@ -419,7 +420,8 @@ const TOURNAMENT_TABLE_SQL = `
     source_remote_id TEXT,
     source_remote_revision TEXT,
     source_etag TEXT,
-    source_imported_at TEXT
+    source_imported_at TEXT,
+    source_tracing INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS teams (
     tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -660,6 +662,14 @@ function ensureMatchSourceColumn(db: SqliteDatabase): void {
   }
 }
 
+/** Adds the Mayumi tracing flag to databases created before it existed. */
+function ensureTournamentTracingColumn(db: SqliteDatabase): void {
+  const columns = db.prepare('PRAGMA table_info(tournaments)').all();
+  if (!columns.some((column) => String(column['name']) === 'source_tracing')) {
+    db.exec('ALTER TABLE tournaments ADD COLUMN source_tracing INTEGER NOT NULL DEFAULT 0;');
+  }
+}
+
 function parseMatchSource(value: unknown): unknown {
   if (typeof value !== 'string' || value.length === 0) return undefined;
   try {
@@ -675,8 +685,9 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
     `INSERT INTO tournaments (
       id, schema_version, name, abbreviation, platform, mode, team_size,
       revision, created_at, updated_at,
-      source_provider, source_remote_id, source_remote_revision, source_etag, source_imported_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      source_provider, source_remote_id, source_remote_revision, source_etag, source_imported_at,
+      source_tracing
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     tournament.id,
     tournament.schemaVersion,
@@ -693,6 +704,7 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
     tournament.source?.remoteRevision ?? null,
     tournament.source?.etag ?? null,
     tournament.source?.importedAt ?? null,
+    tournament.source?.tracing ? 1 : 0,
   );
 
   const teamStmt = db.prepare(
@@ -1186,6 +1198,7 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
             row['source_remote_revision'] === null ? null : String(row['source_remote_revision']),
           etag: row['source_etag'] === null ? null : String(row['source_etag']),
           importedAt: String(row['source_imported_at'] ?? ''),
+          tracing: Number(row['source_tracing'] ?? 0) === 1,
         };
 
   const parsed = parseTournamentInput({

@@ -578,9 +578,25 @@ export function TournamentsPage() {
                             </span>
                           </Field>
                           {draft.source?.provider === 'mayumi' ? (
-                            <Field label={t('Source')}>
-                              <span>Mayumi</span>
-                            </Field>
+                            <>
+                              <Field label={t('Source')}>
+                                <span>Mayumi</span>
+                              </Field>
+                              <Field label={t('Tracing')}>
+                                <span className="switch">
+                                  <input
+                                    type="checkbox"
+                                    checked={draft.source.tracing}
+                                    onChange={(event) =>
+                                      edit((next) => {
+                                        if (next.source) next.source.tracing = event.target.checked;
+                                      })
+                                    }
+                                  />
+                                  <span className="switch-track" />
+                                </span>
+                              </Field>
+                            </>
                           ) : null}
                         </div>
                         <p className="muted small">

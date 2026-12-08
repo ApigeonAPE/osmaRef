@@ -98,7 +98,31 @@ async function bootstrap(): Promise<void> {
   });
   const mayumi = new MayumiClient();
   const mayumiSession = new MayumiSession(() => mainWindow);
-  const mayumiSync = new MayumiSync({ session: mayumiSession, store });
+  const mayumiSync = new MayumiSync({
+    session: mayumiSession,
+    store,
+    mayumi,
+    logger,
+    tracingStore: store,
+    onChanged: (tournament) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC.event, { type: 'tournaments_changed' });
+        mainWindow.webContents.send(IPC.event, {
+          type: 'tracking_updated',
+          name: tournament.name,
+        });
+      }
+    },
+    onFailed: (tournament) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC.event, { type: 'tournaments_changed' });
+        mainWindow.webContents.send(IPC.event, {
+          type: 'tracking_failed',
+          name: tournament.name,
+        });
+      }
+    },
+  });
   const importer = new TournamentImporter(store, logger, mayumi);
   const covers = new CoverCache(join(userData, 'covers'));
   covers.register();
@@ -126,6 +150,9 @@ async function bootstrap(): Promise<void> {
   });
 
   createWindow();
+
+  // Tracked Mayumi tournaments refresh in the background; nothing waits for it.
+  void mayumiSync.traceOnStartup();
 
   if (updatesSupported) {
     setTimeout(() => {

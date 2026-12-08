@@ -91,12 +91,23 @@
   color: var(--blue-text);
 }
 
-.toast {
+.toast-stack {
   position: fixed;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
   z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(680px, calc(100vw - 48px));
+  pointer-events: none;
+}
+
+.toast {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -108,6 +119,7 @@
   color: var(--red-12);
   box-shadow: 0 14px 38px var(--black-a7);
   animation: toast-in 0.18s ease-out;
+  pointer-events: auto;
 }
 
 .toast.info {
@@ -146,6 +158,28 @@
 
 .toast-close:hover {
   opacity: 1;
+}
+
+.toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.5;
+  transform-origin: left center;
+  animation: toast-progress linear forwards;
+}
+
+@keyframes toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
 }
 
 .banner.warn {

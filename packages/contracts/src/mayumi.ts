@@ -7,6 +7,8 @@ import {
   slugify,
   type Match,
   type MatchFlow,
+  type MatchResult,
+  type MappoolBeatmapInfo,
   type MappoolSlot,
   type Platform,
   type RulesetId,
@@ -745,8 +747,387 @@ export function convertMayumiToTournament(
   return { tournament, notes };
 }
 
-/** One entry of `/api/tournament-summaries`. */
-export const MayumiTournamentSummarySchema = z
+/* -------------------------------------------------------------------------- *
+ * Tracing
+ *
+ * The public Mayumi API exposes no revision or ETag, so a tracked tournament is
+ * refreshed by converting the current snapshot and merging it into the local
+ * copy entity by entity. Mayumi owns the roster, the stage order and the pool;
+ * everything the public API cannot express (best-of, flow, triggers, webhooks,
+ * Win-by, platform, local scores) is kept from the local tournament.
+ * -------------------------------------------------------------------------- */
+
+export interface MayumiMergeOptions {
+  /** Written to `source.importedAt` when the merge reports a change. */
+  now?: Date;
+}
+
+export interface MayumiMergeResult {
+  tournament: Tournament;
+  changed: boolean;
+  /** Conversion and merge notes, e.g. dropped matches or references. */
+  notes: string[];
+}
+
+function nameKey(value: string | null | undefined): string {
+  return (value ?? '').trim().toLowerCase();
+}
+
+/** Ids the merged stage already uses, so generated ids never collide. */
+function uniqueIdFrom(desired: string, used: Set<string>): string {
+  const safe = (slugify(desired) || 'item').slice(0, 120);
+  if (!used.has(safe)) {
+    used.add(safe);
+    return safe;
+  }
+  for (let suffix = 2; suffix < 1000; suffix += 1) {
+    const candidate = `${safe}_${suffix}`.slice(0, 128);
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = `${safe}_${Date.now().toString(36)}`.slice(0, 128);
+  used.add(fallback);
+  return fallback;
+}
+
+function sameMayumiMatch(left: Match, right: Match): boolean {
+  if (left.source?.provider !== 'mayumi' || right.source?.provider !== 'mayumi') return false;
+  return left.source.matchId === right.source.matchId;
+}
+
+/** Every name a stage is known by: its own name and the Mayumi stage names of its matches. */
+function stageKeyNames(stage: Stage): string[] {
+  const names = new Set<string>();
+  for (const match of stage.matches) {
+    if (match.source?.provider !== 'mayumi') continue;
+    const stageName = match.source.stageName.trim();
+    if (stageName) names.add(nameKey(stageName));
+  }
+  const local = nameKey(stage.name);
+  if (local) names.add(local);
+  return [...names];
+}
+
+function findLocalTeam(local: readonly Team[], incoming: Team, taken: Set<number>): Team | null {
+  const available = (team: Team): boolean => !taken.has(team.id);
+  if (incoming.captainUserId !== null) {
+    const byCaptain = local.find(
+      (team) => available(team) && team.captainUserId === incoming.captainUserId,
+    );
+    if (byCaptain) return byCaptain;
+  }
+  for (const member of incoming.members) {
+    const byMember = local.find(
+      (team) =>
+        available(team) && team.members.some((entry) => entry.userId === member.userId),
+    );
+    if (byMember) return byMember;
+  }
+  return local.find((team) => available(team) && nameKey(team.name) === nameKey(incoming.name)) ?? null;
+}
+
+interface MergedTeams {
+  teams: Team[];
+  /** Merged team id per incoming team index, in incoming order. */
+  ids: number[];
+}
+
+function mergeTeams(local: readonly Team[], incoming: readonly Team[]): MergedTeams {
+  const teams = local.map((team) => ({
+    ...team,
+    members: team.members.map((member) => ({ ...member })),
+  }));
+  const taken = new Set<number>();
+  let nextId = teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
+  const ids: number[] = [];
+
+  for (const team of incoming) {
+    const existing = findLocalTeam(teams, team, taken);
+    if (existing) {
+      taken.add(existing.id);
+      const usernames = new Map(existing.members.map((member) => [member.userId, member.username]));
+      existing.name = team.name;
+      existing.captainUserId = team.captainUserId;
+      existing.seed = team.seed;
+      existing.members = team.members.map((member) => ({
+        userId: member.userId,
+        username: member.username || usernames.get(member.userId) || '',
+      }));
+      ids.push(existing.id);
+      continue;
+    }
+    const created: Team = {
+      ...team,
+      id: nextId,
+      members: team.members.map((member) => ({ ...member })),
+    };
+    nextId += 1;
+    taken.add(created.id);
+    teams.push(created);
+    ids.push(created.id);
+  }
+
+  // Teams Mayumi no longer lists are dropped; ids are never reused in a merge.
+  return { teams: teams.filter((team) => taken.has(team.id)), ids };
+}
+
+function mergeBeatmap(
+  local: MappoolBeatmapInfo | null,
+  remote: MappoolBeatmapInfo | null,
+): MappoolBeatmapInfo | null {
+  if (!local) return remote;
+  if (!remote) return local;
+  if (local.id !== remote.id) return remote;
+  return {
+    ...remote,
+    title: remote.title || local.title,
+    artist: local.artist || remote.artist,
+    mapper: remote.mapper || local.mapper,
+    difficultyName: remote.difficultyName || local.difficultyName,
+    beatmapsetId: local.beatmapsetId ?? remote.beatmapsetId,
+    beatmapUrl: local.beatmapUrl || remote.beatmapUrl,
+    coverUrl: local.coverUrl || remote.coverUrl,
+  };
+}
+
+/**
+ * The pool belongs to Mayumi: slots follow the remote list even when it is
+ * empty, so a withdrawn pool clears the local stage. Beatmaps that survive keep
+ * their local id, note and mods so picks and edits stay attached.
+ */
+function mergeSlots(
+  local: readonly MappoolSlot[],
+  incoming: readonly MappoolSlot[],
+  stageId: string,
+): MappoolSlot[] {
+  const used = new Set<string>();
+  return incoming.map((slot) => {
+    const existing = local.find((entry) => entry.beatmapId === slot.beatmapId);
+    const sameCategory =
+      existing !== undefined &&
+      existing.category.trim().toUpperCase() === slot.category.trim().toUpperCase();
+    const id = existing
+      ? uniqueIdFrom(existing.id, used)
+      : uniqueIdFrom(`${stageId}_${slot.label}`, used);
+    return {
+      ...slot,
+      id,
+      note: existing?.note,
+      rulesetId: sameCategory ? existing.rulesetId : slot.rulesetId,
+      requiredMods: sameCategory ? existing.requiredMods : slot.requiredMods,
+      allowedMods: sameCategory ? existing.allowedMods : slot.allowedMods,
+      freestyle: sameCategory ? existing.freestyle : slot.freestyle,
+      freemod: sameCategory ? existing.freemod : slot.freemod,
+      beatmap: mergeBeatmap(existing?.beatmap ?? null, slot.beatmap),
+    };
+  });
+}
+
+/** Score fields prefer whichever side actually recorded a result. */
+function mergeResult(local: MatchResult | undefined, incoming: MatchResult): MatchResult {
+  if (!local) return incoming;
+  const roomIds: number[] = [];
+  for (const id of [...local.roomIds, ...incoming.roomIds]) {
+    if (!roomIds.includes(id)) roomIds.push(id);
+  }
+  const localScored =
+    local.scoreRed > 0 || local.scoreBlue > 0 || local.beatmaps.length > 0;
+  const remoteScored = incoming.scoreRed > 0 || incoming.scoreBlue > 0;
+  const useRemote = remoteScored || !localScored;
+  return {
+    scoreRed: useRemote ? incoming.scoreRed : local.scoreRed,
+    scoreBlue: useRemote ? incoming.scoreBlue : local.scoreBlue,
+    roomIds,
+    activeRoomId: local.activeRoomId ?? incoming.activeRoomId,
+    // Per-beatmap details only exist locally.
+    beatmaps: local.beatmaps,
+  };
+}
+
+function mergeMatch(
+  local: Match | undefined,
+  incoming: Match,
+  teamIds: readonly number[],
+  groupIds: ReadonlySet<string>,
+  usedMatchIds: Set<string>,
+): Match {
+  const remap = (id: number): number => teamIds[id] ?? id;
+  const participants = (match: Match): number[] =>
+    match.type === 'match' ? [match.teamRedId, match.teamBlueId] : match.teamIds;
+
+  const mapped = participants(incoming).map(remap);
+  const normalized = [...new Set(mapped)];
+  const result = mergeResult(local?.result, incoming.result);
+  const base = {
+    id: local ? local.id : uniqueIdFrom(incoming.id, usedMatchIds),
+    groupId: local?.groupId && groupIds.has(local.groupId) ? local.groupId : null,
+    refereeIds: incoming.refereeIds,
+    scheduledAt: incoming.scheduledAt,
+    result,
+    notes: incoming.notes,
+    source: incoming.source,
+    roomMode: local?.roomMode ?? incoming.roomMode,
+  };
+
+  if (incoming.type === 'lobby') {
+    return {
+      ...base,
+      type: 'lobby',
+      teamIds: normalized.length > 0 ? normalized : incoming.teamIds,
+    };
+  }
+  if (normalized.length < 2) {
+    // Cannot happen for a converted match, but keep the local shape valid.
+    return {
+      ...base,
+      type: 'match',
+      teamRedId: remap(incoming.teamRedId),
+      teamBlueId: remap(incoming.teamBlueId),
+    };
+  }
+  return {
+    ...base,
+    type: 'match',
+    teamRedId: normalized[0]!,
+    teamBlueId: normalized[1]!,
+  };
+}
+
+function mergeStage(
+  local: Stage | null,
+  incoming: Stage,
+  teamIds: readonly number[],
+  usedMatchIds: Set<string>,
+  usedStageIds: Set<string>,
+): Stage {
+  const teamIdSet = new Set(teamIds);
+  const stageId = local ? local.id : uniqueIdFrom(incoming.id, usedStageIds);
+
+  const groups = local
+    ? local.groups.map((group) => ({
+        ...group,
+        teamIds: [...new Set(group.teamIds.filter((id) => teamIdSet.has(id)))],
+      }))
+    : incoming.groups;
+  const groupIds = new Set(groups.map((group) => group.id));
+
+  const matches = incoming.matches.map((match) =>
+    mergeMatch(
+      local?.matches.find((entry) => sameMayumiMatch(entry, match)),
+      match,
+      teamIds,
+      groupIds,
+      usedMatchIds,
+    ),
+  );
+
+  return {
+    ...incoming,
+    id: stageId,
+    name: incoming.name,
+    order: incoming.order,
+    // Everything the public API cannot describe stays local once it exists.
+    type: local ? local.type : incoming.type,
+    groups,
+    bestOf: local ? local.bestOf : incoming.bestOf,
+    winCondition: local ? local.winCondition : incoming.winCondition,
+    winByRuleId: local ? local.winByRuleId : incoming.winByRuleId,
+    flow: local ? local.flow : incoming.flow,
+    slots: mergeSlots(local?.slots ?? [], incoming.slots, stageId),
+    matches,
+  };
+}
+
+function idSet(stages: readonly Stage[]): Set<string> {
+  const used = new Set<string>();
+  for (const stage of stages) for (const match of stage.matches) used.add(match.id);
+  return used;
+}
+
+/** Stable JSON so key order differences are not mistaken for changes. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) sorted[key] = canonical(record[key]);
+    return sorted;
+  }
+  return value;
+}
+
+/** Field set compared to decide whether a merge actually changed the document. */
+function contentSignature(tournament: Tournament): string {
+  return JSON.stringify(
+    canonical({
+      name: tournament.name,
+      abbreviation: tournament.abbreviation,
+      platform: tournament.platform,
+      mode: tournament.mode,
+      teamSize: tournament.teamSize,
+      teams: tournament.teams,
+      stages: tournament.stages,
+    }),
+  );
+}
+
+/**
+ * Merges the current Mayumi snapshot into a local tournament.
+ *
+ * The result keeps every local id (tournament, teams, stages, slots, matches)
+ * so room sessions and saved scores stay attached, and reports `changed: false`
+ * when Mayumi has nothing new; the caller then skips the write entirely.
+ */
+export function mergeMayumiSnapshot(
+  existing: Tournament,
+  snapshot: MayumiSnapshot,
+  options: MayumiMergeOptions = {},
+): MayumiMergeResult {
+  const converted = convertMayumiToTournament(snapshot, { platform: existing.platform });
+  const notes = [...converted.notes];
+  const incoming = converted.tournament;
+  const mergedTeams = mergeTeams(existing.teams, incoming.teams);
+
+  const usedMatchIds = idSet(existing.stages);
+  const usedStages = new Set<string>();
+  const usedStageIds = new Set<string>(existing.stages.map((stage) => stage.id));
+  const stages = incoming.stages.map((stage) => {
+    const names = stageKeyNames(stage);
+    const local =
+      existing.stages.find(
+        (entry) => !usedStages.has(entry.id) && stageKeyNames(entry).some((name) => names.includes(name)),
+      ) ?? null;
+    if (local) usedStages.add(local.id);
+    return mergeStage(local, stage, mergedTeams.ids, usedMatchIds, usedStageIds);
+  });
+
+  for (const stage of existing.stages) {
+    if (usedStages.has(stage.id)) continue;
+    notes.push(
+      `Stage "${stage.name}" is no longer published on Mayumi; it was removed.`.slice(0, 500),
+    );
+  }
+
+  const merged: Tournament = {
+    ...existing,
+    name: incoming.name,
+    abbreviation: incoming.abbreviation,
+    mode: incoming.mode,
+    teamSize: incoming.teamSize,
+    teams: mergedTeams.teams,
+    stages,
+    source: existing.source
+      ? { ...existing.source, importedAt: (options.now ?? new Date()).toISOString() }
+      : existing.source,
+  };
+
+  const changed = contentSignature(merged) !== contentSignature(existing);
+  return { tournament: merged, changed, notes };
+}
+
+/** One entry of `/api/tournament-summaries`. */export const MayumiTournamentSummarySchema = z
   .object({
     name: z.string(),
     abbreviation: z.string(),

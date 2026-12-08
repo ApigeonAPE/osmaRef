@@ -46,6 +46,7 @@ function richTournament(): Tournament {
       remoteRevision: null,
       etag: null,
       importedAt: '2026-01-01T00:00:00.000Z',
+      tracing: true,
     },
     teams: [
       {
@@ -279,5 +280,31 @@ describe('structured tournament storage', () => {
     expect(instance.getTournament(first.id)).toBeNull();
     expect(instance.getTournament(second.id)?.name).toBe('Second Cup');
     expect(instance.listTournaments()).toHaveLength(1);
+  });
+
+  it('adds the tracing column to a database created without it', async () => {
+    const dir = tempDir();
+    const first = await createAppStore(dir);
+    const saved = first.saveTournament(richTournament());
+    expect(saved.source?.tracing).toBe(true);
+    first.close();
+
+    // Simulate a store written before the tracing column existed.
+    const db = new DatabaseSync(join(dir, 'osmaRef.db'));
+    db.exec('ALTER TABLE tournaments DROP COLUMN source_tracing;');
+    db.close();
+
+    const reopened = await createAppStore(dir);
+    stores.push(reopened);
+    expect(reopened.getTournament(saved.id)?.source?.tracing).toBe(false);
+
+    const upgraded = reopened.saveTournament({
+      ...richTournament(),
+      id: saved.id,
+      revision: saved.revision,
+      name: saved.name,
+    });
+    expect(upgraded.source?.tracing).toBe(true);
+    expect(reopened.getTournament(saved.id)?.source?.tracing).toBe(true);
   });
 });

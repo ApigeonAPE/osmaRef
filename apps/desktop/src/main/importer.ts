@@ -134,6 +134,9 @@ export class TournamentImporter {
         remoteRevision: preview.remoteRevision,
         etag: preview.etag,
         importedAt: new Date().toISOString(),
+        // Mayumi tournaments are refreshed on every start until the user
+        // turns tracing off in the tournament basics page.
+        tracing: preview.provider === 'mayumi',
       },
       updatedAt: new Date().toISOString(),
     };

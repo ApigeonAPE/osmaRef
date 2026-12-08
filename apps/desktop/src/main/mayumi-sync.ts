@@ -1,5 +1,12 @@
-import { findMatch, type MatchSession, type Tournament } from '@osmaref/contracts';
+import {
+  findMatch,
+  mergeMayumiSnapshot,
+  type MatchSession,
+  type Tournament,
+} from '@osmaref/contracts';
 import type { AppStore } from './store';
+import type { MayumiClient } from './mayumi-client';
+import type { AppLogger } from './logger';
 
 const BASE_URL = 'https://mayumi.xyz';
 const REQUEST_TIMEOUT = 20_000;
@@ -24,6 +31,14 @@ export interface MayumiSyncDeps {
   store: Pick<AppStore, 'getTournament'>;
   fetch?: typeof fetch;
   requestTimeoutMs?: number;
+  /** Only needed for tracing; write-back works without it. */
+  mayumi?: Pick<MayumiClient, 'fetchSnapshot'>;
+  logger?: Pick<AppLogger, 'runtime'>;
+  /** Called after a traced tournament was written, so the UI can refresh. */
+  onChanged?: (tournament: Tournament) => void;
+  /** Called after tracing was switched off because an update failed. */
+  onFailed?: (tournament: Tournament) => void;
+  tracingStore?: Pick<AppStore, 'listTournaments' | 'getTournament' | 'saveTournament'>;
 }
 
 /** Normalises `/community/matches/123` and `/mp/123` to one canonical URL. */
@@ -64,6 +79,81 @@ export class MayumiSync {
 
   constructor(private readonly deps: MayumiSyncDeps) {
     this.requestTimeoutMs = deps.requestTimeoutMs ?? REQUEST_TIMEOUT;
+  }
+
+  /**
+   * Refreshes every Mayumi tournament whose tracing flag is on.
+   *
+   * Runs once at startup, sequentially, so a slow or unreachable tournament
+   * cannot delay the others. Tournaments that were deleted or had tracing
+   * turned off while the request was in flight are skipped; a failed fetch is
+   * logged and leaves the local copy untouched.
+   */
+  async traceOnStartup(): Promise<void> {
+    const mayumi = this.deps.mayumi;
+    const store = this.deps.tracingStore;
+    if (!mayumi || !store) return;
+
+    const tracked = store
+      .listTournaments()
+      .filter((tournament) => tournament.source?.provider === 'mayumi' && tournament.source.tracing);
+
+    for (const entry of tracked) {
+      const abbreviation = mayumiAbbreviation(entry);
+      if (!abbreviation) continue;
+      try {
+        const snapshot = await mayumi.fetchSnapshot(abbreviation);
+        const latest = store.getTournament(entry.id);
+        if (!latest || latest.source?.provider !== 'mayumi' || !latest.source.tracing) continue;
+        const merged = mergeMayumiSnapshot(latest, snapshot);
+        if (!merged.changed) continue;
+        const saved = store.saveTournament(merged.tournament);
+        this.deps.logger?.runtime(
+          'info',
+          'mayumi',
+          `tracing updated "${saved.name}" from Mayumi ${abbreviation} (revision ${saved.revision})`,
+        );
+        this.deps.onChanged?.(saved);
+      } catch (error) {
+        this.deps.logger?.runtime(
+          'warn',
+          'mayumi',
+          `tracing "${entry.name}" failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        this.disableTracing(store, entry.id);
+      }
+    }
+  }
+
+  /**
+   * A failed refresh turns tracing off: the remote no longer answers for this
+   * tournament, and retrying on every start would only repeat the failure. The
+   * user can switch it back on after fixing the source.
+   */
+  private disableTracing(
+    store: Pick<AppStore, 'getTournament' | 'saveTournament'>,
+    id: string,
+  ): void {
+    const latest = store.getTournament(id);
+    if (!latest || latest.source?.provider !== 'mayumi' || !latest.source.tracing) return;
+    try {
+      const saved = store.saveTournament({
+        ...latest,
+        source: { ...latest.source, tracing: false },
+      });
+      this.deps.logger?.runtime(
+        'info',
+        'mayumi',
+        `tracing disabled for "${saved.name}" after a failed update`,
+      );
+      this.deps.onFailed?.(saved);
+    } catch (error) {
+      this.deps.logger?.runtime(
+        'warn',
+        'mayumi',
+        `could not disable tracing for "${latest.name}": ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   async pushSession(

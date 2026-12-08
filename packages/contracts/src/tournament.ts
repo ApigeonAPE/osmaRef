@@ -407,6 +407,11 @@ export const TournamentSourceSchema = z.object({
   remoteRevision: z.string().nullable().default(null),
   etag: z.string().nullable().default(null),
   importedAt: TimestampSchema,
+  /**
+   * Whether the client re-reads this tournament from its remote source on
+   * startup. Only Mayumi imports enable it by default.
+   */
+  tracing: z.boolean().default(false),
 });
 export type TournamentSource = z.infer<typeof TournamentSourceSchema>;
 

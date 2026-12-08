@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyTournament, type Tournament } from '@osmaref/contracts';
+import { createEmptyTournament, type MayumiSnapshot, type Tournament } from '@osmaref/contracts';
 import {
   MayumiSync,
   canonicalMatchUrl,
@@ -18,6 +18,7 @@ function tournament(): Tournament {
       remoteRevision: null,
       etag: null,
       importedAt: '2026-01-01T00:00:00.000Z',
+      tracing: true,
     },
     stages: [
       {
@@ -180,5 +181,137 @@ describe('Mayumi match sync', () => {
     const posts = calls.filter((call) => call.init?.method === 'POST');
     expect(JSON.parse(String(posts[0]!.init!.body)).version).toBe('v1');
     expect(JSON.parse(String(posts[1]!.init!.body)).version).toBe('v2');
+  });
+});
+
+function tracedSnapshot(): MayumiSnapshot {
+  return {
+    info: { name: 'CUP', abbreviation: 'CUP', mode: 'osu' },
+    players: {
+      groups: [
+        { name: 'Alpha', members: [11], captains: [10] },
+        { name: 'Beta', members: [21], captains: [20] },
+      ],
+      players: [
+        { uid: 10, name: 'Alpha Captain', player: true },
+        { uid: 11, name: 'Alpha Member', player: true },
+        { uid: 20, name: 'Beta Captain', player: true },
+        { uid: 21, name: 'Beta Member', player: true },
+      ],
+    },
+    schedule: [
+      {
+        stage_name: 'Qualifier',
+        match_info: [
+          {
+            match_id: 'uuid-1',
+            datetime: '2026-01-01T12:00:00Z',
+            team1: { uid: [10], name: 'Alpha' },
+            team2: { uid: [20], name: 'Beta' },
+            team1_score: 2,
+            team2_score: 1,
+          },
+        ],
+      },
+    ],
+    mapPools: null,
+    roundInfo: null,
+    draw: null,
+  };
+}
+
+describe('Mayumi tracing on startup', () => {
+  function harness(initial: Tournament, overrides: { fail?: boolean } = {}) {
+    let current = initial;
+    const saved: Tournament[] = [];
+    let changed = 0;
+    let fetches = 0;
+    const changedNames: string[] = [];
+    const failedNames: string[] = [];
+    const logs: { level: string; scope: string; message: string }[] = [];
+    const sync = new MayumiSync({
+      session: { cookie: async () => null },
+      store: { getTournament: () => current },
+      tracingStore: {
+        listTournaments: () => [current],
+        getTournament: () => current,
+        saveTournament: (next) => {
+          current = { ...next, revision: next.revision + 1 };
+          saved.push(current);
+          return current;
+        },
+      },
+      mayumi: {
+        fetchSnapshot: async () => {
+          fetches += 1;
+          if (overrides.fail) throw new Error('offline');
+          return tracedSnapshot();
+        },
+      },
+      logger: {
+        runtime: (level: string, scope: string, message: string) => {
+          logs.push({ level, scope, message });
+        },
+      },
+      onChanged: (saved) => {
+        changed += 1;
+        changedNames.push(saved.name);
+      },
+      onFailed: (failed) => {
+        failedNames.push(failed.name);
+      },
+    });
+    return {
+      sync,
+      saved,
+      logs,
+      changedNames,
+      failedNames,
+      stats: () => ({ changed, fetches }),
+    };
+  }
+
+  it('writes only when Mayumi actually changed something', async () => {
+    const harnessed = harness(tournament());
+    await harnessed.sync.traceOnStartup();
+    expect(harnessed.saved).toHaveLength(1);
+    expect(harnessed.stats()).toEqual({ changed: 1, fetches: 1 });
+    expect(harnessed.changedNames).toEqual(['CUP']);
+    expect(harnessed.saved[0]!.teams.map((team) => team.name)).toEqual(['Alpha', 'Beta']);
+
+    // A second run sees the already merged document and writes nothing.
+    await harnessed.sync.traceOnStartup();
+    expect(harnessed.saved).toHaveLength(1);
+    expect(harnessed.stats()).toEqual({ changed: 1, fetches: 2 });
+  });
+
+  it('skips tournaments whose tracing is off', async () => {
+    const base = tournament();
+    const untracked: Tournament = {
+      ...base,
+      source: { ...base.source!, tracing: false },
+    };
+    const harnessed = harness(untracked);
+    await harnessed.sync.traceOnStartup();
+    expect(harnessed.stats()).toEqual({ changed: 0, fetches: 0 });
+    expect(harnessed.saved).toHaveLength(0);
+  });
+
+  it('disables tracing and notifies when an update fails', async () => {
+    const harnessed = harness(tournament(), { fail: true });
+    await harnessed.sync.traceOnStartup();
+    expect(harnessed.stats()).toEqual({ changed: 0, fetches: 1 });
+    expect(harnessed.saved).toHaveLength(1);
+    expect(harnessed.saved[0]!.source?.tracing).toBe(false);
+    expect(harnessed.failedNames).toEqual(['Mayumi Cup']);
+    expect(harnessed.logs.map((entry) => entry.level)).toEqual(['warn', 'info']);
+    expect(harnessed.logs[0]!.scope).toBe('mayumi');
+    expect(harnessed.logs[0]!.message).toContain('offline');
+
+    // Tracing is off now, so the next start does not retry.
+    await harnessed.sync.traceOnStartup();
+    expect(harnessed.stats()).toEqual({ changed: 0, fetches: 1 });
+    expect(harnessed.saved).toHaveLength(1);
+    expect(harnessed.failedNames).toEqual(['Mayumi Cup']);
   });
 });

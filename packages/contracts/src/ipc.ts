@@ -128,6 +128,16 @@ export const DesktopEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('update_downloaded') }),
   z.object({ type: z.literal('update_error'), message: z.string().min(1) }),
   z.object({ type: z.literal('tournaments_changed') }),
+  /** A tracked remote tournament was rewritten from its source. */
+  z.object({
+    type: z.literal('tracking_updated'),
+    name: z.string().min(1),
+  }),
+  /** A tracked remote tournament could not be refreshed; tracing was disabled. */
+  z.object({
+    type: z.literal('tracking_failed'),
+    name: z.string().min(1),
+  }),
 ]);
 export type DesktopEvent = z.infer<typeof DesktopEventSchema>;
 

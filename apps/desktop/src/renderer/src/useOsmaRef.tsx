@@ -136,6 +136,10 @@ export function ModelProvider({ children }: { children: ReactNode }) {
         case 'connection_log':
           setDiagnostics((previous) => [...previous.slice(-299), event.entry]);
           break;
+        case 'tournaments_changed':
+          // Raised by match commits and by the Mayumi tracing pass.
+          void refreshTournaments().catch(() => undefined);
+          break;
         default:
           break;
       }
@@ -158,7 +162,7 @@ export function ModelProvider({ children }: { children: ReactNode }) {
       })();
     }
     return off;
-  }, [refreshAll]);
+  }, [refreshAll, refreshTournaments]);
 
   const saveTournament = useCallback(
     async (tournament: Tournament) => {

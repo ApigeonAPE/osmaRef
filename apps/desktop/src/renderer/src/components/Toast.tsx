@@ -27,6 +27,11 @@ export function Toast({
       <button type="button" className="toast-close" onClick={onClose} aria-label={t('Close')}>
         ×
       </button>
+      <span
+        className="toast-progress"
+        style={{ animationDuration: `${duration}ms` }}
+        aria-hidden="true"
+      />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -23,14 +24,25 @@ const ToastContext = createContext<ToastChannel | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const [toast, setToast] = useState<{
-    id: number;
-    kind: ToastKind;
-    message: string;
-  } | null>(null);
+  const [toasts, setToasts] = useState<
+    {
+      id: number;
+      kind: ToastKind;
+      message: string;
+    }[]
+  >([]);
+  const nextId = useRef(0);
 
+  // New toasts are appended, so the newest one sits at the bottom (the old
+  // single-toast position) and older ones stack upwards.
   const show = useCallback((message: string, kind: ToastKind = 'info') => {
-    setToast({ id: Date.now(), kind, message });
+    nextId.current += 1;
+    const id = nextId.current;
+    setToasts((previous) => [...previous, { id, kind, message }]);
+  }, []);
+
+  const dismiss = useCallback((id: number) => {
+    setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
 
   useEffect(
@@ -38,6 +50,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       window.osmaRef.app.onEvent((event) => {
         if (event.type === 'toast') {
           show(event.message, event.kind);
+        } else if (event.type === 'tracking_updated') {
+          show(t('Updated: {name}', { name: event.name }), 'success');
+        } else if (event.type === 'tracking_failed') {
+          show(t('Update failed: {name}', { name: event.name }), 'error');
         } else if (event.type === 'update_downloaded') {
           show(t('Update ready to install'), 'success');
         } else if (event.type === 'update_error') {
@@ -60,13 +76,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {toast ? (
-        <Toast
-          key={toast.id}
-          kind={toast.kind}
-          message={toast.message}
-          onClose={() => setToast(null)}
-        />
+      {toasts.length > 0 ? (
+        <div className="toast-stack">
+          {toasts.map((toast) => (
+            <Toast
+              key={toast.id}
+              kind={toast.kind}
+              message={toast.message}
+              onClose={() => dismiss(toast.id)}
+            />
+          ))}
+        </div>
       ) : null}
     </ToastContext.Provider>
   );
