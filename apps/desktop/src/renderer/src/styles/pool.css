@@ -23,15 +23,20 @@
   margin-bottom: 0;
 }
 
-.playlist-start {
-  margin-right: auto;
+.playlist-start,
+.playlist-add {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
+.playlist-start {
+  margin-right: auto;
+}
+
 .playlist-start select,
-.playlist-start input[type='number'] {
+.playlist-start input[type='number'],
+.playlist-add select {
   height: 30px;
   padding: 3px 8px;
   font-size: 12px;
@@ -41,7 +46,8 @@
   width: 84px;
 }
 
-.playlist-start button {
+.playlist-start button,
+.playlist-add button {
   height: 30px;
 }
 
@@ -56,25 +62,12 @@
   border-bottom: 1px solid var(--line-soft);
 }
 
-.playlist-add {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .playlist-add input {
   width: 170px;
 }
 
 .playlist-add select {
   width: 108px;
-  height: 30px;
-  padding: 3px 8px;
-  font-size: 12px;
-}
-
-.playlist-add button {
-  height: 30px;
 }
 
 .mod-selector {
@@ -84,7 +77,6 @@
   align-items: start;
 }
 
-.mod-selector.allowed-only,
 .mod-selector.stable {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -163,32 +155,6 @@
   cursor: not-allowed;
 }
 
-.mod-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--panel-2);
-}
-
-.mod-picker.disabled {
-  opacity: 0.45;
-}
-
-.mod-picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.mod-picker-actions {
-  display: flex;
-  gap: 6px;
-}
-
 .playlist-remove {
   display: flex;
   align-items: center;
@@ -200,6 +166,7 @@
   width: 26px;
   height: 26px;
   padding: 0;
+  font-size: 12px;
   display: grid;
   place-items: center;
 }
@@ -232,11 +199,6 @@
   justify-content: flex-end;
   max-width: 280px;
   color: var(--green-text);
-}
-
-.playlist-actions {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .beatmap-title {
@@ -361,11 +323,11 @@
 }
 
 .pool-row.team-one .pool-overlay {
-  color: var(--red-9);
+  color: var(--red);
 }
 
 .pool-row.team-two .pool-overlay {
-  color: var(--blue-9);
+  color: var(--blue);
 }
 
 .pool-row.action-ban .pool-overlay-icon {

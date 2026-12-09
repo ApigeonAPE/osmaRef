@@ -9,19 +9,22 @@
   align-items: start;
 }
 
-.session-list {
+.session-list,
+.timeline,
+.match-pick-day,
+.match-pick-day-items {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .session-item {
+  --button-bg: transparent;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
   text-align: left;
-  background: transparent;
   border: 1px solid transparent;
   padding: 10px;
 }
@@ -40,12 +43,6 @@
 
 .audit-body {
   min-width: 0;
-}
-
-.timeline {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .timeline-row {
@@ -217,18 +214,6 @@
   gap: 14px;
 }
 
-.match-pick-day {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.match-pick-day-items {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .match-pick-date {
   color: var(--muted);
   font-size: 12px;
@@ -297,28 +282,35 @@
   margin-right: 0;
 }
 
-.match-pick-team {
-  min-width: 0;
-  max-width: 100%;
+.match-pick-team,
+.match-info-team {
   padding: 4px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 999px;
   background: var(--panel-2);
   font-weight: 700;
+}
+
+.match-pick-team {
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.match-pick-team.red {
+.match-pick-team.red,
+.match-info-team.red {
   color: var(--red-text);
 }
 
-.match-pick-team.blue {
+.match-pick-team.blue,
+.match-info-team.blue {
   color: var(--blue-text);
 }
 
-.match-pick-vs {
+.match-pick-vs,
+.match-info-vs {
   flex: none;
   color: var(--muted);
   font-size: 12px;
@@ -335,28 +327,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.match-info-team {
-  padding: 4px 10px;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  background: var(--panel-2);
-  font-weight: 700;
-}
-
-.match-info-team.red {
-  color: var(--red-text);
-}
-
-.match-info-team.blue {
-  color: var(--blue-text);
-}
-
-.match-info-vs {
-  color: var(--muted);
-  font-size: 12px;
-  text-transform: uppercase;
 }
 
 .match-info-grid {
@@ -395,14 +365,6 @@
 
 .main:has(.logs-page) {
   overflow: hidden;
-}
-
-.page.logs-page .page-head {
-  position: static;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  z-index: auto;
 }
 
 .logs-page .audit-layout {
@@ -449,6 +411,7 @@
 
   .page.logs-page .page-head {
     position: sticky;
+    top: 0;
     margin: -28px -32px -16px;
     padding: 28px 32px 16px;
     background: var(--bg);

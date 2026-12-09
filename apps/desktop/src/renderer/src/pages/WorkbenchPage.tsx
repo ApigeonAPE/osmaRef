@@ -1088,7 +1088,7 @@ export function WorkbenchPage({
                                 roomOpen ? (
                                   <button
                                     type="button"
-                                    className="ghost small playlist-remove-button"
+                                    className="ghost playlist-remove-button"
                                     title={t('Remove player')}
                                     aria-label={t('Remove player')}
                                     disabled={busy !== null}
@@ -1320,7 +1320,7 @@ export function WorkbenchPage({
                             {canRemove ? (
                               <button
                                 type="button"
-                                className="ghost playlist-remove playlist-remove-button"
+                                className="ghost playlist-remove-button"
                                 title={t('Remove from playlist')}
                                 aria-label={t('Remove from playlist')}
                                 disabled={busy !== null}

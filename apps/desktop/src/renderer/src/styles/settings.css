@@ -48,7 +48,8 @@
   gap: 12px;
 }
 
-.login-oauth {
+.login-oauth,
+.login-api {
   justify-content: space-between;
 }
 
@@ -154,20 +155,11 @@
   justify-content: flex-end;
 }
 
-.login-irc-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.login-api {
-  justify-content: space-between;
-}
-
+.login-irc-actions,
 .login-api-status {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
 }
 
 .login-api-actions {
@@ -187,10 +179,6 @@
   padding: 10px 12px;
   border-radius: var(--radius);
   background: var(--panel-2);
-}
-
-.update-status .about-version {
-  margin: 0;
 }
 
 .update-progress {

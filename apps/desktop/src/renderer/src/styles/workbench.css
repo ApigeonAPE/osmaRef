@@ -18,7 +18,7 @@
   width: min(640px, calc(100% - 32px));
   margin: 0;
   transform: translateX(-50%);
-  box-shadow: 0 8px 24px var(--shadow-color, rgb(0 0 0 / 35%));
+  box-shadow: 0 8px 24px var(--shadow);
 }
 
 .back-button {
@@ -138,11 +138,9 @@
   gap: 0;
 }
 
-.column-resizer {
-  width: 6px;
-  cursor: col-resize;
+.column-resizer,
+.row-resizer {
   background: transparent;
-  align-self: stretch;
   position: relative;
   display: flex;
   align-items: center;
@@ -151,6 +149,12 @@
   font-size: 14px;
   line-height: 1;
   letter-spacing: 1px;
+}
+
+.column-resizer {
+  width: 6px;
+  cursor: col-resize;
+  align-self: stretch;
   writing-mode: vertical-rl;
 }
 
@@ -163,32 +167,17 @@
   background: var(--mauve-a4);
 }
 
-.column-resizer::after {
+.column-resizer::after,
+.row-resizer::after {
   content: '···';
   position: relative;
+  z-index: 1;
   letter-spacing: 1px;
-}
-
-.column-resizer:hover, .column-resizer.active {
-  color: var(--mauve-12);
-}
-
-.column-resizer:hover::before, .column-resizer.active::before {
-  background: var(--mauve-a7);
 }
 
 .row-resizer {
   height: 8px;
   cursor: row-resize;
-  background: transparent;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--mauve-a9);
-  font-size: 14px;
-  line-height: 1;
-  letter-spacing: 1px;
 }
 
 .row-resizer::before {
@@ -202,17 +191,17 @@
   background: var(--mauve-a4);
 }
 
-.row-resizer::after {
-  content: '···';
-  position: relative;
-  z-index: 1;
+.column-resizer:hover,
+.column-resizer.active,
+.row-resizer:hover,
+.row-resizer.active {
+  color: var(--text);
 }
 
-.row-resizer:hover, .row-resizer.active {
-  color: var(--mauve-12);
-}
-
-.row-resizer:hover::before, .row-resizer.active::before {
+.column-resizer:hover::before,
+.column-resizer.active::before,
+.row-resizer:hover::before,
+.row-resizer.active::before {
   background: var(--mauve-a7);
 }
 
@@ -235,7 +224,8 @@
   min-width: 0;
 }
 
-.wb-center {
+.wb-center,
+.wb-right {
   overflow: hidden;
   padding: 12px 0;
 }
@@ -270,21 +260,15 @@
   padding-top: 10px;
 }
 
-.workbench-page .chat.card {
+.workbench-page :is(.chat.card, .playlist-panel) {
   background: transparent;
   border: 0;
   border-radius: 0;
   padding: 0;
 }
 
-.workbench-page .playlist-panel {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-}
-
-.wb-split {
+.wb-split,
+.wb-right-split {
   flex: 1;
   min-height: 0;
   display: grid;
@@ -356,24 +340,21 @@
 }
 
 .room-list-item.active {
-  --button-bg-hover: var(--pink-a4);
+  --button-bg-hover: var(--pink-soft-hover);
   border-color: var(--pink-border);
   background: var(--pink-soft);
 }
 
-.room-list-name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 700;
-}
-
+.room-list-name,
 .room-list-meta {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.room-list-name {
+  font-weight: 700;
 }
 
 .room-playlist {
@@ -392,20 +373,8 @@
   font-size: 12px;
 }
 
-.wb-right {
-  overflow: hidden;
-  padding: 12px 0;
-}
-
 .wb-right .room-status-card {
   flex: none;
-}
-
-.wb-right-split {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  overflow: hidden;
 }
 
 /* DOM order keeps the two cards together; `order` puts Results above Mappool. */

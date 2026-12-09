@@ -37,12 +37,12 @@
   --line-soft: var(--mauve-4);
   --text: var(--mauve-12);
   --muted: var(--mauve-11);
-  --subtle: var(--mauve-10);
 
   --pink: var(--pink-9);
   --pink-hover: var(--pink-10);
   --pink-text: var(--pink-11);
   --pink-soft: var(--pink-a3);
+  --pink-soft-hover: var(--pink-a4);
   --pink-border: var(--pink-a6);
 
   --red: var(--red-9);
@@ -52,7 +52,6 @@
   --red-border: var(--red-a6);
 
   --blue: var(--blue-9);
-  --blue-hover: var(--blue-10);
   --blue-text: var(--blue-11);
   --blue-soft: var(--blue-a3);
   --blue-border: var(--blue-a6);
@@ -64,14 +63,10 @@
   --green-border: var(--green-a6);
 
   --amber: var(--amber-9);
+  --amber-hover: var(--amber-10);
   --amber-text: var(--amber-11);
   --amber-soft: var(--amber-a3);
   --amber-border: var(--amber-a6);
-  --amber-hover: var(--amber-10);
-
-  --cyan-text: var(--cyan-11);
-  --cyan-soft: var(--cyan-a3);
-  --cyan-border: var(--cyan-a6);
 
   --on-accent: var(--mauve-1);
   --on-solid: var(--white-a12);

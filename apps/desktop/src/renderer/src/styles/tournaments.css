@@ -2,85 +2,38 @@
  * tournaments.css — Tournament editor: teams, rosters, rounds, pools and matches.
  */
 
-.editor {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+.stage-form-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.team-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.stage-form-grid > .field:first-child {
+  grid-column: span 2;
+}
+
+.stage-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
 
-.team-card {
+.flow-card,
+.team-editor,
+.group-editor,
+.match-editor {
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   background: var(--bg-soft);
 }
 
-.team-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 32px;
+.flow-card {
   gap: 8px;
 }
 
-.member-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto 32px;
-  gap: 8px;
-  align-items: center;
-}
-
-.member-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.slot-table {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  overflow-x: auto;
-}
-
-.slot-row {
-  display: grid;
-  grid-template-columns: 64px 84px 92px 84px minmax(96px, 1fr) minmax(96px, 1fr) 112px 88px 32px;
-  gap: 8px;
-  align-items: center;
-  min-width: 812px;
-}
-
-.slot-head {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-
-.pool-editor, .flow-card, .match-card {
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--bg-soft);
-}
-
-.pool-editor > .row:first-child,
-.flow-card > .row:first-child,
 .flow-triggers > .row:first-child {
   justify-content: space-between;
 }
@@ -119,23 +72,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pool-editor > .row > strong,
-.flow-card > .row > strong {
-  font-size: 13px;
-  font-weight: 700;
-}
-
 .flow-triggers {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line-soft);
-}
-
-.flow-triggers > .row > input[type='number'] {
-  flex: 0 0 68px;
-  width: 68px;
 }
 
 .flow-triggers > .trigger-row {
@@ -159,28 +101,10 @@
   font-size: 12px;
 }
 
-.match-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.remote-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.remote-row strong, .remote-row span {
-  display: block;
-}
-
 /* --- v3 stage/match editor ------------------------------------------------ */
 
-.editor-panel {
+.editor-panel,
+.workspace-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -212,35 +136,39 @@
   border-right: 1px solid var(--line-soft);
 }
 
-.workspace-nav-item {
+.workspace-nav-item,
+.management-item {
+  --button-bg: transparent;
   width: 100%;
-  padding: 8px 10px;
   text-align: left;
   font-size: 13px;
   color: var(--muted);
-  background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
 }
 
-.workspace-nav-item:hover:not(:disabled):not(.active) {
+.workspace-nav-item {
+  padding: 8px 10px;
+}
+
+.workspace-nav-item:hover:not(:disabled):not(.active),
+.management-item:hover:not(:disabled):not(.active) {
   color: var(--text);
   background: var(--panel-2);
 }
 
-.workspace-nav-item.active {
+.workspace-nav-item.active,
+.management-item.active,
+.tournament-item.active,
+.team-toggle.active {
   --button-bg-hover: var(--pink-soft);
   color: var(--text);
-  font-weight: 700;
   background: var(--pink-soft);
   border-color: var(--pink-border);
 }
 
-.workspace-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
+.workspace-nav-item.active {
+  font-weight: 700;
 }
 
 .stage-view-tabs {
@@ -262,11 +190,11 @@
 }
 
 .tournament-item {
+  --button-bg: transparent;
   display: flex;
   flex-direction: column;
   gap: 2px;
   text-align: left;
-  background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   padding: 10px 12px;
@@ -274,12 +202,6 @@
 
 .tournament-item:hover:not(.active) {
   background: var(--panel-2);
-}
-
-.tournament-item.active {
-  --button-bg-hover: var(--pink-soft);
-  background: var(--pink-soft);
-  border-color: var(--pink-border);
 }
 
 .tournament-item .list-name {
@@ -324,26 +246,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  width: 100%;
   padding: 9px 10px;
-  text-align: left;
-  font-size: 13px;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-}
-
-.management-item:hover:not(.active) {
-  color: var(--text);
-  background: var(--panel-2);
-}
-
-.management-item.active {
-  --button-bg-hover: var(--pink-soft);
-  color: var(--text);
-  background: var(--pink-soft);
-  border-color: var(--pink-border);
 }
 
 .management-count {
@@ -455,43 +358,37 @@
   opacity: 0.4;
 }
 
-.mayumi-download::before {
-  content: '';
-  width: 16px;
-  height: 16px;
-  background-color: var(--muted);
-  -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_cloud_download.svg') center / contain no-repeat;
-  mask: url('@assets/HarmonyOS_Icons/ic_public_cloud_download.svg') center / contain no-repeat;
-}
-
-.mayumi-download:hover:not(:disabled)::before {
-  background-color: var(--text);
-}
-
-.mayumi-delete::before {
-  content: '';
-  width: 16px;
-  height: 16px;
-  background-color: var(--red-text);
-  -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_delete.svg') center / contain no-repeat;
-  mask: url('@assets/HarmonyOS_Icons/ic_public_delete.svg') center / contain no-repeat;
-}
-
-.mayumi-delete:hover:not(:disabled)::before {
-  background-color: var(--red);
-}
-
+.mayumi-download::before,
+.mayumi-delete::before,
 .mayumi-refresh::before {
   content: '';
   width: 16px;
   height: 16px;
   background-color: var(--muted);
-  -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_refresh.svg') center / contain no-repeat;
-  mask: url('@assets/HarmonyOS_Icons/ic_public_refresh.svg') center / contain no-repeat;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
 
+.mayumi-download::before {
+  --icon: url('@assets/HarmonyOS_Icons/ic_public_cloud_download.svg');
+}
+
+.mayumi-refresh::before {
+  --icon: url('@assets/HarmonyOS_Icons/ic_public_refresh.svg');
+}
+
+.mayumi-delete::before {
+  --icon: url('@assets/HarmonyOS_Icons/ic_public_delete.svg');
+  background-color: var(--red-text);
+}
+
+.mayumi-download:hover:not(:disabled)::before,
 .mayumi-refresh:hover:not(:disabled)::before {
   background-color: var(--text);
+}
+
+.mayumi-delete:hover:not(:disabled)::before {
+  background-color: var(--red);
 }
 
 .mayumi-item.loading {
@@ -518,14 +415,10 @@
   }
 }
 
-.management-content .tournament-item {
+:where(.management-content) .tournament-item {
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
   background: var(--panel);
-}
-
-.management-content .tournament-item:hover:not(.active) {
-  background: var(--panel-2);
 }
 
 .detail-head {
@@ -556,23 +449,10 @@
 }
 
 .team-editor-list,
-.slot-editor-list,
 .match-editor-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.team-editor,
-.group-editor,
-.match-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  padding: 12px;
-  background: var(--bg-soft);
 }
 
 .team-editor-head {
@@ -644,13 +524,6 @@
   color: var(--muted);
 }
 
-.team-toggle.active {
-  --button-bg-hover: var(--pink-soft);
-  color: var(--text);
-  border-color: var(--pink-border);
-  background: var(--pink-soft);
-}
-
 .slot-editor-list {
   display: grid;
   grid-template-columns: max-content 96px 130px 130px minmax(0, 1fr) 34px;
@@ -674,20 +547,13 @@
   visibility: hidden;
 }
 
-.slot-editor > input,
-.slot-editor > select {
-  height: 34px;
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
 .slot-editor > input[aria-invalid='true'],
 .slot-editor > input[aria-invalid='true']:focus {
-  border-color: var(--red-9);
+  border-color: var(--red);
   background: var(--red-a2);
   box-shadow:
     0 0 0 3px var(--red-a4),
-    0 0 16px 0 var(--red-a6);
+    0 0 16px 0 var(--red-border);
 }
 
 .slot-editor > button {
@@ -709,22 +575,6 @@
 
 .match-editor > .row:first-child > input {
   flex: 1 1 220px;
-}
-
-.match-editor .pill {
-  flex: 0 0 auto;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.pill.match {
-  border-color: var(--pink-border);
-  color: var(--pink-text);
-}
-
-.pill.lobby {
-  border-color: var(--blue-border);
-  color: var(--blue-text);
 }
 
 .match-summary-row {
@@ -884,9 +734,10 @@
 }
 
 .mp-link-open {
+  --button-bg: transparent;
+  --button-bg-hover: transparent;
   padding: 0;
   border: none;
-  background: none;
   color: inherit;
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -904,9 +755,10 @@
 }
 
 .mp-link-remove {
+  --button-bg: transparent;
+  --button-bg-hover: transparent;
   padding: 0 2px;
   border: none;
-  background: none;
   color: var(--muted);
   font: inherit;
   line-height: 1;
@@ -1016,8 +868,7 @@
 
 .detail-page .workspace-body.view-basics > .card,
 .detail-page .workspace-body.view-webhooks > .card,
-.detail-page .workspace-body.view-automation > .card,
-.detail-page .workspace-body.view-flow > .card {
+.detail-page .workspace-body.view-automation > .card {
   overflow-y: auto;
 }
 

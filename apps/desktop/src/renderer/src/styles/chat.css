@@ -56,17 +56,16 @@
   background: var(--pink-soft);
 }
 
-.chat-line.system {
-  color: var(--amber-text);
-  background: var(--amber-soft);
-  font-family: 'Cascadia Mono', Consolas, monospace;
-  font-size: 12px;
-  white-space: pre-wrap;
-}
-
+.chat-line.system,
 .chat-line.bot {
   color: var(--amber-text);
   background: var(--amber-soft);
+}
+
+.chat-line.system {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
 }
 
 .chat-input {
@@ -90,7 +89,7 @@
 
 .chat-slot {
   --button-bg: var(--pink-soft);
-  --button-bg-hover: var(--pink-a4);
+  --button-bg-hover: var(--pink-soft-hover);
   display: inline-flex;
   align-items: center;
   padding: 0 4px;

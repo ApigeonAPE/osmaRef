@@ -105,47 +105,6 @@
   flex: none;
 }
 
-.score-card {
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  background: var(--panel-2);
-  overflow: hidden;
-  cursor: pointer;
-  user-select: none;
-}
-
-.score-card.red {
-  border-color: var(--red-7);
-}
-
-.score-card.blue {
-  border-color: var(--blue-7);
-}
-
-.score-card.active {
-  border-color: var(--pink);
-  background: var(--pink-soft);
-}
-
-.score-card strong {
-  font-size: 15px;
-}
-
-.score-number {
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.score-card:focus-visible {
-  outline: 2px solid var(--pink);
-  outline-offset: 2px;
-}
-
 .first-team-list {
   display: flex;
   flex-direction: column;
@@ -195,12 +154,6 @@
   align-items: center;
 }
 
-.result-history-scores {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .result-score-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -242,12 +195,14 @@
   font-weight: 700;
 }
 
-.result-diff-winner.red {
-  color: var(--red-11);
+.result-diff-winner.red,
+.team-card.red .team-card-name {
+  color: var(--red-text);
 }
 
-.result-diff-winner.blue {
-  color: var(--blue-11);
+.result-diff-winner.blue,
+.team-card.blue .team-card-name {
+  color: var(--blue-text);
 }
 
 .result-team-block {
@@ -290,6 +245,7 @@
   padding: 8px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
+  background: var(--bg-soft);
 }
 
 .team-card-head {
@@ -303,33 +259,22 @@
   font-weight: 700;
 }
 
-.team-card.red .team-card-name {
-  color: var(--red-11);
-}
-
-.team-card.blue .team-card-name {
-  color: var(--blue-11);
-}
-
 .team-member {
+  --button-bg: transparent;
+  --button-bg-hover: var(--panel-2);
   display: flex;
   justify-content: space-between;
   gap: 8px;
   padding: 4px 6px;
   border: 0;
   border-radius: var(--radius-xs);
-  background: transparent;
   color: var(--text);
   font-size: 12px;
   text-align: left;
 }
 
-.team-member:hover:not(:disabled) {
-  background: var(--panel-2);
-}
-
 .team-member.captain {
-  color: var(--amber-11);
+  color: var(--amber-text);
 }
 
 .team-member-name {
@@ -366,7 +311,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .match-result-team.red {
