@@ -1916,9 +1916,19 @@ export class ConnectionManager {
     // Bancho executes !mp natively; the local compatibility layer exists only
     // because the Referee Hub does not expose Bancho's chat commands.
     if (session.transport === 'irc') {
-      const join = /^\/(?:join|j)\s+(\S+)\s*$/i.exec(text.trim());
+      const trimmed = text.trim();
+      const join = /^\/(?:join|j)\s+(\S+)\s*$/i.exec(trimmed);
       if (join) {
         await this.joinRoom({ transport: 'irc', channel: join[1]! });
+        return null;
+      }
+      // Bancho consumes a leading slash as a client command before the line
+      // reaches IRC, so any other slash line would arrive without the `/`.
+      if (trimmed.startsWith('/')) {
+        this.emiteSystemChat(
+          session,
+          `unsupported IRC command: ${trimmed.split(/\s+/, 1)[0] ?? trimmed}`,
+        );
         return null;
       }
       await target.transport.send(target.channelId, text);

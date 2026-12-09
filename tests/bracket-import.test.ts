@@ -270,7 +270,7 @@ describe('bracket conversion edge cases', () => {
 
   it('rejects files that are not brackets', () => {
     expect(() => convertBracketToTournament({ hello: 'world' })).toThrow(
-      /not an osu! tournament bracket/,
+      /^Invalid bracket\.json:/,
     );
   });
 });
