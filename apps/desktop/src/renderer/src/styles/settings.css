@@ -267,3 +267,75 @@
   color: var(--text);
   word-break: break-all;
 }
+
+.update-notes.rich pre {
+  white-space: pre-wrap;
+}
+
+/*
+ * GitHub renders `> [!WARNING]` in release notes as
+ * `.markdown-alert.markdown-alert-warning`, with an inline octicon and the
+ * label as the first paragraph. The atom feed carries that structure but none
+ * of GitHub's styling, so the callout has to be completed here; without it the
+ * icon fills default black and the label runs into it.
+ */
+.update-notes.rich .markdown-alert {
+  --alert-border: var(--line);
+  --alert-bg: var(--panel-3);
+  --alert-title: var(--text);
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--alert-border);
+  border-radius: var(--radius-sm);
+  background: var(--alert-bg);
+}
+
+.update-notes.rich .markdown-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.update-notes.rich .markdown-alert-note {
+  --alert-border: var(--blue-border);
+  --alert-bg: var(--blue-soft);
+  --alert-title: var(--blue-text);
+}
+
+.update-notes.rich .markdown-alert-tip {
+  --alert-border: var(--green-border);
+  --alert-bg: var(--green-soft);
+  --alert-title: var(--green-text);
+}
+
+.update-notes.rich .markdown-alert-important {
+  --alert-border: var(--pink-border);
+  --alert-bg: var(--pink-soft);
+  --alert-title: var(--pink-text);
+}
+
+.update-notes.rich .markdown-alert-warning {
+  --alert-border: var(--amber-border);
+  --alert-bg: var(--amber-soft);
+  --alert-title: var(--amber-text);
+}
+
+.update-notes.rich .markdown-alert-caution {
+  --alert-border: var(--red-border);
+  --alert-bg: var(--red-soft);
+  --alert-title: var(--red-text);
+}
+
+.update-notes.rich .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: var(--alert-title);
+  font-weight: 500;
+}
+
+.update-notes.rich .markdown-alert-title svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
