@@ -37,7 +37,7 @@
 .wb-left-actions button {
   flex: 1 1 0;
   min-width: 0;
-  height: 30px;
+  height: var(--control-h);
   padding: 0 8px;
   display: inline-flex;
   align-items: center;
@@ -98,7 +98,8 @@
 .quick-mode button {
   --button-bg: var(--panel-2);
   --button-bg-hover: var(--panel-3);
-  padding: 10px;
+  height: var(--control-h-lg);
+  padding: 0 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
   color: var(--text);
@@ -324,6 +325,7 @@
   align-items: flex-start;
   gap: 2px;
   width: 100%;
+  height: auto;
   min-width: 0;
   overflow: hidden;
   text-align: left;
@@ -367,9 +369,9 @@
   overflow: visible;
 }
 
-.compact-input {
-  height: 30px;
-  padding: 3px 8px;
+input.compact-input {
+  height: var(--control-h-sm);
+  padding: 0 8px;
   font-size: 12px;
 }
 

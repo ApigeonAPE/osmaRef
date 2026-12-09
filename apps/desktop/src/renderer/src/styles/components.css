@@ -29,10 +29,11 @@
 .segmented-item {
   --button-bg: transparent;
   --button-bg-hover: var(--panel-3);
+  display: inline-flex;
+  align-items: center;
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   color: var(--muted);
-  padding: 6px 14px;
   font-size: 13px;
 }
 
@@ -139,8 +140,8 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   padding: 0;
   border: 0;
   background: transparent;
@@ -284,22 +285,6 @@
   max-width: 240px;
 }
 
-/* One control height inside form rows, so buttons and inputs share a baseline.
-   Vertical padding is dropped so the text stays centred instead of clipped. */
-.row > input:not([type='checkbox']),
-.row > select,
-.row > button,
-.row-actions > input,
-.row-actions > button:not(.small),
-.inline-field > input:not([type='checkbox']),
-.inline-field > select,
-.slot-editor > input,
-.slot-editor > select {
-  height: 34px;
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
 .inline-field {
   display: flex;
   align-items: center;
@@ -354,6 +339,7 @@
 .modal-foot {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
   padding: 14px 18px;
   border-top: 1px solid var(--line-soft);
@@ -411,6 +397,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 0 12px;
   border: 1px solid var(--line);
   color: var(--muted);
 }

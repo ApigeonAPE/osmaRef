@@ -78,5 +78,11 @@
   --radius-sm: 6px;
   --radius-xs: 4px;
 
+  /* Control heights. Every button, input and select picks one of the three,
+     so controls sitting on the same row share a baseline. */
+  --control-h: 32px;
+  --control-h-sm: 28px;
+  --control-h-lg: 36px;
+
   font-family: 'HarmonyOS Sans SC', 'Segoe UI', system-ui, -apple-system, sans-serif;
 }

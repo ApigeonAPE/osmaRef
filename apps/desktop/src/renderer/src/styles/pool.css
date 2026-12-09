@@ -37,18 +37,13 @@
 .playlist-start select,
 .playlist-start input[type='number'],
 .playlist-add select {
-  height: 30px;
-  padding: 3px 8px;
+  height: var(--control-h-sm);
+  padding: 0 8px;
   font-size: 12px;
 }
 
 .playlist-start input[type='number'] {
   width: 84px;
-}
-
-.playlist-start button,
-.playlist-add button {
-  height: 30px;
 }
 
 .playlist-head {
@@ -90,10 +85,11 @@
 .freestyle-toggle {
   --button-bg: var(--panel-2);
   --button-bg-hover: var(--panel-3);
+  height: var(--control-h-lg);
   border: 1px solid var(--line);
   color: var(--text);
   border-radius: var(--radius-sm);
-  padding: 12px 10px;
+  padding: 0 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
@@ -123,7 +119,7 @@
   border: 1px solid var(--line);
   color: var(--text);
   border-radius: var(--radius-sm);
-  padding: 8px 0;
+  padding: 0;
   font-weight: 700;
   font-size: 0.8rem;
   cursor: pointer;
@@ -159,12 +155,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
+  width: var(--control-h-sm);
 }
 
 .playlist-remove-button {
-  width: 26px;
-  height: 26px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   padding: 0;
   font-size: 12px;
   display: grid;

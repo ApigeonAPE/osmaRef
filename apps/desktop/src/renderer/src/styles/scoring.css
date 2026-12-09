@@ -265,6 +265,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  height: auto;
   padding: 4px 6px;
   border: 0;
   border-radius: var(--radius-xs);
@@ -296,7 +297,7 @@
 
 .skip-options .flat-team {
   justify-content: center;
-  height: 40px;
+  height: var(--control-h-lg);
 }
 
 .match-result-score {

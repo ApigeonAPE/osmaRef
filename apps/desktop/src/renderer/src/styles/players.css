@@ -10,7 +10,7 @@
 
 .player-row {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) auto;
+  grid-template-columns: var(--control-h-sm) minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
@@ -20,7 +20,7 @@
 }
 
 .player-row.slotted {
-  grid-template-columns: 26px 20px minmax(0, 1fr) auto;
+  grid-template-columns: var(--control-h-sm) 20px minmax(0, 1fr) auto;
 }
 
 .player-row.empty {
@@ -32,8 +32,8 @@
 .player-remove {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
 }
 
 .player-invite {
@@ -55,7 +55,6 @@
 
 .player-invite button {
   flex: none;
-  height: 30px;
   padding: 0 10px;
   white-space: nowrap;
 }

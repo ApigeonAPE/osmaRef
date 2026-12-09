@@ -37,7 +37,7 @@ input, select, textarea {
 
 input:not([type='checkbox']),
 select {
-  height: 32px;
+  height: var(--control-h);
   padding: 0 10px;
 }
 
@@ -60,9 +60,10 @@ input[type='checkbox'] {
 button {
   --button-bg: var(--panel-2);
   --button-bg-hover: var(--panel-3);
+  height: var(--control-h);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  padding: 8px 14px;
+  padding: 0 14px;
   background: var(--button-bg);
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
@@ -112,7 +113,7 @@ button.small {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
+  height: var(--control-h-sm);
   padding: 0 9px;
   font-size: 12px;
   line-height: 1;

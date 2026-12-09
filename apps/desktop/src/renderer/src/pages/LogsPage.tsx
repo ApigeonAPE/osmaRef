@@ -169,7 +169,6 @@ export function LogsPage() {
         </div>
       </header>
 
-            
       <div className="audit-layout">
         <aside className="session-list">
           {model.lobbyLogs.map((entry) => (
@@ -229,7 +228,6 @@ export function LogsPage() {
                   {t('Problems')}
                 </button>
                 <input
-                  className="log-search"
                   value={search}
                   aria-label={t('Search')}
                   placeholder={t('Search')}

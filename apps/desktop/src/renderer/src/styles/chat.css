@@ -78,7 +78,7 @@
 }
 
 .chat-input input {
-  height: 34px;
+  height: var(--control-h-lg);
 }
 
 .chat-link {
@@ -92,6 +92,7 @@
   --button-bg-hover: var(--pink-soft-hover);
   display: inline-flex;
   align-items: center;
+  height: auto;
   padding: 0 4px;
   border: 1px solid var(--pink-border);
   border-radius: var(--radius-xs);
@@ -107,8 +108,8 @@
 }
 
 .chat-send {
-  width: 34px;
-  height: 34px;
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
   padding: 0;
   display: inline-grid;
   place-items: center;

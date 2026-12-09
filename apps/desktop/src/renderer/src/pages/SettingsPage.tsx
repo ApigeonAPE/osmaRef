@@ -522,19 +522,17 @@ export function SettingsPage() {
           </>
         }
       >
-        <div className="log-toolbar">
-          <Field label={t('Minimum logging level')}>
-            <select
-              value={settings.logLevel}
-              onChange={(event) => void changeLogLevel(event.target.value as LogLevel)}
-            >
-              <option value="debug">{t('Debug')}</option>
-              <option value="info">{t('Info')}</option>
-              <option value="warn">{t('Warn')}</option>
-              <option value="error">{t('Error')}</option>
-            </select>
-          </Field>
-        </div>
+        <Field label={t('Minimum logging level')}>
+          <select
+            value={settings.logLevel}
+            onChange={(event) => void changeLogLevel(event.target.value as LogLevel)}
+          >
+            <option value="debug">{t('Debug')}</option>
+            <option value="info">{t('Info')}</option>
+            <option value="warn">{t('Warn')}</option>
+            <option value="error">{t('Error')}</option>
+          </select>
+        </Field>
         {logsOpen ? (
           <>
             <div className="log-filters">
@@ -553,7 +551,6 @@ export function SettingsPage() {
                 </button>
               ))}
               <input
-                className="log-search"
                 value={logQuery}
                 aria-label={t('Search')}
                 placeholder={t('Search')}
@@ -625,7 +622,6 @@ export function SettingsPage() {
                 </button>
               ))}
               <input
-                className="log-search"
                 value={diagnosticQuery}
                 aria-label={t('Search')}
                 placeholder={t('Search')}
@@ -717,14 +713,14 @@ export function SettingsPage() {
           {updateSupported ? (
             <button
               type="button"
-              className="ghost small"
+              className="ghost"
               disabled={checking}
               onClick={() => void checkUpdate()}
             >
               {checking ? t('Checking…') : t('Check for updates')}
             </button>
           ) : null}
-          <button type="button" className="ghost small" onClick={() => setLicenseOpen(true)}>
+          <button type="button" className="ghost" onClick={() => setLicenseOpen(true)}>
             {t('View licenses')}
           </button>
         </div>
