@@ -674,7 +674,7 @@ export class ConnectionManager {
 
     const beatmapId = kind === 'referee_hub' ? sourceStage.slots[0]?.beatmapId ?? null : null;
     if (!beatmapId && kind === 'referee_hub') {
-      throw new Error('the Referee Hub requires a mappool beatmap; add one to the stage');
+      throw new Error('lazer room requires a beatmap; add one first');
     }
 
     const participants = matchTeamIds(sourceMatch);
@@ -781,7 +781,7 @@ export class ConnectionManager {
         ? Math.round(input.beatmapId)
         : null;
     if (!beatmapId && input.transport === 'referee_hub') {
-      throw new Error('the Referee Hub requires an initial beatmap; enter a beatmap id');
+      throw new Error('lazer room requires a beatmap; enter a beatmap id');
     }
     const tournament = buildQuickTournament({
       name,
@@ -849,7 +849,7 @@ export class ConnectionManager {
         roomId = channel;
       }
     } else {
-      if (!input.roomId) throw new Error('enter a Referee Hub room id');
+      if (!input.roomId) throw new Error('enter a lazer room id');
       roomId = input.roomId;
     }
 
@@ -1079,7 +1079,7 @@ export class ConnectionManager {
   }): Promise<void> {
     const session = this.requireSession(input.sessionId);
     if (session.transport !== 'referee_hub' || !session.roomId) {
-      throw new Error('playlist mods are only editable through the Referee Hub');
+      throw new Error('playlist mods are only editable for lazer');
     }
     if (!this.hub) throw new Error('connect to the Referee Hub first');
     await this.hub.editPlaylistItem(session.roomId, input.playlistItemId, {
@@ -1211,7 +1211,7 @@ export class ConnectionManager {
   }): Promise<void> {
     const session = this.requireSession(input.sessionId);
     if (session.transport !== 'referee_hub' || !session.roomId) {
-      throw new Error('playlist editing is only available through the Referee Hub');
+      throw new Error('playlist editing is only available for lazer');
     }
     if (!this.hub) throw new Error('connect to the Referee Hub first');
     const snapshot = this.snapshots.get(session.id);
@@ -1219,7 +1219,7 @@ export class ConnectionManager {
       throw new Error('a room must keep at least one playlist item');
     }
     if (snapshot?.playlist.find((item) => item.id === input.playlistItemId)?.wasPlayed) {
-      throw new Error('the Referee Hub does not allow removing a playlist item that has already been played');
+      throw new Error('removing a playlist item that has already been played is not allowed');
     }
     await this.hub.removePlaylistItem(session.roomId, input.playlistItemId);
     this.appendEvent(session, 'manual_adjustment', `playlist item removed: ${input.playlistItemId}`);
@@ -1332,7 +1332,7 @@ export class ConnectionManager {
   }): Promise<MatchSession> {
     const session = this.requireSession(input.sessionId);
     if (!session.firstTeamsSet && !this.isQuickSession(session)) {
-      const reason = 'set the first team for every flow step before picking or banning';
+      const reason = 'need to set the first team';
       this.appendEvent(session, 'action_rejected', `${input.kind} ${input.slotLabel}: ${reason}`, {
         kind: input.kind,
         teamId: input.teamId,

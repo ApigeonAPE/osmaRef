@@ -176,7 +176,7 @@ export function convertBracketToTournament(
 ): BracketConversionResult {
   const parsed = BracketSchema.safeParse(input);
   if (!parsed.success) {
-    throw new Error(`bracket.json is not an osu! tournament bracket:\n${formatIssues(parsed.error)}`);
+    throw new Error(`Invalid bracket.json:\n${formatIssues(parsed.error)}`);
   }
   const bracket = parsed.data;
   const notes: string[] = [];

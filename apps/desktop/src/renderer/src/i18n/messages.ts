@@ -421,30 +421,30 @@ export const zhCN: Record<string, string> = {
   'Choose carefully.': '请谨慎决定。',
 
   // --- errors --------------------------------------------------------------
-  'cannot reach the companion server': '无法连接认证服务器。',
-  'login cancelled': '登录已取消。',
-  'login timed out': '登录超时。',
-  'the login attempt expired; try again': '登录授权已过期，请重试。',
-  'sign in with osu! first': '请先登录 osu! 账号。',
-  'server response is too large': '服务器返回的数据过大。',
-  'only http(s) links can be opened': '只能打开 http(s) 链接。',
-  'IRC is not connected': 'IRC 未连接。',
-  'IRC chat is not connected': 'IRC 聊天未连接。',
-  'IRC socket is not connected': 'IRC 连接已断开。',
-  'IRC client is already connecting or connected': 'IRC 正在连接或已连接。',
-  'IRC username is required': '请输入 IRC 用户名。',
-  'IRC password is required': '请输入 IRC 密码。',
-  'connect to Bancho IRC first': '请先连接 Bancho IRC。',
-  'connect to the Referee Hub first': '请先连接 Referee Hub。',
-  'connect to the match platform first': '请先连接比赛平台。',
-  'referee hub is not connected': 'Referee Hub 未连接。',
-  'chat is not connected': '聊天未连接。',
-  'the Referee Hub requires a mappool beatmap; add one to the stage':
-    'Referee Hub 需要图池谱面，请先为阶段添加谱面。',
-  'the Referee Hub requires an initial beatmap; enter a beatmap id':
-    'Referee Hub 需要初始谱面，请填写谱面 ID。',
-  'the Referee Hub requires an initial beatmap; pick one in the match configuration or quick-room form':
-    'Referee Hub 需要初始谱面，请在比赛配置或快速房间中选择一张。',
+  'cannot reach the companion server': '无法连接认证服务器',
+  'login cancelled': '登录已取消',
+  'login timed out': '登录超时',
+  'the login attempt expired; try again': '登录授权已过期，请重试',
+  'sign in with osu! first': '请先登录 osu! 账号',
+  'server response is too large': '服务器返回的数据过大',
+  'only http(s) links can be opened': '只能打开 http(s) 链接',
+  'IRC is not connected': 'IRC 未连接',
+  'IRC chat is not connected': 'IRC 聊天未连接',
+  'IRC socket is not connected': 'IRC 连接已断开',
+  'IRC client is already connecting or connected': 'IRC 正在连接或已连接',
+  'IRC username is required': '请输入 IRC 用户名',
+  'IRC password is required': '请输入 IRC 密码',
+  'connect to Bancho IRC first': '请先连接 Bancho IRC',
+  'connect to the Referee Hub first': '请先连接 Referee Hub',
+  'connect to the match platform first': '请先连接比赛平台',
+  'referee hub is not connected': 'Referee Hub 未连接',
+  'chat is not connected': '聊天未连接',
+  'lazer room requires a beatmap; add one first':
+    'lazer 房间需要谱面，请先添加一张',
+  'lazer room requires a beatmap; enter a beatmap id':
+    'lazer 房间需要谱面，请填写谱面 ID',
+  'lazer room requires an initial beatmap; pick one in the match configuration or quick-room form':
+    'lazer 房间需要初始谱面，请在比赛配置或快速房间中选择一张。',
   'tournament not found': '找不到该赛事。',
   'match not found': '找不到该比赛。',
   'stage not found': '找不到该阶段。',
@@ -463,19 +463,19 @@ export const zhCN: Record<string, string> = {
   'this room is already bound to a match': '当前房间已绑定比赛。',
   'this session has no chat channel yet': '该房间还没有聊天频道。',
   'enter an IRC channel or username': '请输入 IRC 频道或用户名。',
-  'enter a Referee Hub room id': '请输入 Referee Hub 房间 ID。',
+  'enter a lazer room id': '请输入 lazer 房间 ID。',
   'cannot join a chat channel without a user id': '缺少用户 ID，无法加入聊天频道。',
-  'playlist mods are only editable through the Referee Hub':
-    '只有通过 Referee Hub 才能修改谱面模组。',
-  'playlist editing is only available through the Referee Hub':
-    '只有通过 Referee Hub 才能编辑播放列表。',
+  'playlist mods are only editable for lazer':
+    '只有 lazer 房间才能修改谱面模组。',
+  'playlist editing is only available for lazer':
+    '只有 lazer 房间才能编辑播放列表。',
   'a room must keep at least one playlist item': '房间至少需要保留一张谱面。',
-  'the Referee Hub does not allow removing a playlist item that has already been played':
-    'Referee Hub 不允许移除已游玩过的谱面。',
+  'removing a playlist item that has already been played is not allowed':
+    '不允许移除已游玩过的谱面。',
   'direct beatmap selection is only available for lobby fixtures or finished rooms':
     '只有在 Lobby 或已结束的房间中才能直接选图。',
-  'set the first team for every flow step before picking or banning':
-    '请先为每个流程步骤设置先手队伍，再进行选图或禁用。',
+  'need to set the first team':
+    '请先设置先手队伍',
   'failed to build the quick room configuration': '快速房间配置生成失败。',
   'failed to prepare the joined room': '加入房间的准备工作失败。',
   'could not find a ruleset-valid freemod allow-list': '找不到符合规则集的 Freemod 允许列表。',
@@ -487,10 +487,10 @@ export const zhCN: Record<string, string> = {
   'the selected file is not valid JSON': '所选文件不是有效的 JSON。',
   'the file could not be imported': '该文件无法导入。',
   'tournament configuration is invalid:': '赛事配置无效：',
-  'bracket.json is not an osu! tournament bracket:': '不是 osu! 赛事 bracket.json：',
+  'Invalid bracket.json:': '无效的 bracket.json：',
   'converted bracket is not a valid tournament:': '转换后的 bracket 不是有效赛事：',
-  'this is an osu! tournament bracket; use "Import bracket.json" so it can be converted first':
-    '这是 osu! 赛事 bracket，请使用“从 bracket.json 导入”先进行转换。',
+  'use "Import bracket.json"':
+    '使用“从 bracket.json 导入”',
   'Mayumi session expired.': 'Mayumi 登录已过期。',
   'Tournament not found on Mayumi.': 'Mayumi 上找不到该赛事。',
   'This account cannot read the tournament in Mayumi.':

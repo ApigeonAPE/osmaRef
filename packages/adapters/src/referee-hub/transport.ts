@@ -117,7 +117,7 @@ export class RefereeHubTransport implements MatchTransport {
   async createRoom(request: CreateRoomRequest): Promise<RoomSnapshot> {
     if (!request.beatmapId || request.beatmapId <= 0) {
       throw new Error(
-        'the Referee Hub requires an initial beatmap; pick one in the match configuration or quick-room form',
+        'lazer room requires an initial beatmap; pick one in the match configuration or quick-room form',
       );
     }
     const response = await this.invoke('MakeRoom', {

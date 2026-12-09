@@ -236,7 +236,7 @@ function parseTournament(raw: unknown): Tournament {  const version =
   if (!parsed.success) {
     if (looksLikeBracket(raw)) {
       throw new Error(
-        'this is an osu! tournament bracket; use "Import bracket.json" so it can be converted first',
+        'use "Import bracket.json"',
       );
     }
     const details = parsed.error.issues

@@ -245,7 +245,7 @@ export function buildMpPlan(command: MpCommand, ctx: MpContext): PlanResult {
 
 function planSize(size: number, ctx: MpContext): PlanResult {
   if (size === 1) {
-    return err('MP_BAD_SIZE', 'the Referee Hub does not allow a room size of 1');
+    return err('MP_BAD_SIZE', 'lazer does not allow a room size of 1');
   }
   if (size !== 0 && (size < 2 || size > 16)) {
     return err('MP_BAD_SIZE', 'size must be 0 (unlimited) or between 2 and 16');
