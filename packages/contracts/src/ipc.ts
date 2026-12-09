@@ -72,6 +72,40 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 export const LogLevelSchema = z.enum(['debug', 'info', 'warn', 'error']);
 export type LogLevel = z.infer<typeof LogLevelSchema>;
 
+/**
+ * Known log scopes. Kept as a TypeScript type rather than a zod enum so that a
+ * stored entry written by an older or newer build still parses.
+ */
+export type LogScope =
+  | 'app'
+  | 'ipc'
+  | 'store'
+  | 'room'
+  | 'tournament'
+  | 'lobby-log'
+  | 'automation'
+  | 'notify'
+  | 'update'
+  | 'irc'
+  | 'chat'
+  | 'osu'
+  | 'referee_hub'
+  | 'server'
+  | 'auth'
+  | 'mayumi'
+  | 'renderer';
+
+export const LOG_LEVEL_RANK: Record<LogLevel, number> = {
+  debug: 10,
+  info: 20,
+  warn: 30,
+  error: 40,
+};
+
+export function shouldLog(level: LogLevel, minLevel: LogLevel): boolean {
+  return LOG_LEVEL_RANK[level] >= LOG_LEVEL_RANK[minLevel];
+}
+
 export const LanguageSettingSchema = z.enum(['auto', 'en', 'zh-CN']);
 export type LanguageSetting = z.infer<typeof LanguageSettingSchema>;
 
@@ -85,6 +119,14 @@ export const LogEntrySchema = z.object({
   details: z.string().max(8000).nullable().default(null),
 });
 export type LogEntry = z.infer<typeof LogEntrySchema>;
+
+/** Renderer-side failures forwarded to the main process runtime log. */
+export const ClientLogInputSchema = z.object({
+  level: z.enum(['warn', 'error']).default('error'),
+  message: z.string().min(1).max(2000),
+  details: z.string().max(8000).nullable().optional(),
+});
+export type ClientLogInput = z.infer<typeof ClientLogInputSchema>;
 
 export const MpCommandResultSchema = z.object({
   handled: z.boolean(),
@@ -243,6 +285,8 @@ export interface Settings {
   chatFontSize: number;
   chatLineHeight: number;
   storeIrcPassword: boolean;
+  /** Appends incoming/outgoing channel messages to `logs/irc/<channel>.ndjson`. */
+  storeIrcMessageHistory: boolean;
   /** Fetches missing or incomplete scores from the multiplayer match link. */
   autoFetchMplinkScores: boolean;
   logLevel: LogLevel;
@@ -270,6 +314,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatFontSize: 13,
   chatLineHeight: 1.35,
   storeIrcPassword: true,
+  storeIrcMessageHistory: false,
   autoFetchMplinkScores: true,
   logLevel: 'info',
   discordAuthorImage: '',
@@ -340,6 +385,7 @@ export const SettingsPatchSchema = z.object({
   chatFontSize: z.number().min(9).max(28).optional(),
   chatLineHeight: z.number().min(1).max(2.4).optional(),
   storeIrcPassword: z.boolean().optional(),
+  storeIrcMessageHistory: z.boolean().optional(),
   autoFetchMplinkScores: z.boolean().optional(),
   logLevel: LogLevelSchema.optional(),
   discordAuthorImage: OptionalHttpsUrlSchema.optional(),
@@ -510,6 +556,12 @@ export interface DesktopApi {
     /** Connection problems for the current run; cleared on restart. */
     getConnectionDiagnostics(limit?: number): Promise<LogEntry[]>;
     exportRuntimeLog(): Promise<string | null>;
+    /** Empties the persisted runtime log table. */
+    clearRuntimeLogs(): Promise<void>;
+    /** Writes the in-memory connection diagnostics of this run to a file. */
+    exportDiagnostics(): Promise<string | null>;
+    /** Reports a renderer failure; the main process logs it under `renderer`. */
+    clientLog(input: ClientLogInput): Promise<void>;
     /** Returns `unsupported` for the portable zip build, which has no updater feed. */
     isUpdateSupported(): Promise<boolean>;
     checkUpdate(): Promise<UpdateCheckResult>;
@@ -596,7 +648,7 @@ export interface DesktopApi {
     removePlaylistBeatmap(input: { sessionId: string; playlistItemId: string }): Promise<void>;
     invitePlayer(input: { sessionId: string; user: string }): Promise<void>;
     kickPlayer(input: { sessionId: string; userId: number }): Promise<void>;
-    getEvents(sessionId: string): Promise<SessionEvent[]>;
+    getEvents(sessionId: string, limit?: number): Promise<SessionEvent[]>;
     getRoom(sessionId: string): Promise<RoomSnapshot | null>;
     /** Room logs, including rooms already removed from the session list. */
     listLogs(): Promise<LobbyLogSummary[]>;
@@ -653,6 +705,9 @@ export const IPC = {
   appLogs: 'app:logs',
   appConnectionDiagnostics: 'app:connection-diagnostics',
   appExportRuntimeLog: 'app:export-runtime-log',
+  appClearRuntimeLogs: 'app:clear-runtime-logs',
+  appExportDiagnostics: 'app:export-diagnostics',
+  appClientLog: 'app:client-log',
   appUpdateCheck: 'app:update-check',
   appUpdateSupported: 'app:update-supported',
   appUpdateDownload: 'app:update-download',

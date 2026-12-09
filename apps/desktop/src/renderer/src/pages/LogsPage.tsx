@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  sessionEventCategory,
+  sessionEventDisplayCategory,
+  sessionEventIsProblem,
   type SessionEvent,
   type SessionEventCategory,
 } from '@osmaref/contracts';
@@ -10,9 +11,10 @@ import { Empty, formatDateTime } from '../ui';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
 
-type CategoryFilter = 'all' | SessionEventCategory;
+type CategoryFilter = 'all' | 'operation' | 'message' | 'game';
 
-const CATEGORY_FILTERS: CategoryFilter[] = ['all', 'operation', 'chat', 'game'];
+const CATEGORY_FILTERS: CategoryFilter[] = ['all', 'operation', 'message', 'game'];
+const EVENT_WINDOW = 5000;
 
 export function LogsPage() {
   const model = useModel();
@@ -23,6 +25,8 @@ export function LogsPage() {
   );
   const [events, setEvents] = useState<SessionEvent[]>([]);
   const [category, setCategory] = useState<CategoryFilter>('all');
+  const [problemsOnly, setProblemsOnly] = useState(false);
+  const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -39,7 +43,7 @@ export function LogsPage() {
     let cancelled = false;
     void (async () => {
       try {
-        const next = await window.osmaRef.sessions.getEvents(selectedId);
+        const next = await window.osmaRef.sessions.getEvents(selectedId, EVENT_WINDOW);
         if (!cancelled) setEvents(next);
       } catch (cause) {
         if (!cancelled) toast.error(errorText(cause));
@@ -70,20 +74,23 @@ export function LogsPage() {
     const result: Record<CategoryFilter, number> = {
       all: events.length,
       operation: 0,
-      chat: 0,
+      message: 0,
       game: 0,
     };
-    for (const event of events) result[sessionEventCategory(event.type)] += 1;
+    for (const event of events) result[tabCategory(event)] += 1;
     return result;
   }, [events]);
 
-  const visible = useMemo(
-    () =>
-      events.filter(
-        (event) => category === 'all' || sessionEventCategory(event.type) === category,
-      ),
-    [events, category],
-  );
+  const visible = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return events.filter((event) => {
+      if (category !== 'all' && tabCategory(event) !== category) return false;
+      if (problemsOnly && !sessionEventIsProblem(event.type)) return false;
+      if (!query) return true;
+      const haystack = `${event.type}\n${event.summary}\n${payloadText(event.payload)}`;
+      return haystack.toLowerCase().includes(query);
+    });
+  }, [events, category, problemsOnly, search]);
 
   const exportLog = async () => {
     if (!selectedId) return;
@@ -214,12 +221,26 @@ export function LogsPage() {
                     <span className="tab-count">{counts[filter]}</span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  className={`tab${problemsOnly ? ' active' : ''}`}
+                  onClick={() => setProblemsOnly((value) => !value)}
+                >
+                  {t('Problems')}
+                </button>
+                <input
+                  className="log-search"
+                  value={search}
+                  aria-label={t('Search')}
+                  placeholder={t('Search')}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
               </div>
 
               <div className="timeline">
                 {visible.length === 0 ? <p className="muted">{t('No log entries.')}</p> : null}
                 {visible.map((event) => {
-                  const eventCategory = sessionEventCategory(event.type);
+                  const eventCategory = sessionEventDisplayCategory(event);
                   return (
                     <div key={event.id} className="timeline-row">
                       <span className={`log-category log-category-${eventCategory}`}>
@@ -244,11 +265,27 @@ export function LogsPage() {
 
 function categoryLabel(category: SessionEventCategory): string {
   switch (category) {
+    case 'message':
     case 'chat':
-      return 'Chat';
+      return 'Message';
     case 'game':
       return 'Game';
     default:
       return 'Operation';
+  }
+}
+
+/** Tab a record belongs to; older `chat` records share the message tab. */
+function tabCategory(event: SessionEvent): CategoryFilter {
+  const display = sessionEventDisplayCategory(event);
+  return display === 'chat' ? 'message' : display;
+}
+
+function payloadText(payload: unknown): string {
+  if (payload === undefined) return '';
+  try {
+    return JSON.stringify(payload) ?? '';
+  } catch {
+    return '';
   }
 }

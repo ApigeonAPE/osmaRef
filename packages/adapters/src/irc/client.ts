@@ -8,6 +8,7 @@ import {
   type IrcMessage,
   type Privmsg,
 } from './parser';
+import type { IrcWireMessage } from '@osmaref/contracts';
 
 export interface IrcClientOptions {
   host: string;
@@ -18,6 +19,8 @@ export interface IrcClientOptions {
   realname?: string;
   /** Milliseconds to wait for the welcome numeric. */
   connectTimeoutMs?: number;
+  /** Observes every PRIVMSG/NOTICE that crosses the wire; never rewrites them. */
+  onWireMessage?: (message: IrcWireMessage) => void;
 }
 
 /**
@@ -147,11 +150,31 @@ export class IrcClient extends EventEmitter {
 
   privmsg(target: string, text: string): void {
     for (const line of text.split(/\r?\n/)) {
+      this.observe({
+        at: new Date().toISOString(),
+        channel: target.startsWith('#') ? target : '',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: this.options.username,
+        target,
+        text: line,
+        action: isAction(line),
+      });
       this.send(`PRIVMSG ${target} :${line}`);
     }
   }
 
   notice(target: string, text: string): void {
+    this.observe({
+      at: new Date().toISOString(),
+      channel: target.startsWith('#') ? target : '',
+      direction: 'out',
+      command: 'NOTICE',
+      nick: this.options.username,
+      target,
+      text,
+      action: false,
+    });
     this.send(`NOTICE ${target} :${text}`);
   }
 
@@ -214,18 +237,53 @@ export class IrcClient extends EventEmitter {
 
     const privmsg = toPrivmsg(message);
     if (privmsg) {
+      if (privmsg.target.startsWith('#')) {
+        this.observe({
+          at: new Date().toISOString(),
+          channel: privmsg.target,
+          direction: 'in',
+          command: 'PRIVMSG',
+          nick: privmsg.from,
+          target: privmsg.target,
+          text: privmsg.text,
+          action: isAction(privmsg.text),
+        });
+      }
       this.emit('privmsg', privmsg);
     }
 
     if (message.command === 'NOTICE' && message.nick) {
+      const target = message.params[0] ?? '';
+      if (target.startsWith('#')) {
+        this.observe({
+          at: new Date().toISOString(),
+          channel: target,
+          direction: 'in',
+          command: 'NOTICE',
+          nick: message.nick,
+          target,
+          text: message.trailing ?? '',
+          action: false,
+        });
+      }
       this.emit('notice', {
         from: message.nick,
-        target: message.params[0] ?? '',
+        target,
         text: message.trailing ?? '',
       });
     }
 
     this.emit('message', message);
+  }
+
+  /** Reports a message to the wire observer; failures there cannot block I/O. */
+  private observe(message: IrcWireMessage): void {
+    if (!message.channel) return;
+    try {
+      this.options.onWireMessage?.(message);
+    } catch {
+      // Observers only produce files; losing one line is not worth a crash.
+    }
   }
 }
 
@@ -265,4 +323,9 @@ export function formatIrcLoginFailure(
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Mirrors the ACTION unwrapping used by the chat transport. */
+function isAction(text: string): boolean {
+  return /^(?:\u0001)?ACTION\s+([\s\S]*?)(?:\u0001)?$/i.test(text.trim());
 }

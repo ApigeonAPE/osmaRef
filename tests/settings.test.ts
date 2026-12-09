@@ -27,3 +27,27 @@ describe('discord webhook presentation settings', () => {
     ).toBe(false);
   });
 });
+
+describe('logging settings', () => {
+  it('accepts every log level and rejects unknown ones', () => {
+    for (const level of ['debug', 'info', 'warn', 'error'] as const) {
+      expect(SettingsPatchSchema.parse({ logLevel: level }).logLevel).toBe(level);
+    }
+    expect(SettingsPatchSchema.safeParse({ logLevel: 'verbose' }).success).toBe(false);
+  });
+
+  it('accepts the IRC message history switch and rejects non-booleans', () => {
+    expect(SettingsPatchSchema.parse({ storeIrcMessageHistory: true }).storeIrcMessageHistory).toBe(
+      true,
+    );
+    expect(SettingsPatchSchema.parse({ storeIrcMessageHistory: false }).storeIrcMessageHistory).toBe(
+      false,
+    );
+    expect(SettingsPatchSchema.safeParse({ storeIrcMessageHistory: 'yes' }).success).toBe(false);
+  });
+
+  it('keeps IRC message history off by default', () => {
+    expect(DEFAULT_SETTINGS.storeIrcMessageHistory).toBe(false);
+    expect(DEFAULT_SETTINGS.logLevel).toBe('info');
+  });
+});

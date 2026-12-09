@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { shell } from 'electron';
-import type { LogLevel, ServerStatus, Settings } from '@osmaref/contracts';
+import type { LogLevel, LogScope, ServerStatus, Settings } from '@osmaref/contracts';
 import { OsuApiClient } from '@osmaref/adapters';
 import type { OAuthTokenSet } from './token-vault';
 
@@ -9,7 +9,7 @@ export interface ServerClientDeps {
   getTokens: () => OAuthTokenSet | null;
   setTokens: (tokens: OAuthTokenSet | null) => Promise<void> | void;
   /** Connection-only diagnostics; never persisted. */
-  onDiagnostic?: (level: LogLevel, scope: string, message: string) => void;
+  onDiagnostic?: (level: LogLevel, scope: LogScope, message: string, details?: string) => void;
 }
 
 interface TokenResponse {
@@ -64,7 +64,7 @@ export class ServerClient {
         return status;
       })
       .catch((error: unknown) => {
-        this.diag('warn', 'auth', `login failed: ${errorMessage(error)}`);
+        this.diag('warn', 'auth', `login failed: ${errorMessage(error)}`, errorDetails(error));
         throw error;
       })
       .finally(() => {
@@ -143,7 +143,7 @@ export class ServerClient {
         await this.refresh();
         tokens = this.deps.getTokens();
       } catch (error) {
-        this.diag('warn', 'auth', `token refresh failed: ${errorMessage(error)}`);
+        this.diag('warn', 'auth', `token refresh failed: ${errorMessage(error)}`, errorDetails(error));
         const authFailure =
           error instanceof ServerRequestError &&
           (error.code === 'invalid_refresh' ||
@@ -240,7 +240,7 @@ export class ServerClient {
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal ?? AbortSignal.timeout(15_000),
     }).catch((error: unknown) => {
-      this.diag('warn', 'server', `${options.method ?? 'GET'} ${path}: ${errorMessage(error)}`);
+      this.diag('warn', 'server', `${options.method ?? 'GET'} ${path}: ${errorMessage(error)}`, errorDetails(error));
       // A cancelled or timed-out request keeps its own identity; a failed
       // connection is reported in words instead of undici's `fetch failed`.
       const name = error instanceof Error ? error.name : '';
@@ -262,13 +262,17 @@ export class ServerClient {
     return payload as T;
   }
 
-  private diag(level: LogLevel, scope: string, message: string): void {
-    this.deps.onDiagnostic?.(level, scope, message);
+  private diag(level: LogLevel, scope: LogScope, message: string, details?: string): void {
+    this.deps.onDiagnostic?.(level, scope, message, details);
   }
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function errorDetails(error: unknown): string | undefined {
+  return error instanceof Error ? error.stack : undefined;
 }
 
 function delay(ms: number): Promise<void> {

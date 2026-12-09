@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import {
   AdjustScoreInputSchema,
   ApplyActionInputSchema,
+  ClientLogInputSchema,
   ConnectIrcInputSchema,
   ImportPreviewSchema,
   IPC,
@@ -38,7 +39,7 @@ import type { AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
 import type { CoverCache } from './covers';
 import type { UpdateManager } from './update';
-import { exportRuntimeLog, exportSessionLog } from './log-export';
+import { exportDiagnostics, exportRuntimeLog, exportSessionLog } from './log-export';
 
 export interface IpcContext {
   store: AppStore;
@@ -127,6 +128,14 @@ export function registerIpc(ctx: IpcContext): void {
     ctx.logger.getDiagnostics(typeof limit === 'number' ? limit : 200),
   );
   handle(IPC.appExportRuntimeLog, () => exportRuntimeLog(ctx.store));
+  handle(IPC.appClearRuntimeLogs, () => {
+    ctx.store.clearRuntimeLogs();
+  });
+  handle(IPC.appExportDiagnostics, () => exportDiagnostics(ctx.logger));
+  handle(IPC.appClientLog, (input) => {
+    const parsed = parse(ClientLogInputSchema, input, 'client log');
+    ctx.logger.runtime(parsed.level, 'renderer', parsed.message, parsed.details ?? undefined);
+  });
   handle(IPC.appUpdateSupported, () => ctx.updates.isSupported());
   handle(IPC.appUpdateCheck, () => ctx.updates.check());
   handle(IPC.appUpdateDownload, () => ctx.updates.download());
@@ -311,7 +320,12 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.sessionsKickPlayer, (input) =>
     ctx.connections.kickPlayer(parse(PlayerActionInputSchema, input, 'player kick')),
   );
-  handle(IPC.sessionsEvents, (id) => ctx.store.listEvents(String(id)));
+  handle(IPC.sessionsEvents, (id, limit) =>
+    ctx.store.listEvents(
+      String(id),
+      typeof limit === 'number' && Number.isFinite(limit) ? limit : undefined,
+    ),
+  );
   handle(IPC.sessionsRoom, (id) => ctx.connections.getRoomSnapshot(String(id)));
 
   handle(IPC.connectionConnectIrc, (input) =>

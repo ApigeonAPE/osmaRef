@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { LogLevel } from '@osmaref/contracts';
 import { createAppStore } from '../apps/desktop/src/main/store';
 import { AppLogger } from '../apps/desktop/src/main/logger';
 
@@ -33,4 +34,91 @@ describe('AppLogger channels', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('drops entries below the configured minimum level', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-logger-'));
+    const store = await createAppStore(dir);
+    let level: LogLevel = 'warn';
+    const logger = new AppLogger(store, { getLevel: () => level });
+    try {
+      logger.runtime('info', 'app', 'noise');
+      logger.diagnostic('info', 'irc', 'ignored diagnostic');
+      logger.runtime('error', 'app', 'kept');
+      logger.diagnostic('warn', 'irc', 'kept diagnostic');
+
+      expect(store.listRuntimeLogs().map((entry) => entry.message)).toEqual(['kept']);
+      expect(logger.getDiagnostics().map((entry) => entry.message)).toEqual(['kept diagnostic']);
+
+      level = 'info';
+      logger.runtime('info', 'app', 'now kept');
+      expect(store.listRuntimeLogs().map((entry) => entry.message)).toEqual([
+        'kept',
+        'now kept',
+      ]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('marks truncated details and keeps them within the schema limit', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-logger-'));
+    const store = await createAppStore(dir);
+    const logger = new AppLogger(store);
+    try {
+      logger.runtime('error', 'app', 'long stack', 'x'.repeat(9000));
+      const entry = store.listRuntimeLogs().at(-1);
+      expect(entry?.details?.length).toBeLessThanOrEqual(8000);
+      expect(entry?.details).toMatch(/\(truncated\)$/);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps only the newest 500 diagnostics', () => {
+    const store = stubStore();
+    const logger = new AppLogger(store);
+    for (let index = 0; index < 501; index += 1) {
+      logger.diagnostic('warn', 'irc', `entry ${index}`, index === 500 ? 'stack line' : undefined);
+    }
+    const entries = logger.getDiagnostics(500);
+    expect(entries).toHaveLength(500);
+    expect(entries.at(-1)?.message).toBe('entry 500');
+    expect(entries.at(-1)?.details).toBe('stack line');
+  });
+
+  it('redacts long-lived credentials but leaves ordinary text alone', () => {
+    const store = stubStore();
+    const logger = new AppLogger(store);
+    logger.runtime('info', 'app', 'Authorization: Bearer abc123');
+    logger.runtime('info', 'app', 'access_token=secret-value&x=1');
+    logger.runtime('info', 'app', 'PASS hunter2extra');
+    logger.runtime('info', 'app', 'the password prompt is expected');
+
+    const messages = logger.getRuntimeLogs().map((entry) => entry.message);
+    expect(messages[0]).toBe('Authorization: ***');
+    expect(messages[1]).toBe('access_token=***&x=1');
+    expect(messages[2]).toBe('PASS ***');
+    expect(messages[3]).toBe('the password prompt is expected');
+  });
 });
+
+/** Minimal in-memory store for tests that only exercise the logger. */
+function stubStore() {
+  const entries: import('@osmaref/contracts').LogEntry[] = [];
+  return {
+    appendRuntimeLog(entry: import('@osmaref/contracts').LogEntry) {
+      entries.push(entry);
+    },
+    listRuntimeLogs(limit = 0) {
+      return limit > 0 ? entries.slice(-limit) : [...entries];
+    },
+    countRuntimeLogs() {
+      return entries.length;
+    },
+    clearRuntimeLogs() {
+      entries.length = 0;
+    },
+  } as unknown as import('../apps/desktop/src/main/store').AppStore;
+}

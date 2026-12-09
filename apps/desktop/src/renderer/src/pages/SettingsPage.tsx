@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import {
   DEFAULT_SETTINGS,
   type LanguageSetting,
+  type LogLevel,
   type Settings,
   type UpdateChannel,
   type WinByRule,
 } from '@osmaref/contracts';
+import { filterLogEntries } from '@osmaref/domain';
 import harmonyLicenseRaw from '@assets/HarmonyOS_Sans_SC/LICENSE.txt?raw';
 import osmaRefLicense from '@assets/LICENSE?raw';
 import { ModSelector } from '../components/ModSelector';
@@ -32,6 +34,12 @@ export function SettingsPage() {
   const [licenseTab, setLicenseTab] = useState<'harmony' | 'osmaref'>('osmaref');
   const [logsOpen, setLogsOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [logQuery, setLogQuery] = useState('');
+  const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'warn' | 'error'>('all');
+  const [diagnosticQuery, setDiagnosticQuery] = useState('');
+  const [diagnosticLevelFilter, setDiagnosticLevelFilter] = useState<'all' | 'warn' | 'error'>(
+    'all',
+  );
   const [updateSupported, setUpdateSupported] = useState(false);
   const [checking, setChecking] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -173,6 +181,50 @@ export function SettingsPage() {
       setBusy(null);
     }
   };
+
+  const clearRuntime = async () => {
+    if (!window.confirm(t('Delete every stored runtime log? This cannot be undone.'))) return;
+    setBusy('clear-runtime');
+    try {
+      await window.osmaRef.app.clearRuntimeLogs();
+      await model.refreshLogs();
+      toast.success(t('runtime logs cleared'));
+    } catch (cause) {
+      toast.error(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const exportDiagnostics = async () => {
+    setBusy('export-diagnostics');
+    try {
+      const path = await window.osmaRef.app.exportDiagnostics();
+      if (path) toast.success(t('exported logs to {path}', { path }));
+    } catch (cause) {
+      toast.error(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const changeLogLevel = async (level: LogLevel) => {
+    patch('logLevel', level);
+    try {
+      setSettings(await saveSettings({ logLevel: level }));
+    } catch (cause) {
+      toast.error(errorText(cause));
+    }
+  };
+
+  const runtimeVisible = filterLogEntries(model.logs, {
+    minLevel: logLevelFilter === 'all' ? undefined : logLevelFilter,
+    query: logQuery,
+  });
+  const diagnosticVisible = filterLogEntries(model.diagnostics, {
+    minLevel: diagnosticLevelFilter === 'all' ? undefined : diagnosticLevelFilter,
+    query: diagnosticQuery,
+  });
 
   return (
     <div className="page settings-page">
@@ -335,6 +387,18 @@ export function SettingsPage() {
                   <span className="switch-track" />
                 </span>
               </Field>
+              <Field label={t('Store IRC message history')}>
+                <span className="switch">
+                  <input
+                    type="checkbox"
+                    checked={settings.storeIrcMessageHistory}
+                    onChange={(event) =>
+                      patch('storeIrcMessageHistory', event.target.checked)
+                    }
+                  />
+                  <span className="switch-track" />
+                </span>
+              </Field>
               <Field label={t('Default channels')}>
                 <input
                   value={settings.ircDefaultChannels.join(', ')}
@@ -447,13 +511,132 @@ export function SettingsPage() {
             >
               {t('Export runtime logs')}
             </button>
+            <button
+              type="button"
+              className="ghost small danger"
+              disabled={busy !== null || model.logs.length === 0}
+              onClick={() => void clearRuntime()}
+            >
+              {t('Clear runtime logs')}
+            </button>
           </>
         }
       >
+        <div className="log-toolbar">
+          <Field label={t('Minimum logging level')}>
+            <select
+              value={settings.logLevel}
+              onChange={(event) => void changeLogLevel(event.target.value as LogLevel)}
+            >
+              <option value="debug">{t('Debug')}</option>
+              <option value="info">{t('Info')}</option>
+              <option value="warn">{t('Warn')}</option>
+              <option value="error">{t('Error')}</option>
+            </select>
+          </Field>
+        </div>
         {logsOpen ? (
-          <div className="log-list">
-          {model.logs.length === 0 ? <p className="muted">{t('No runtime logs yet.')}</p> : null}
-          {model.logs
+          <>
+            <div className="log-filters">
+              {(['all', 'warn', 'error'] as const).map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  className={`tab${logLevelFilter === filter ? ' active' : ''}`}
+                  onClick={() => setLogLevelFilter(filter)}
+                >
+                  {filter === 'all'
+                    ? t('All')
+                    : filter === 'warn'
+                      ? t('Warn and above')
+                      : t('Errors')}
+                </button>
+              ))}
+              <input
+                className="log-search"
+                value={logQuery}
+                aria-label={t('Search')}
+                placeholder={t('Search')}
+                onChange={(event) => setLogQuery(event.target.value)}
+              />
+            </div>
+            <div className="log-list">
+          {runtimeVisible.length === 0 ? <p className="muted">{t('No runtime logs yet.')}</p> : null}
+          {runtimeVisible
+            .slice()
+            .reverse()
+            .map((entry) => (
+              <div key={entry.id} className={`log-line ${entry.level}`}>
+                <span className="muted small">{formatDateTime(entry.at)}</span>
+                <span className="log-scope">{entry.scope}</span>
+                <div>
+                  {entry.message}
+                  {entry.details ? (
+                    <details className="log-details">
+                      <summary>{t('details')}</summary>
+                      <pre>{entry.details}</pre>
+                    </details>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+            </div>
+          </>
+        ) : null}
+      </Section>
+
+      <Section
+        title={t('Connection diagnostics')}
+        actions={
+          <>
+            <button
+              type="button"
+              className="ghost small"
+              onClick={() => setDiagnosticsOpen((open) => !open)}
+            >
+              {diagnosticsOpen ? t('Hide') : t('Show')}
+            </button>
+            <button
+              type="button"
+              className="ghost small"
+              disabled={busy !== null || model.diagnostics.length === 0}
+              onClick={() => void exportDiagnostics()}
+            >
+              {t('Export connection diagnostics')}
+            </button>
+          </>
+        }
+      >
+        {diagnosticsOpen ? (
+          <>
+            <div className="log-filters">
+              {(['all', 'warn', 'error'] as const).map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  className={`tab${diagnosticLevelFilter === filter ? ' active' : ''}`}
+                  onClick={() => setDiagnosticLevelFilter(filter)}
+                >
+                  {filter === 'all'
+                    ? t('All')
+                    : filter === 'warn'
+                      ? t('Warn and above')
+                      : t('Errors')}
+                </button>
+              ))}
+              <input
+                className="log-search"
+                value={diagnosticQuery}
+                aria-label={t('Search')}
+                placeholder={t('Search')}
+                onChange={(event) => setDiagnosticQuery(event.target.value)}
+              />
+            </div>
+            <div className="log-list">
+          {diagnosticVisible.length === 0 ? (
+            <p className="muted">{t('No connection diagnostics yet.')}</p>
+          ) : null}
+          {diagnosticVisible
             .slice()
             .reverse()
             .map((entry) => (
@@ -472,37 +655,7 @@ export function SettingsPage() {
               </div>
             ))}
           </div>
-        ) : null}
-      </Section>
-
-      <Section
-        title={t('Connection diagnostics')}
-        actions={
-          <button
-            type="button"
-            className="ghost small"
-            onClick={() => setDiagnosticsOpen((open) => !open)}
-          >
-            {diagnosticsOpen ? t('Hide') : t('Show')}
-          </button>
-        }
-      >
-        {diagnosticsOpen ? (
-          <div className="log-list">
-          {model.diagnostics.length === 0 ? (
-            <p className="muted">{t('No connection diagnostics yet.')}</p>
-          ) : null}
-          {model.diagnostics
-            .slice()
-            .reverse()
-            .map((entry) => (
-              <div key={entry.id} className={`log-line ${entry.level}`}>
-                <span className="muted small">{formatDateTime(entry.at)}</span>
-                <span className="log-scope">{entry.scope}</span>
-                <span>{entry.message}</span>
-              </div>
-            ))}
-          </div>
+          </>
         ) : null}
       </Section>
 

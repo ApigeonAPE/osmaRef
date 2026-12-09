@@ -4,6 +4,8 @@ import {
   MatchSessionSchema,
   SessionEventSchema,
   sessionEventCategory,
+  sessionEventDisplayCategory,
+  sessionEventIsProblem,
   toLobbyLogSession,
   type SessionEventType,
 } from '@osmaref/contracts';
@@ -22,7 +24,7 @@ describe('session event categories', () => {
       'countdown',
     ];
     for (const type of game) expect(sessionEventCategory(type)).toBe('game');
-    expect(sessionEventCategory('chat_message')).toBe('chat');
+    expect(sessionEventCategory('chat_message')).toBe('message');
     for (const type of [
       'session_created',
       'room_joined',
@@ -104,5 +106,42 @@ describe('lobby log metadata', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T01:00:00.000Z',
     });
+  });
+});
+
+describe('session log helpers', () => {
+  it('flags events a referee should review', () => {
+    expect(sessionEventIsProblem('action_rejected')).toBe(true);
+    expect(sessionEventIsProblem('command_rejected')).toBe(true);
+    expect(sessionEventIsProblem('result_needs_review')).toBe(true);
+    expect(sessionEventIsProblem('match_aborted')).toBe(true);
+    expect(sessionEventIsProblem('chat_message')).toBe(false);
+  });
+
+  it('shows old chat records and new message records as message', () => {
+    const legacy = SessionEventSchema.parse({
+      id: 'event-3',
+      sessionId: 'session-1',
+      at: '2026-01-01T00:00:00.000Z',
+      type: 'chat_message',
+      category: 'chat',
+      summary: 'Player: hello',
+    });
+    const current = SessionEventSchema.parse({
+      ...legacy,
+      id: 'event-4',
+      category: 'message',
+    });
+    const earlier = SessionEventSchema.parse({
+      id: 'event-5',
+      sessionId: 'session-1',
+      at: '2026-01-01T00:00:00.000Z',
+      type: 'chat_message',
+      summary: 'Player: hello',
+    });
+    earlier.category = 'operation';
+    expect(sessionEventDisplayCategory(legacy)).toBe('message');
+    expect(sessionEventDisplayCategory(current)).toBe('message');
+    expect(sessionEventDisplayCategory(earlier)).toBe('message');
   });
 });

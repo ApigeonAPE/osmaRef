@@ -151,7 +151,7 @@ export const MatchSessionSchema = z.object({
 });
 export type MatchSession = z.infer<typeof MatchSessionSchema>;
 
-export const SessionEventCategorySchema = z.enum(['operation', 'chat', 'game']);
+export const SessionEventCategorySchema = z.enum(['operation', 'message', 'chat', 'game']);
 export type SessionEventCategory = z.infer<typeof SessionEventCategorySchema>;
 
 export const SessionEventTypeSchema = z.enum([
@@ -197,9 +197,30 @@ const GAME_EVENT_TYPES = new Set<SessionEventType>([
 
 /** Category shown in the lobby log and used by the export formatter. */
 export function sessionEventCategory(type: SessionEventType): SessionEventCategory {
-  if (type === 'chat_message') return 'chat';
+  if (type === 'chat_message') return 'message';
   if (GAME_EVENT_TYPES.has(type)) return 'game';
   return 'operation';
+}
+
+/**
+ * Category used for display and export.
+ *
+ * `chat` is the value older builds wrote for chat messages. Keeping it in the
+ * schema lets those rows parse, while every reader treats it as `message`.
+ */
+export function sessionEventDisplayCategory(event: SessionEvent): SessionEventCategory {
+  if (event.category === 'chat' || event.type === 'chat_message') return 'message';
+  return event.category;
+}
+
+/** Events that a referee should look at after the fact. */
+export function sessionEventIsProblem(type: SessionEventType): boolean {
+  return (
+    type === 'action_rejected' ||
+    type === 'command_rejected' ||
+    type === 'result_needs_review' ||
+    type === 'match_aborted'
+  );
 }
 
 export const SessionEventSchema = z.object({

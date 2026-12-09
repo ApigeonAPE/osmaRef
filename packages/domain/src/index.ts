@@ -6,6 +6,7 @@ export * from './quick';
 export * from './results';
 export * from './room-log';
 export * from './log-export';
+export * from './log-filter';
 export * from './random-pick';
 export * from './slot-mods';
 export * from './version';

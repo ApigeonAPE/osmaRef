@@ -31,9 +31,12 @@ export interface AppStore extends MigrationStore {
   /** Removes the session only; its lobby log is kept until deleted explicitly. */
   deleteSession(id: string): void;
   appendEvent(event: SessionEvent): void;
-  listEvents(sessionId: string): SessionEvent[];
+  /** Returns the most recent events when `limit` is given. */
+  listEvents(sessionId: string, limit?: number): SessionEvent[];
   appendRuntimeLog(entry: LogEntry): void;
   listRuntimeLogs(limit?: number): LogEntry[];
+  countRuntimeLogs(): number;
+  clearRuntimeLogs(): void;
   upsertLobbyLogSession(session: LobbyLogSession): void;
   getLobbyLogSession(sessionId: string): LobbyLogSession | null;
   listLobbyLogs(): LobbyLogSummary[];
@@ -58,6 +61,17 @@ type SqliteConstructor = new (path: string) => SqliteDatabase;
 /** Current persistent shape for tournaments and sessions. */
 const STORE_DATA_VERSION = 6;
 
+/** Runtime log rows kept on disk before the oldest ones are pruned. */
+export const MAX_RUNTIME_LOGS = 5000;
+
+/** How many inserts pass between two retention checks. */
+const PRUNE_CHECK_INTERVAL = 100;
+
+export interface AppStoreOptions {
+  /** Retention limit for runtime logs; tests use a small value. */
+  maxRuntimeLogs?: number;
+}
+
 /**
  * SQLite-backed store with a JSON fallback.
  *
@@ -65,27 +79,32 @@ const STORE_DATA_VERSION = 6;
  * needed. If it is unavailable (older runtime), behaviour degrades to an atomic
  * JSON snapshot without losing the API.
  */
-export async function createAppStore(dataDir: string): Promise<AppStore> {
+export async function createAppStore(
+  dataDir: string,
+  options: AppStoreOptions = {},
+): Promise<AppStore> {
   mkdirSync(dataDir, { recursive: true });
+  const maxRuntimeLogs = options.maxRuntimeLogs ?? MAX_RUNTIME_LOGS;
   try {
     const module = (await import('node:sqlite')) as unknown as { DatabaseSync: SqliteConstructor };
     if (typeof module.DatabaseSync === 'function') {
-      const store = new SqliteStore(join(dataDir, 'osmaRef.db'), module.DatabaseSync);
+      const store = new SqliteStore(join(dataDir, 'osmaRef.db'), module.DatabaseSync, maxRuntimeLogs);
       runMigrations(store);
       return store;
     }
   } catch {
     // fall through to JSON
   }
-  const store = new JsonStore(join(dataDir, 'osmaRef-store.json'));
+  const store = new JsonStore(join(dataDir, 'osmaRef-store.json'), maxRuntimeLogs);
   runMigrations(store);
   return store;
 }
 
 class SqliteStore implements AppStore {
   private readonly db: SqliteDatabase;
+  private runtimeLogAppends = 0;
 
-  constructor(path: string, ctor: SqliteConstructor) {
+  constructor(path: string, ctor: SqliteConstructor, private readonly maxRuntimeLogs: number) {
     this.db = new ctor(path);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -152,6 +171,7 @@ class SqliteStore implements AppStore {
     ensureMatchSourceColumn(this.db);
     ensureTournamentTracingColumn(this.db);
     this.db.exec('PRAGMA foreign_keys = ON;');
+    this.pruneRuntimeLogs();
   }
 
   listTournaments(): Tournament[] {
@@ -250,37 +270,73 @@ class SqliteStore implements AppStore {
       .run(event.id, event.sessionId, event.at, event.type, JSON.stringify(event));
   }
 
-  listEvents(sessionId: string): SessionEvent[] {
-    const rows = this.db
-      .prepare('SELECT data FROM events WHERE session_id = ? ORDER BY at ASC')
-      .all(sessionId);
-    return rows.flatMap((row) => {
+  listEvents(sessionId: string, limit = 0): SessionEvent[] {
+    const rows =
+      limit > 0
+        ? this.db
+            .prepare(
+              'SELECT data FROM events WHERE session_id = ? ORDER BY at DESC, rowid DESC LIMIT ?',
+            )
+            .all(sessionId, limit)
+        : this.db
+            .prepare('SELECT data FROM events WHERE session_id = ? ORDER BY at ASC, rowid ASC')
+            .all(sessionId);
+    const events = rows.flatMap((row) => {
       try {
         return [JSON.parse(String(row.data)) as SessionEvent];
       } catch {
         return [];
       }
     });
+    return limit > 0 ? events.reverse() : events;
   }
 
   appendRuntimeLog(entry: LogEntry): void {
     this.db
       .prepare('INSERT OR IGNORE INTO runtime_logs (id, at, data) VALUES (?, ?, ?)')
       .run(entry.id, entry.at, JSON.stringify(entry));
+    this.runtimeLogAppends += 1;
+    if (
+      this.maxRuntimeLogs <= PRUNE_CHECK_INTERVAL ||
+      this.runtimeLogAppends % PRUNE_CHECK_INTERVAL === 0
+    ) {
+      this.pruneRuntimeLogs();
+    }
   }
 
   listRuntimeLogs(limit = 0): LogEntry[] {
     const rows =
       limit > 0
         ? this.db
-            .prepare('SELECT data FROM runtime_logs ORDER BY at DESC, id DESC LIMIT ?')
+            .prepare('SELECT data FROM runtime_logs ORDER BY at DESC, rowid DESC LIMIT ?')
             .all(limit)
-        : this.db.prepare('SELECT data FROM runtime_logs ORDER BY at ASC, id ASC').all();
+        : this.db.prepare('SELECT data FROM runtime_logs ORDER BY at ASC, rowid ASC').all();
     const entries = rows.flatMap((row) => {
       const entry = parseRuntimeLog(row.data);
       return entry ? [entry] : [];
     });
     return limit > 0 ? entries.reverse() : entries;
+  }
+
+  countRuntimeLogs(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS count FROM runtime_logs').get();
+    return Number(row?.['count'] ?? 0);
+  }
+
+  clearRuntimeLogs(): void {
+    this.db.exec('DELETE FROM runtime_logs;');
+  }
+
+  /** Drops the oldest rows above the retention limit. */
+  private pruneRuntimeLogs(): void {
+    const excess = this.countRuntimeLogs() - this.maxRuntimeLogs;
+    if (excess <= 0) return;
+    this.db
+      .prepare(
+        'DELETE FROM runtime_logs WHERE rowid IN ' +
+          '(SELECT rowid FROM runtime_logs ORDER BY at ASC, rowid ASC LIMIT ?)',
+      )
+      .run(excess);
   }
 
   upsertLobbyLogSession(session: LobbyLogSession): void {
@@ -1253,12 +1309,12 @@ interface JsonSnapshot {
   lobbyLogSessions: LobbyLogSession[];
 }
 
-class JsonStore implements AppStore {
+export class JsonStore implements AppStore {
   private readonly file: string;
   private readonly state: JsonSnapshot;
   private timer: NodeJS.Timeout | null = null;
 
-  constructor(file: string) {
+  constructor(file: string, private readonly maxRuntimeLogs: number) {
     this.file = file;
     this.state = {
       dataVersion: STORE_DATA_VERSION,
@@ -1373,23 +1429,37 @@ class JsonStore implements AppStore {
     this.scheduleSave();
   }
 
-  listEvents(sessionId: string): SessionEvent[] {
-    return this.state.events
+  listEvents(sessionId: string, limit = 0): SessionEvent[] {
+    const ordered = this.state.events
       .filter((event) => event.sessionId === sessionId)
       .sort((a, b) => a.at.localeCompare(b.at));
+    // Array.prototype.sort is stable, so equal timestamps keep insertion order.
+    return limit > 0 ? ordered.slice(-limit) : ordered;
   }
 
   appendRuntimeLog(entry: LogEntry): void {
     if (this.state.runtimeLogs.some((existing) => existing.id === entry.id)) return;
     this.state.runtimeLogs.push(entry);
+    if (this.state.runtimeLogs.length > this.maxRuntimeLogs) {
+      this.state.runtimeLogs.splice(0, this.state.runtimeLogs.length - this.maxRuntimeLogs);
+    }
     this.scheduleSave();
   }
 
   listRuntimeLogs(limit = 0): LogEntry[] {
-    const ordered = [...this.state.runtimeLogs].sort(
-      (left, right) => left.at.localeCompare(right.at) || left.id.localeCompare(right.id),
+    const ordered = [...this.state.runtimeLogs].sort((left, right) =>
+      left.at.localeCompare(right.at),
     );
     return limit > 0 ? ordered.slice(-limit) : ordered;
+  }
+
+  countRuntimeLogs(): number {
+    return this.state.runtimeLogs.length;
+  }
+
+  clearRuntimeLogs(): void {
+    this.state.runtimeLogs = [];
+    this.scheduleSave();
   }
 
   upsertLobbyLogSession(session: LobbyLogSession): void {

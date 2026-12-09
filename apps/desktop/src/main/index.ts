@@ -17,10 +17,14 @@ import { AppLogger } from './logger';
 import { registerIpc } from './ipc';
 import { CoverCache, COVER_SCHEME } from './covers';
 import { UpdateManager, updatesSupported } from './update';
+import { crashLogPath, writeCrashLog } from './crash-log';
+import { IrcChannelLog } from './irc-log';
 
 let mainWindow: BrowserWindow | null = null;
 let windowState: WindowStateStore | null = null;
 let quitting = false;
+/** Assigned once the store is open; crash hooks run before that point too. */
+let loggerRef: AppLogger | null = null;
 
 // Keep all writable state under a stable, plain directory. Chromium caches do not
 // belong in a roaming profile, and the scoped package name is a poor Windows path.
@@ -47,7 +51,47 @@ if (gotLock) {
   console.warn('[osmaRef] single-instance lock unavailable; continuing without it');
 }
 
-void bootstrap();
+process.on('uncaughtException', (error) => {
+  writeCrashLog('uncaught exception', error.stack ?? error.message);
+  loggerRef?.runtime('error', 'app', `uncaught exception: ${error.message}`, error.stack);
+  writeCrashLog('connection diagnostics', diagnosticDump());
+  dialog.showErrorBox('osmaRef stopped', `${error.message}\n\n${crashLogPath()}`);
+  app.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  const error = reason instanceof Error ? reason : new Error(String(reason));
+  writeCrashLog('unhandled rejection', error.stack ?? error.message);
+  loggerRef?.runtime('warn', 'app', `unhandled rejection: ${error.message}`, error.stack);
+});
+
+app.on('render-process-gone', (_event, _contents, details) => {
+  const body = `reason: ${details.reason}\nexit code: ${details.exitCode}`;
+  writeCrashLog('renderer process gone', body);
+  loggerRef?.runtime('error', 'renderer', `renderer process gone: ${details.reason}`);
+});
+
+app.on('child-process-gone', (_event, details) => {
+  const body = `type: ${details.type}\nreason: ${details.reason}\nexit code: ${details.exitCode}`;
+  writeCrashLog('child process gone', body);
+  loggerRef?.runtime('error', 'app', `child process gone: ${details.type} ${details.reason}`);
+});
+
+function diagnosticDump(): string | undefined {
+  const entries = loggerRef?.getDiagnostics(100) ?? [];
+  if (entries.length === 0) return undefined;
+  return entries
+    .map((entry) => `${entry.at} ${entry.level.toUpperCase()} ${entry.scope} ${entry.message}`)
+    .join('\n');
+}
+
+void bootstrap().catch((error: unknown) => {
+  const failure = error instanceof Error ? error : new Error(String(error));
+  writeCrashLog('startup failed', failure.stack ?? failure.message);
+  loggerRef?.runtime('error', 'app', `startup failed: ${failure.message}`, failure.stack);
+  dialog.showErrorBox('osmaRef could not start', `${failure.message}\n\n${crashLogPath()}`);
+  app.exit(1);
+});
 
 async function bootstrap(): Promise<void> {
   await app.whenReady();
@@ -78,7 +122,8 @@ async function bootstrap(): Promise<void> {
   const vault = new TokenVault(join(userData, 'credentials'));
   await settings.init();
   await vault.init();
-  const logger = new AppLogger(store);
+  const logger = new AppLogger(store, { getLevel: () => settings.get().logLevel });
+  loggerRef = logger;
 
   const server = new ServerClient({
     getSettings: () => settings.get(),
@@ -93,6 +138,9 @@ async function bootstrap(): Promise<void> {
     winby,
     server,
     logger,
+    ircLog: new IrcChannelLog(join(userData, 'logs', 'irc'), (message) => {
+      logger.runtime('warn', 'irc', `could not write the IRC channel log: ${message}`);
+    }),
     // Replaced by registerIpc once the window exists.
     emit: () => undefined,
   });

@@ -5,6 +5,10 @@ import { parseBanchoLine } from '../packages/adapters/src/irc/bancho';
  * Reports which BanchoBot lines a captured osu! multiplayer log contains and
  * which of them the parser does not recognise yet.
  *
+ * Input is the osu!lazer `.messages.ndjson` export, not the runtime channel log
+ * written by `Settings.storeIrcMessageHistory` (`logs/irc/<channel>.ndjson`);
+ * the two formats have different fields.
+ *
  * Usage: npm run analyze:irc -- "C:\\path\\to\\#mp_123.messages.ndjson"
  */
 

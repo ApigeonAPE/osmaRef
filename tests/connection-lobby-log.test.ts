@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ import type { SettingsStore } from '../apps/desktop/src/main/settings';
 import type { ServerClient } from '../apps/desktop/src/main/server-client';
 import type { AppLogger } from '../apps/desktop/src/main/logger';
 import { WinByStore } from '../apps/desktop/src/main/winby-store';
+import { IrcChannelLog, channelFilePath } from '../apps/desktop/src/main/irc-log';
 
 function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return RoomSnapshotSchema.parse({
@@ -119,7 +120,7 @@ describe('ConnectionManager lobby log integration', () => {
       expect(types).toContain('room_left');
 
       const chat = events.find((event) => event.type === 'chat_message');
-      expect(chat?.category).toBe('chat');
+      expect(chat?.category).toBe('message');
       expect(chat?.summary).toBe('Beta: hello');
       expect(chat?.payload).toMatchObject({ text: 'hello' });
 
@@ -137,6 +138,187 @@ describe('ConnectionManager lobby log integration', () => {
       expect(store.listLobbyLogs()[0]?.sessionId).toBe('session-1');
 
       await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('ConnectionManager IRC wire messages', () => {
+  async function setup(storeIrcMessageHistory: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-wire-'));
+    const store = await createAppStore(dir);
+    const emitted: DesktopEvent[] = [];
+    const logger = {
+      runtime: vi.fn(),
+      diagnostic: vi.fn(),
+      setEmitter: vi.fn(),
+      getRuntimeLogs: vi.fn(() => []),
+      getDiagnostics: vi.fn(() => []),
+    } as unknown as AppLogger;
+    const settings = {
+      get: () => ({ ...DEFAULT_SETTINGS, storeIrcMessageHistory, ircUsername: 'Me' }),
+      getIrcPassword: () => null,
+    } as unknown as SettingsStore;
+    const ircLog = new IrcChannelLog(join(dir, 'logs', 'irc'));
+    const manager = new ConnectionManager({
+      store,
+      settings,
+      winby: new WinByStore(dir),
+      server: { osu: {} } as unknown as ServerClient,
+      logger,
+      ircLog,
+      emit: (event) => emitted.push(event),
+    });
+    const internal = manager as unknown as {
+      onTransportEvent: (kind: 'irc' | 'referee_hub', event: unknown) => void;
+      onChat: (envelope: ChatEnvelope, source: 'irc' | 'referee_hub') => void;
+      onWireMessage: (message: {
+        at: string;
+        channel: string;
+        direction: 'in' | 'out';
+        command: 'PRIVMSG' | 'NOTICE';
+        nick: string;
+        target: string;
+        text: string;
+        action: boolean;
+      }) => void;
+    };
+    store.saveSession(
+      MatchSessionSchema.parse({
+        id: 'session-1',
+        tournamentId: 'tournament-1',
+        matchId: 'match-1',
+        tournamentRevision: 1,
+        matchName: 'Alpha vs Beta',
+        teamOneId: 'team-a',
+        teamTwoId: 'team-b',
+        transport: 'irc',
+        status: 'active',
+        bestOf: 9,
+        roomId: '123',
+        roomName: 'Room',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    internal.onTransportEvent('irc', { type: 'room_joined', snapshot: snapshot() });
+    return { dir, store, internal, ircLog };
+  }
+
+  it('writes every outgoing PRIVMSG to the room log, including !mp commands', async () => {
+    const { dir, store, internal } = await setup(true);
+    try {
+      internal.onWireMessage({
+        at: '2026-01-01T00:02:00.000Z',
+        channel: '#mp_123',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: '!mp password secret',
+        action: false,
+      });
+      const events = store.listEvents('session-1');
+      const messages = events.filter((event) => event.type === 'chat_message');
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({ category: 'message', summary: 'Me: !mp password secret' });
+      expect(messages[0]?.payload).toMatchObject({ text: '!mp password secret', self: true });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the channel file off until the setting is enabled', async () => {
+    const off = await setup(false);
+    try {
+      off.internal.onWireMessage({
+        at: '2026-01-01T00:02:00.000Z',
+        channel: '#mp_123',
+        direction: 'in',
+        command: 'PRIVMSG',
+        nick: 'Alpha',
+        target: '#mp_123',
+        text: 'hello',
+        action: false,
+      });
+      await off.ircLog.idle();
+      expect(existsSync(channelFilePath(join(off.dir, 'logs', 'irc'), '#mp_123'))).toBe(false);
+    } finally {
+      off.store.close();
+      rmSync(off.dir, { recursive: true, force: true });
+    }
+
+    const on = await setup(true);
+    try {
+      on.internal.onWireMessage({
+        at: '2026-01-01T00:02:00.000Z',
+        channel: '#mp_123',
+        direction: 'in',
+        command: 'PRIVMSG',
+        nick: 'Alpha',
+        target: '#mp_123',
+        text: 'hello',
+        action: false,
+      });
+      await on.ircLog.idle();
+      const file = channelFilePath(join(on.dir, 'logs', 'irc'), '#mp_123');
+      const lines = readFileSync(file, 'utf8').trim().split('\n');
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toMatchObject({ direction: 'in', self: false, text: 'hello' });
+    } finally {
+      on.store.close();
+      rmSync(on.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('writes the outgoing line once and drops the server echo', async () => {
+    const { dir, store, internal, ircLog } = await setup(true);
+    try {
+      internal.onWireMessage({
+        at: new Date().toISOString(),
+        channel: '#mp_123',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: 'hello',
+        action: false,
+      });
+      internal.onWireMessage({
+        at: new Date().toISOString(),
+        channel: '#mp_123',
+        direction: 'in',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: 'hello',
+        action: false,
+      });
+      internal.onChat(
+        {
+          id: 'echo-1',
+          channelId: '#mp_123',
+          userId: 99,
+          username: 'Me',
+          text: 'hello',
+          at: new Date().toISOString(),
+          self: true,
+          system: false,
+        },
+        'irc',
+      );
+      const messages = store
+        .listEvents('session-1')
+        .filter((event) => event.type === 'chat_message');
+      expect(messages).toHaveLength(1);
+
+      await ircLog.idle();
+      const file = channelFilePath(join(dir, 'logs', 'irc'), '#mp_123');
+      const records = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+      expect(records.map((record) => record.direction)).toEqual(['out', 'in']);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

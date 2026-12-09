@@ -8,7 +8,7 @@ import {
   toLobbyLogSession,
   type LogEntry,
 } from '@osmaref/contracts';
-import { createAppStore } from '../apps/desktop/src/main/store';
+import { JsonStore, createAppStore } from '../apps/desktop/src/main/store';
 
 function runtimeEntry(id: string, at: string): LogEntry {
   return {
@@ -157,6 +157,117 @@ describe('logging persistence', () => {
         matchName: 'A vs B',
         entryCount: 1,
       });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('runtime log retention', () => {
+  it('prunes the oldest rows above the limit (SQLite)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-log-'));
+    const store = await createAppStore(dir, { maxRuntimeLogs: 3 });
+    try {
+      for (let index = 0; index < 5; index += 1) {
+        store.appendRuntimeLog(runtimeEntry(`log-${index}`, `2026-01-01T00:0${index}:00.000Z`));
+      }
+      expect(store.countRuntimeLogs()).toBe(3);
+      expect(store.listRuntimeLogs().map((entry) => entry.id)).toEqual([
+        'log-2',
+        'log-3',
+        'log-4',
+      ]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prunes the oldest rows above the limit (JSON fallback)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-log-'));
+    const store = new JsonStore(join(dir, 'store.json'), 3);
+    try {
+      for (let index = 0; index < 5; index += 1) {
+        store.appendRuntimeLog(runtimeEntry(`log-${index}`, `2026-01-01T00:0${index}:00.000Z`));
+      }
+      expect(store.countRuntimeLogs()).toBe(3);
+      expect(store.listRuntimeLogs().map((entry) => entry.id)).toEqual([
+        'log-2',
+        'log-3',
+        'log-4',
+      ]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('clears runtime logs and stays empty after reopening', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-log-'));
+    const first = await createAppStore(dir);
+    try {
+      first.appendRuntimeLog(runtimeEntry('log-1', '2026-01-01T00:00:00.000Z'));
+      first.appendRuntimeLog(runtimeEntry('log-2', '2026-01-01T00:01:00.000Z'));
+      first.clearRuntimeLogs();
+      expect(first.countRuntimeLogs()).toBe(0);
+    } finally {
+      first.close();
+    }
+
+    const reopened = await createAppStore(dir);
+    try {
+      expect(reopened.countRuntimeLogs()).toBe(0);
+    } finally {
+      reopened.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps insertion order for entries with the same timestamp', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-log-'));
+    const store = await createAppStore(dir);
+    const at = '2026-01-01T00:00:00.000Z';
+    try {
+      for (const id of ['first', 'second', 'third']) {
+        store.appendRuntimeLog(runtimeEntry(id, at));
+      }
+      expect(store.listRuntimeLogs().map((entry) => entry.id)).toEqual([
+        'first',
+        'second',
+        'third',
+      ]);
+      expect(store.listRuntimeLogs(2).map((entry) => entry.id)).toEqual(['second', 'third']);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('room log read window', () => {
+  it('returns the newest events when a limit is given', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-log-'));
+    const store = await createAppStore(dir);
+    try {
+      store.saveSession(session());
+      for (let index = 0; index < 5; index += 1) {
+        store.appendEvent(
+          SessionEventSchema.parse({
+            id: `chat-${index}`,
+            sessionId: 'session-1',
+            at: `2026-01-01T00:0${index}:00.000Z`,
+            type: 'chat_message',
+            category: 'message',
+            summary: `entry ${index}`,
+          }),
+        );
+      }
+      expect(store.listEvents('session-1', 2).map((event) => event.id)).toEqual([
+        'chat-3',
+        'chat-4',
+      ]);
+      expect(store.listEvents('session-1')).toHaveLength(5);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

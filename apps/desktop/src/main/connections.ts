@@ -20,7 +20,9 @@ import {
   type ConnectionKind,
   type ConnectionState,
   type DesktopEvent,
+  type IrcWireMessage,
   type LogLevel,
+  type LogScope,
   type Match,
   type MatchFlow,
   type MatchResult,
@@ -99,6 +101,7 @@ import type { ServerClient } from './server-client';
 import type { SettingsStore } from './settings';
 import type { AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
+import type { IrcChannelLog } from './irc-log';
 import { runWinBy } from './winby';
 const MODE_RULESETS: Record<Exclude<TournamentMode, 'multi'>, number> = {
   osu: 0,
@@ -124,6 +127,8 @@ export interface ConnectionManagerDeps {
   server: ServerClient;
   logger: AppLogger;
   emit: (event: DesktopEvent) => void;
+  /** Raw channel log; null when the feature is unavailable or disabled. */
+  ircLog?: IrcChannelLog | null;
 }
 
 interface ChatTarget {
@@ -140,6 +145,7 @@ export class ConnectionManager {
   private readonly winby: WinByStore;
   private readonly server: ServerClient;
   private readonly logger: AppLogger;
+  private readonly ircLog: IrcChannelLog | null;
   private emit: (event: DesktopEvent) => void;
 
   private irc: IrcMatchTransport | null = null;
@@ -172,6 +178,8 @@ export class ConnectionManager {
 
   private readonly snapshots = new Map<string, RoomSnapshot>();
   private readonly channels = new Map<string, string>();
+  /** Lower-cased channel → session id, kept in sync with `channels`. */
+  private readonly channelToSession = new Map<string, string>();
   private readonly joinedChannels = new Set<string>();
   private readonly unsubscribers: (() => void)[] = [];
   private readonly statuses = new Map<ConnectionKind, ConnectionState>();
@@ -199,6 +207,7 @@ export class ConnectionManager {
     this.winby = deps.winby;
     this.server = deps.server;
     this.logger = deps.logger;
+    this.ircLog = deps.ircLog ?? null;
     this.emit = deps.emit;
 
     const now = new Date().toISOString();
@@ -286,7 +295,7 @@ export class ConnectionManager {
               message,
               notFound: error instanceof OsuApiError && error.status === 404,
             });
-            this.diagnose('warn', 'osu', `could not load beatmap ${id}: ${message}`);
+            this.diagnose('warn', 'osu', `could not load beatmap ${id}: ${message}`, errorDetails(error));
           }
         }),
       );
@@ -337,7 +346,7 @@ export class ConnectionManager {
         channels: settings.ircDefaultChannels,
       });
     } catch (error) {
-      this.diagnose('warn', 'irc', `auto-connect failed: ${errorMessage(error)}`);
+      this.diagnose('warn', 'irc', `auto-connect failed: ${errorMessage(error)}`, errorDetails(error));
     }
     // await hubTask;
     return this.getAppState();
@@ -376,7 +385,7 @@ export class ConnectionManager {
       } catch (error) {
         // The in-memory password is already set, so the connection can proceed
         // even when the credential file cannot be written.
-        this.log('warn', 'irc', `could not store the IRC password: ${errorMessage(error)}`);
+        this.log('warn', 'irc', `could not store the IRC password: ${errorMessage(error)}`, errorDetails(error));
       }
     }
 
@@ -387,6 +396,7 @@ export class ConnectionManager {
       username: input.username.replace(/\s+/g, '_'),
       password,
       channels: input.channels ?? settings.ircDefaultChannels,
+      onWireMessage: (message) => this.onWireMessage(message),
     });
     this.setStatus('irc', 'connecting', `${settings.ircHost}:${settings.ircPort}`);
     const off = transport.onEvent((event) => this.onTransportEvent('irc', event));
@@ -1000,7 +1010,7 @@ export class ConnectionManager {
       try {
         await this.ircChat?.part(session.roomId);
       } catch (error) {
-        this.diagnose('warn', 'chat', `could not leave ${session.roomId}: ${errorMessage(error)}`);
+        this.diagnose('warn', 'chat', `could not leave ${session.roomId}: ${errorMessage(error)}`, errorDetails(error));
       }
     }
     if (!session.chatOnly && transport && session.roomId) {
@@ -1015,7 +1025,7 @@ export class ConnectionManager {
         this.closingSessions.add(session.id);
         await transport.closeRoom(session.roomId);
       } catch (error) {
-        this.log('warn', 'room', `could not close room: ${errorMessage(error)}`);
+        this.log('warn', 'room', `could not close room: ${errorMessage(error)}`, errorDetails(error));
       } finally {
         this.closingSessions.delete(session.id);
       }
@@ -1024,7 +1034,7 @@ export class ConnectionManager {
     this.persistSession(aborted);
     this.appendEvent(aborted, 'room_left', 'session closed by referee');
     this.snapshots.delete(sessionId);
-    this.channels.delete(sessionId);
+    this.clearChannel(sessionId);
     if (this.activeSessionId === sessionId) this.activeSessionId = null;
     this.emit({ type: 'session_updated', session: aborted });
     this.emitState();
@@ -1315,7 +1325,7 @@ export class ConnectionManager {
       throw new Error('close the room before removing it');
     }
     this.snapshots.delete(sessionId);
-    this.channels.delete(sessionId);
+    this.clearChannel(sessionId);
     this.ircScores.delete(sessionId);
     if (this.activeSessionId === sessionId) this.activeSessionId = null;
     this.store.deleteSession(sessionId);
@@ -1831,7 +1841,7 @@ export class ConnectionManager {
       this.log('info', 'tournament', `linked room ${roomId} to match ${match.id}`);
       this.emit({ type: 'tournaments_changed' });
     } catch (error) {
-      this.log('warn', 'tournament', `could not record the MP link: ${errorMessage(error)}`);
+      this.log('warn', 'tournament', `could not record the MP link: ${errorMessage(error)}`, errorDetails(error));
     }
   }
 
@@ -1873,7 +1883,7 @@ export class ConnectionManager {
         `committed ${match.result.scoreRed}-${match.result.scoreBlue} for match ${match.id}`,
       );
     } catch (error) {
-      this.log('warn', 'tournament', `could not commit the match result: ${errorMessage(error)}`);
+      this.log('warn', 'tournament', `could not commit the match result: ${errorMessage(error)}`, errorDetails(error));
       return session;
     }
     const committed: MatchSession = { ...session, committedAt: new Date().toISOString() };
@@ -1932,9 +1942,10 @@ export class ConnectionManager {
         return null;
       }
       await target.transport.send(target.channelId, text);
-      // Bancho does not echo our own commands; show the line locally. Only
-      // real chat is persisted, so `!mp password` never reaches the log.
-      this.appendLocalChat(session, text, target.channelId, 'irc', !isMpCommand(text));
+      // Bancho does not echo our own commands; show the line locally. The room
+      // log is written from the wire observer instead, so every PRIVMSG lands
+      // there exactly once, including `!mp` commands.
+      this.appendLocalChat(session, text, target.channelId, 'irc');
       return null;
     }
 
@@ -2010,7 +2021,7 @@ export class ConnectionManager {
           const closed = closeRoomSession(latest, new Date().toISOString());
           this.persistSession(closed);
           this.snapshots.delete(session.id);
-          this.channels.delete(session.id);
+          this.clearChannel(session.id);
           if (this.activeSessionId === session.id) this.activeSessionId = null;
           this.appendEvent(closed, 'room_left', 'room closed by !mp close');
           this.emit({ type: 'session_updated', session: closed });
@@ -2081,14 +2092,14 @@ export class ConnectionManager {
             if (roomId.startsWith('#')) await this.ircChat?.join(roomId);
             const safe = this.chatChannelSnapshot(roomId, roomId);
             this.snapshots.set(session.id, safe);
-            this.channels.set(session.id, roomId);
+            this.setChannel(session.id, roomId);
             this.emit({ type: 'room_snapshot', sessionId: session.id, snapshot: safe });
             continue;
           }
           const snapshot = await transport.joinRoom(roomId);
           const safe = sanitizeSnapshot(snapshot);
           this.snapshots.set(session.id, safe);
-          this.channels.set(session.id, safe.chatChannelId ?? `#mp_${roomId}`);
+          this.setChannel(session.id, safe.chatChannelId ?? `#mp_${roomId}`);
           this.emit({ type: 'room_snapshot', sessionId: session.id, snapshot: safe });
         } else {
           const transport = this.hub;
@@ -2123,7 +2134,7 @@ export class ConnectionManager {
   discardTournamentSessions(sessionIds: string[]): void {
     for (const sessionId of sessionIds) {
       this.snapshots.delete(sessionId);
-      this.channels.delete(sessionId);
+      this.clearChannel(sessionId);
       this.ircScores.delete(sessionId);
       this.closingSessions.delete(sessionId);
       this.verifyingRooms.delete(sessionId);
@@ -2175,7 +2186,7 @@ export class ConnectionManager {
     const closed = closeRoomSession(current, new Date().toISOString());
     this.persistSession(closed);
     this.snapshots.delete(session.id);
-    this.channels.delete(session.id);
+    this.clearChannel(session.id);
     this.ircScores.delete(session.id);
     if (this.activeSessionId === session.id) this.activeSessionId = null;
     this.appendEvent(closed, 'room_left', 'room was closed');
@@ -2195,7 +2206,7 @@ export class ConnectionManager {
         if (kind !== 'irc') return;
         void this.joinRoom({ transport: 'irc', channel: `#mp_${event.roomId}` }).catch(
           (error: unknown) => {
-            this.log('warn', 'room', `could not join created room ${event.roomId}: ${errorMessage(error)}`);
+            this.log('warn', 'room', `could not join created room ${event.roomId}: ${errorMessage(error)}`, errorDetails(error));
           },
         );
         return;
@@ -2428,7 +2439,7 @@ export class ConnectionManager {
             nameToId.set(name, user);
           }
         } catch (error) {
-          this.diagnose('warn', 'chat', `could not resolve IRC user "${name}": ${errorMessage(error)}`);
+          this.diagnose('warn', 'chat', `could not resolve IRC user "${name}": ${errorMessage(error)}`, errorDetails(error));
         }
       }
       if (!identity) continue;
@@ -2583,7 +2594,7 @@ export class ConnectionManager {
         // the scores of a finished multiplayer game, so stop on the first hit.
         if (merged) return merged;
       } catch (error) {
-        this.diagnose('warn', 'osu', `mplink lookup failed: ${errorMessage(error)}`);
+        this.diagnose('warn', 'osu', `mplink lookup failed: ${errorMessage(error)}`, errorDetails(error));
       }
       await new Promise((resolve) => setTimeout(resolve, 10_000));
     }
@@ -2642,7 +2653,7 @@ export class ConnectionManager {
         try {
           merged = await this.mplinkScores(session, result.beatmapId, result.scores, result.recordedAt);
         } catch (error) {
-          this.diagnose('warn', 'osu', `mplink correction lookup failed: ${errorMessage(error)}`);
+          this.diagnose('warn', 'osu', `mplink correction lookup failed: ${errorMessage(error)}`, errorDetails(error));
         }
         // Once the game exists on mplink its scores are final; compare once
         // instead of polling for a completeness change that will never come.
@@ -2705,7 +2716,7 @@ export class ConnectionManager {
       }
       this.emit({ type: 'session_updated', session: next });
     } catch (error) {
-      this.diagnose('warn', 'osu', `mplink correction failed: ${errorMessage(error)}`);
+      this.diagnose('warn', 'osu', `mplink correction failed: ${errorMessage(error)}`, errorDetails(error));
     }
   }
 
@@ -2896,12 +2907,12 @@ export class ConnectionManager {
     try {
       if (!session.chatOnly) this.store.upsertLobbyLogSession(toLobbyLogSession(session));
     } catch (error) {
-      this.log('warn', 'lobby-log', `could not store lobby log metadata: ${errorMessage(error)}`);
+      this.log('warn', 'lobby-log', `could not store lobby log metadata: ${errorMessage(error)}`, errorDetails(error));
     }
     try {
       this.store.appendEvent(event);
     } catch (error) {
-      this.log('warn', 'lobby-log', `could not store lobby log entry: ${errorMessage(error)}`);
+      this.log('warn', 'lobby-log', `could not store lobby log entry: ${errorMessage(error)}`, errorDetails(error));
     }
     this.emit({ type: 'session_event', event });
   }
@@ -3003,7 +3014,7 @@ export class ConnectionManager {
     const channelId =
       view.chatChannelId ?? (session.transport === 'irc' && session.roomId ? `#mp_${session.roomId}` : null);
     if (!channelId) return;
-    this.channels.set(session.id, channelId);
+    this.setChannel(session.id, channelId);
 
     if (session.transport === 'irc') {
       this.joinedChannels.add(channelId);
@@ -3023,7 +3034,7 @@ export class ConnectionManager {
       this.joinedChannels.add(channelId);
       this.socket?.startChat();
     } catch (error) {
-      this.diagnose('warn', 'chat', `could not join ${channelId}: ${errorMessage(error)}`);
+      this.diagnose('warn', 'chat', `could not join ${channelId}: ${errorMessage(error)}`, errorDetails(error));
     }
   }
 
@@ -3084,7 +3095,7 @@ export class ConnectionManager {
           this.resolvedNames.set(key, user.userId);
         }
       } catch (error) {
-        this.diagnose('warn', 'chat', `could not resolve user "${name}": ${errorMessage(error)}`);
+        this.diagnose('warn', 'chat', `could not resolve user "${name}": ${errorMessage(error)}`, errorDetails(error));
       }
     }
   }
@@ -3132,7 +3143,7 @@ export class ConnectionManager {
           this.resolvedUsers.set(user.userId, user);
         }
       } catch (error) {
-        this.log('warn', 'room', `could not resolve user #${player.userId}: ${errorMessage(error)}`);
+        this.log('warn', 'room', `could not resolve user #${player.userId}: ${errorMessage(error)}`, errorDetails(error));
       } finally {
         this.pendingUserNames.delete(player.userId);
       }
@@ -3200,24 +3211,84 @@ export class ConnectionManager {
   }
 
   private onChat(envelope: ChatEnvelope, source: 'irc' | 'referee_hub'): void {
-    const sessionId = [...this.channels.entries()].find(([, channel]) => channel === envelope.channelId)?.[0];
+    const session = this.sessionForChannel(envelope.channelId);
+    const sessionId = session?.id ?? null;
     if (!sessionId && source === 'irc' && !/^#mp_\d+$/i.test(envelope.channelId)) {
       void this.ensureIrcChatSession(envelope.channelId, envelope.username)
         .then((created) => {
           if (!created) return;
           const createdMessage = this.toChatMessage(envelope, created.id, source);
-          this.appendChatLog(created, createdMessage);
+          this.appendMessageLog(created, createdMessage);
           this.emit({ type: 'chat_message', message: createdMessage });
         })
         .catch((error: unknown) => {
-          this.diagnose('warn', 'chat', `could not add IRC channel ${envelope.channelId}: ${errorMessage(error)}`);
+          this.diagnose('warn', 'chat', `could not add IRC channel ${envelope.channelId}: ${errorMessage(error)}`, errorDetails(error));
         });
       return;
     }
     const message = this.toChatMessage(envelope, sessionId ?? null, source);
-    const session = sessionId ? this.store.getSession(sessionId) : null;
-    if (session) this.appendChatLog(session, message);
+    if (session) this.appendMessageLog(session, message);
     this.emit({ type: 'chat_message', message });
+  }
+
+  private setChannel(sessionId: string, channel: string): void {
+    this.channels.set(sessionId, channel);
+    this.channelToSession.set(channel.toLowerCase(), sessionId);
+  }
+
+  private clearChannel(sessionId: string): void {
+    const channel = this.channels.get(sessionId);
+    this.channels.delete(sessionId);
+    if (channel && this.channelToSession.get(channel.toLowerCase()) === sessionId) {
+      this.channelToSession.delete(channel.toLowerCase());
+    }
+  }
+
+  private sessionForChannel(channel: string): MatchSession | null {
+    const sessionId = this.channelToSession.get(channel.toLowerCase());
+    return sessionId ? this.store.getSession(sessionId) : null;
+  }
+
+  private selfChatName(transport: 'irc' | 'referee_hub'): string {
+    return transport === 'irc'
+      ? this.settings.get().ircUsername || this.serverUser?.username || 'you'
+      : this.serverUser?.username || 'you';
+  }
+
+  private isSelfNick(nick: string): boolean {
+    const self = this.settings.get().ircUsername || this.serverUser?.username || '';
+    if (!self) return false;
+    return nick.replace(/ /g, '_').toLowerCase() === self.replace(/ /g, '_').toLowerCase();
+  }
+
+  /**
+   * Wire observer shared by the channel file and the room log.
+   *
+   * Outgoing lines are recorded before `socket.write`, so a failed send still
+   * proves the line was attempted. Incoming lines only feed the room log when
+   * the channel belongs to a session.
+   */
+  private onWireMessage(message: IrcWireMessage): void {
+    const self = message.direction === 'out' || this.isSelfNick(message.nick);
+    if (this.ircLog && this.settings.get().storeIrcMessageHistory) {
+      this.ircLog.append({ ...message, self });
+    }
+    if (message.direction !== 'out') return;
+    const session = this.sessionForChannel(message.channel);
+    if (!session) return;
+    this.appendMessageLog(session, {
+      id: `out:${randomUUID()}`,
+      channelId: message.channel,
+      sessionId: session.id,
+      userId: this.serverUser?.userId ?? null,
+      username: this.selfChatName('irc'),
+      text: message.text,
+      at: message.at,
+      self: true,
+      system: false,
+      action: message.action,
+      source: 'irc',
+    });
   }
 
   private readonly chatSessionTasks = new Map<string, Promise<MatchSession | null>>();
@@ -3274,7 +3345,7 @@ export class ConnectionManager {
       this.appendEvent(linked, 'session_created', `joined IRC channel ${channel} (${username})`);
       return linked;
     } catch (error) {
-      this.diagnose('warn', 'chat', `could not add IRC channel ${channel}: ${errorMessage(error)}`);
+      this.diagnose('warn', 'chat', `could not add IRC channel ${channel}: ${errorMessage(error)}`, errorDetails(error));
       return null;
     }
   }
@@ -3326,17 +3397,13 @@ export class ConnectionManager {
     text: string,
     channelId: string,
     transport: 'irc' | 'referee_hub',
-    recordInLobby = false,
   ): void {
     const message: ChatMessage = {
       id: `local:${randomUUID()}`,
       channelId,
       sessionId: session.id,
       userId: this.serverUser?.userId ?? null,
-      username:
-        transport === 'irc'
-          ? this.settings.get().ircUsername || this.serverUser?.username || 'you'
-          : this.serverUser?.username || 'you',
+      username: this.selfChatName(transport),
       text,
       at: new Date().toISOString(),
       self: true,
@@ -3344,11 +3411,10 @@ export class ConnectionManager {
       action: false,
       source: transport === 'irc' ? 'irc' : 'web',
     };
-    if (recordInLobby) this.appendChatLog(session, message);
     this.emit({ type: 'chat_message', message });
   }
 
-  private appendChatLog(session: MatchSession, message: ChatMessage): void {
+  private appendMessageLog(session: MatchSession, message: ChatMessage): void {
     if (message.self && !message.system) {
       // Bancho may or may not echo our own IRC line. Pair each server echo
       // with at most one optimistic local copy so repeated identical lines
@@ -3360,7 +3426,7 @@ export class ConnectionManager {
         times.filter((time) => Math.abs(at - time) < 30_000);
       entry.local = prune(entry.local);
       entry.remote = prune(entry.remote);
-      const isLocal = message.id.startsWith('local:');
+      const isLocal = message.id.startsWith('local:') || message.id.startsWith('out:');
       const pending = isLocal ? entry.remote : entry.local;
       let record = true;
       if (pending.length > 0) {
@@ -3479,8 +3545,9 @@ export class ConnectionManager {
           const target = this.chatTargetFor(session);
           await target.transport.send(target.channelId, message);
           // IRC servers do not echo the sender's own PRIVMSG back, so show
-          // the automatic line locally and record it in the room log.
-          this.appendLocalChat(session, message, target.channelId, session.transport, true);
+          // the automatic line locally; the room log comes from the wire
+          // observer.
+          this.appendLocalChat(session, message, target.channelId, session.transport);
           this.log('info', 'automation', `sent ${trigger}: ${message}`);
         }
         const embeds = buildAutomationEmbeds({
@@ -3493,7 +3560,7 @@ export class ConnectionManager {
         });
         await this.sendAutomationWebhooks(webhooks, embeds);
       } catch (error) {
-        this.log('warn', 'automation', errorMessage(error));
+        this.log('warn', 'automation', errorMessage(error), errorDetails(error));
       }
     });
     this.automationQueues.set(session.id, next);
@@ -3706,7 +3773,7 @@ export class ConnectionManager {
       const detail = errorMessage(error);
       if (detail !== this.webChatPollError) {
         this.webChatPollError = detail;
-        this.diagnose('warn', 'chat', `history polling failed: ${detail}`);
+        this.diagnose('warn', 'chat', `history polling failed: ${detail}`, errorDetails(error));
       }
     } finally {
       this.chatPolling = false;
@@ -3750,12 +3817,12 @@ export class ConnectionManager {
     this.emit({ type: 'app_state', state: this.getAppState() });
   }
 
-  private log(level: LogLevel, scope: string, message: string): void {
-    this.logger.runtime(level, scope, message);
+  private log(level: LogLevel, scope: LogScope, message: string, details?: string): void {
+    this.logger.runtime(level, scope, message, details);
   }
 
-  private diagnose(level: LogLevel, scope: string, message: string): void {
-    this.logger.diagnostic(level, scope, message);
+  private diagnose(level: LogLevel, scope: LogScope, message: string, details?: string): void {
+    this.logger.diagnostic(level, scope, message, details);
   }
 }
 
@@ -3776,6 +3843,10 @@ function formatSnapshot(snapshot: RoomSnapshot | null, _tournament: Tournament |
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function errorDetails(error: unknown): string | undefined {
+  return error instanceof Error ? error.stack : undefined;
 }
 
 /**

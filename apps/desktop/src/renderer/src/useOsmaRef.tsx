@@ -34,11 +34,17 @@ export interface Model {
   refreshTournaments: () => Promise<void>;
   refreshSessions: () => Promise<void>;
   refreshLobbyLogs: () => Promise<void>;
+  /** Re-reads both log channels after an explicit clear or export. */
+  refreshLogs: () => Promise<void>;
   saveTournament: (tournament: Tournament) => Promise<Tournament>;
   sendChat: (sessionId: string, text: string) => Promise<MpCommandResult | null>;
 }
 
 const ModelContext = createContext<Model | null>(null);
+
+/** Same window for the first read and for entries pushed over IPC. */
+const LOG_WINDOW = 1000;
+const DIAGNOSTIC_WINDOW = 500;
 
 export function useModel(): Model {
   const model = useContext(ModelContext);
@@ -75,6 +81,15 @@ export function ModelProvider({ children }: { children: ReactNode }) {
     setLobbyLogs(await window.osmaRef.sessions.listLogs());
   }, []);
 
+  const refreshLogs = useCallback(async () => {
+    const [nextLogs, nextDiagnostics] = await Promise.all([
+      window.osmaRef.app.getLogs(LOG_WINDOW),
+      window.osmaRef.app.getConnectionDiagnostics(DIAGNOSTIC_WINDOW),
+    ]);
+    setLogs(nextLogs);
+    setDiagnostics(nextDiagnostics);
+  }, []);
+
   const refreshAll = useCallback(async () => {
     const [nextState, nextStatus, nextTournaments, nextSessions, nextLogs, nextDiagnostics, nextLobbyLogs] =
       await Promise.all([
@@ -82,8 +97,8 @@ export function ModelProvider({ children }: { children: ReactNode }) {
         window.osmaRef.auth.status(),
         window.osmaRef.tournaments.list(),
         window.osmaRef.sessions.list(),
-        window.osmaRef.app.getLogs(200),
-        window.osmaRef.app.getConnectionDiagnostics(200),
+        window.osmaRef.app.getLogs(LOG_WINDOW),
+        window.osmaRef.app.getConnectionDiagnostics(DIAGNOSTIC_WINDOW),
         window.osmaRef.sessions.listLogs(),
       ]);
     setState(nextState);
@@ -131,10 +146,13 @@ export function ModelProvider({ children }: { children: ReactNode }) {
           setMessages((previous) => [...previous.slice(-499), event.message]);
           break;
         case 'log':
-          setLogs((previous) => [...previous.slice(-299), event.entry]);
+          setLogs((previous) => [...previous.slice(-(LOG_WINDOW - 1)), event.entry]);
           break;
         case 'connection_log':
-          setDiagnostics((previous) => [...previous.slice(-299), event.entry]);
+          setDiagnostics((previous) => [
+            ...previous.slice(-(DIAGNOSTIC_WINDOW - 1)),
+            event.entry,
+          ]);
           break;
         case 'tournaments_changed':
           // Raised by match commits and by the Mayumi tracing pass.
@@ -198,6 +216,7 @@ export function ModelProvider({ children }: { children: ReactNode }) {
       refreshTournaments,
       refreshSessions,
       refreshLobbyLogs,
+      refreshLogs,
       saveTournament,
       sendChat,
     }),
@@ -215,6 +234,7 @@ export function ModelProvider({ children }: { children: ReactNode }) {
       refreshTournaments,
       refreshSessions,
       refreshLobbyLogs,
+      refreshLogs,
       saveTournament,
       sendChat,
     ],
