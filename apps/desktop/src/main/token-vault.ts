@@ -21,6 +21,7 @@ export class TokenVault {
   private readonly file: string;
   private tokens: OAuthTokenSet | null = null;
   private loaded = false;
+  private writeRevision = 0;
 
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
@@ -46,6 +47,7 @@ export class TokenVault {
 
   async set(tokens: OAuthTokenSet | null): Promise<void> {
     this.loaded = true;
+    const revision = ++this.writeRevision;
     this.tokens = tokens;
     if (!tokens) {
       this.removeFile();
@@ -60,7 +62,9 @@ export class TokenVault {
     }
     const temporary = `${this.file}.tmp`;
     try {
-      writeFileSync(temporary, await safeStorage.encryptStringAsync(JSON.stringify(tokens)));
+      const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(tokens));
+      if (revision !== this.writeRevision) return;
+      writeFileSync(temporary, encrypted);
       renameSync(temporary, this.file);
     } catch (error) {
       console.warn(
@@ -75,6 +79,7 @@ export class TokenVault {
   }
 
   clear(): void {
+    this.writeRevision += 1;
     this.tokens = null;
     this.removeFile();
   }

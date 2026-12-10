@@ -40,6 +40,7 @@ export class ServerClient {
   private readonly deps: ServerClientDeps;
   private loginAbort: AbortController | null = null;
   private loginTask: Promise<ServerStatus> | null = null;
+  private authRevision = 0;
   private refreshTask: Promise<string> | null = null;
   readonly osu: OsuApiClient;
 
@@ -74,6 +75,7 @@ export class ServerClient {
   }
 
   private async runLogin(): Promise<ServerStatus> {
+    const revision = this.authRevision;
     const attemptId = randomBytes(18).toString('base64url');
     const attemptSecret = randomBytes(48).toString('base64url');
     this.diag('info', 'auth', `login started at ${this.baseUrl}`);
@@ -83,10 +85,10 @@ export class ServerClient {
       { method: 'POST', body: { attemptId, attemptSecret } },
     );
 
-    await shell.openExternal(started.authorizeUrl);
-
+    if (revision !== this.authRevision) throw new Error('login cancelled');
     const controller = new AbortController();
     this.loginAbort = controller;
+    await shell.openExternal(started.authorizeUrl);
     const deadline = Date.now() + 10 * 60 * 1000;
 
     while (Date.now() < deadline) {
@@ -116,8 +118,13 @@ export class ServerClient {
           userId: poll.user.userId,
           username: poll.user.username,
         };
+        if (controller.signal.aborted || revision !== this.authRevision) {
+          throw new Error('login cancelled');
+        }
+        const signedInRevision = ++this.authRevision;
+        this.refreshTask = null;
         await this.deps.setTokens(tokens);
-        return this.toStatus(tokens);
+        return signedInRevision === this.authRevision ? this.toStatus(tokens) : this.anonymous();
       }
       if (poll.status === 'expired' || poll.status === 'unknown') {
         throw new Error('the login attempt expired; try again');
@@ -136,6 +143,7 @@ export class ServerClient {
   }
 
   async status(): Promise<ServerStatus> {
+    const revision = this.authRevision;
     let tokens = this.deps.getTokens();
     if (!tokens) return this.anonymous();
     if (tokens.expiresAt - Date.now() <= 60_000) {
@@ -144,6 +152,10 @@ export class ServerClient {
         tokens = this.deps.getTokens();
       } catch (error) {
         this.diag('warn', 'auth', `token refresh failed: ${errorMessage(error)}`, errorDetails(error));
+        if (revision !== this.authRevision) {
+          const current = this.deps.getTokens();
+          return current ? this.toStatus(current) : this.anonymous();
+        }
         const authFailure =
           error instanceof ServerRequestError &&
           (error.code === 'invalid_refresh' ||
@@ -161,6 +173,9 @@ export class ServerClient {
   }
 
   async logout(): Promise<ServerStatus> {
+    this.authRevision += 1;
+    this.cancelLogin();
+    this.refreshTask = null;
     await this.deps.setTokens(null);
     return this.anonymous();
   }
@@ -186,7 +201,8 @@ export class ServerClient {
     const tokens = this.deps.getTokens();
     if (!tokens) return Promise.reject(new Error('sign in with osu! first'));
 
-    this.refreshTask = (async () => {
+    const revision = this.authRevision;
+    const task = (async () => {
       const payload = await this.request<TokenResponse>('/auth/osu/refresh', {
         method: 'POST',
         body: { refreshToken: tokens.refreshToken },
@@ -198,13 +214,15 @@ export class ServerClient {
         userId: tokens.userId,
         username: tokens.username,
       };
+      if (revision !== this.authRevision) throw new Error('login session changed');
       await this.deps.setTokens(next);
+      if (revision !== this.authRevision) throw new Error('login session changed');
       return next.accessToken;
-    })();
-
-    return this.refreshTask.finally(() => {
-      this.refreshTask = null;
+    })().finally(() => {
+      if (this.refreshTask === task) this.refreshTask = null;
     });
+    this.refreshTask = task;
+    return task;
   }
 
   private toStatus(tokens: OAuthTokenSet): ServerStatus {

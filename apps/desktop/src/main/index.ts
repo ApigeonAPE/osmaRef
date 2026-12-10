@@ -51,11 +51,6 @@ if (gotLock) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
-} else {
-  // The OS can refuse the singleton lock (for example, restricted profile
-  // directories). Running is better than silently exiting; the connection layer
-  // still prevents two rooms from sharing one account unintentionally.
-  console.warn('[osmaRef] single-instance lock unavailable; continuing without it');
 }
 
 process.on('uncaughtException', (error) => {
@@ -101,25 +96,12 @@ void bootstrap().catch((error: unknown) => {
 });
 
 async function bootstrap(): Promise<void> {
+  if (!gotLock) {
+    app.quit();
+    return;
+  }
   await app.whenReady();
   if (!app.isPackaged) app.dock?.setIcon(devIcon);
-
-  if (!gotLock) {
-    const choice = dialog.showMessageBoxSync({
-      type: 'warning',
-      title: 'osmaRef',
-      message: 'Another osmaRef instance may already be running.',
-      detail:
-        'The single-instance lock could not be created. Running two clients with the same osu! account can send conflicting room commands.',
-      buttons: ['Continue anyway', 'Quit'],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    if (choice === 1) {
-      app.quit();
-      return;
-    }
-  }
 
   const userData = app.getPath('userData');
   const store = await createAppStore(join(userData, 'data'));
