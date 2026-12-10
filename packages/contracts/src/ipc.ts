@@ -109,6 +109,27 @@ export function shouldLog(level: LogLevel, minLevel: LogLevel): boolean {
 export const LanguageSettingSchema = z.enum(['auto', 'en', 'zh-CN']);
 export type LanguageSetting = z.infer<typeof LanguageSettingSchema>;
 
+export const ThemeSettingSchema = z.enum(['system', 'dark', 'light']);
+export type ThemeSetting = z.infer<typeof ThemeSettingSchema>;
+export type ResolvedTheme = 'dark' | 'light';
+
+/** Single source for the accent list; the palette generator imports it too. */
+export const ACCENT_SETTINGS = ['pink', 'purple', 'blue', 'green', 'orange', 'teal', 'quiet-light'] as const;
+export const AccentSettingSchema = z.enum(ACCENT_SETTINGS);
+export type AccentSetting = z.infer<typeof AccentSettingSchema>;
+
+export function resolveTheme(setting: unknown, systemPrefersDark: boolean): ResolvedTheme {
+  if (setting === 'light') return 'light';
+  if (setting === 'system') return systemPrefersDark ? 'dark' : 'light';
+  return 'dark';
+}
+
+export function resolveAccent(setting: unknown): AccentSetting {
+  return ACCENT_SETTINGS.includes(setting as AccentSetting)
+    ? (setting as AccentSetting)
+    : 'pink';
+}
+
 export const LogEntrySchema = z.object({
   id: z.string().min(1),
   at: z.string().min(1),
@@ -269,6 +290,9 @@ export interface FreemodPool {
 
 export interface Settings {
   language: LanguageSetting;
+  theme: ThemeSetting;
+  accent: AccentSetting;
+  accentStatusbar: boolean;
   updateChannel: UpdateChannel;
   serverBaseUrl: string;
   ircAutoConnect: boolean;
@@ -299,6 +323,9 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   language: 'auto',
+  theme: 'system',
+  accent: 'pink',
+  accentStatusbar: false,
   updateChannel: 'release',
   ircAutoConnect: true,
   serverBaseUrl: 'https://osmaref-oauth.a-pigeon.de',
@@ -365,6 +392,9 @@ const OptionalHttpsUrlSchema = z
 
 export const SettingsPatchSchema = z.object({
   language: LanguageSettingSchema.optional(),
+  theme: ThemeSettingSchema.optional(),
+  accent: AccentSettingSchema.optional(),
+  accentStatusbar: z.boolean().optional(),
   updateChannel: UpdateChannelSchema.optional(),
   serverBaseUrl: HttpUrlSchema.optional(),
   ircAutoConnect: z.boolean().optional(),

@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, protocol, session, shell } from 'electron';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { IPC } from '@osmaref/contracts';
+import { IPC, resolveTheme, type ResolvedTheme } from '@osmaref/contracts';
 import { createAppStore } from './store';
 import { SettingsStore } from './settings';
-import { MIN_WINDOW_SIZE, WindowStateStore } from './window-state';
+import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore } from './window-state';
 import { WinByStore } from './winby-store';
 import { TokenVault } from './token-vault';
 import { ServerClient } from './server-client';
@@ -22,6 +22,7 @@ import { IrcChannelLog } from './irc-log';
 
 let mainWindow: BrowserWindow | null = null;
 let windowState: WindowStateStore | null = null;
+let settingsStore: SettingsStore | null = null;
 let quitting = false;
 /** Assigned once the store is open; crash hooks run before that point too. */
 let loggerRef: AppLogger | null = null;
@@ -123,6 +124,7 @@ async function bootstrap(): Promise<void> {
   const userData = app.getPath('userData');
   const store = await createAppStore(join(userData, 'data'));
   const settings = new SettingsStore(join(userData, 'config'));
+  settingsStore = settings;
   const windowStateStore = new WindowStateStore(join(userData, 'config'));
   windowState = windowStateStore;
   const winby = new WinByStore(join(userData, 'config'));
@@ -265,11 +267,18 @@ async function bootstrap(): Promise<void> {
 
 function createWindow(): void {
   const restored = windowState;
+  const initialTheme = resolveTheme(settingsStore?.get().theme, nativeTheme.shouldUseDarkColors);
+  // Matches --surface-app in styles/themes/dark.css and styles/themes/light.css.
+  const windowBackground: Record<ResolvedTheme, string> = {
+    dark: '#121113',
+    light: '#f2eff3',
+  };
   const window = new BrowserWindow({
     ...(restored ? restored.options() : { width: 1440, height: 900 }),
-    ...MIN_WINDOW_SIZE,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     show: false,
-    backgroundColor: '#141013',
+    backgroundColor: windowBackground[initialTheme],
     title: 'osmaRef',
     ...(app.isPackaged || isMac ? {} : { icon: devIcon }),
     autoHideMenuBar: true,
@@ -279,6 +288,7 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      additionalArguments: [`--osmaref-theme=${initialTheme}`],
     },
   });
 

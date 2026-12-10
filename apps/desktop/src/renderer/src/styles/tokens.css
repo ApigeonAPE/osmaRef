@@ -1,5 +1,41 @@
 /*
- * tokens.css — Design tokens and fonts. Nothing here depends on any other layer.
+ * tokens.css — Non-color design tokens, fonts, and semantic theme contract.
+ *
+ * Color values live in `palette.css` (generated from @radix-ui/colors) and are
+ * mapped to semantic tokens by `themes/dark.css`, `themes/light.css`, and
+ * `themes/accents.css`. Component CSS may only reference semantic tokens below
+ * and must never reference palette variables (`--dark-*`, `--light-*`, or raw
+ * color scales).
+ *
+ * Semantic color contract:
+ *   surface:   --surface-app, --surface-subtle, --surface-raised,
+ *              --surface-control, --surface-control-hover
+ *   text:      --text-primary, --text-muted, --text-subtle, --text-on-accent,
+ *              --text-on-solid, --text-on-danger, --text-on-success,
+ *              --text-on-warning, --text-on-info
+ *   border:    --border-subtle, --border-default, --border-strong
+ *   accent:    --accent-solid, --accent-solid-hover, --accent-text,
+ *              --accent-soft, --accent-soft-hover, --border-accent,
+ *              --ring-accent, --ring-danger
+ *   danger:    --danger-solid, --danger-solid-hover, --danger-text,
+ *              --danger-soft, --danger-subtle-bg, --border-danger
+ *   success:   --success-solid, --success-solid-hover, --success-text,
+ *              --success-soft, --border-success, --border-success-strong
+ *   warning:   --warning-solid, --warning-solid-hover, --warning-text,
+ *              --warning-soft, --border-warning, --border-warning-strong
+ *   info:      --info-solid, --info-solid-hover, --info-text,
+ *              --info-soft, --border-info
+ *   team:      --team-red-strong, --team-red-text, --team-red-soft,
+ *              --team-red-border, --team-blue-strong, --team-blue-text,
+ *              --team-blue-soft, --team-blue-border
+ *   toast:     --toast-error-bg/border/text, --toast-info-bg/border/text,
+ *              --toast-success-bg/border/text
+ *   neutral:   --neutral-soft, --neutral-soft-hover, --neutral-strong,
+ *              --scrim-modal, --scrim-media, --shadow,
+ *              --scrollbar-thumb, --scrollbar-thumb-hover
+ *
+ * To add a theme: copy `themes/light.css`, keep all semantic tokens, scope it
+ * under `[data-theme='<name>']`, and import it in `index.css` before `tokens.css`.
  */
 
 @font-face {
@@ -27,52 +63,6 @@
 }
 
 :root {
-  /* Radix Colors dark scales. */
-  --bg: var(--mauve-1);
-  --bg-soft: var(--mauve-2);
-  --panel: var(--mauve-3);
-  --panel-2: var(--mauve-4);
-  --panel-3: var(--mauve-5);
-  --line: var(--mauve-6);
-  --line-soft: var(--mauve-4);
-  --text: var(--mauve-12);
-  --muted: var(--mauve-11);
-
-  --pink: var(--pink-9);
-  --pink-hover: var(--pink-10);
-  --pink-text: var(--pink-11);
-  --pink-soft: var(--pink-a3);
-  --pink-soft-hover: var(--pink-a4);
-  --pink-border: var(--pink-a6);
-
-  --red: var(--red-9);
-  --red-hover: var(--red-10);
-  --red-text: var(--red-11);
-  --red-soft: var(--red-a3);
-  --red-border: var(--red-a6);
-
-  --blue: var(--blue-9);
-  --blue-text: var(--blue-11);
-  --blue-soft: var(--blue-a3);
-  --blue-border: var(--blue-a6);
-
-  --green: var(--green-9);
-  --green-hover: var(--green-10);
-  --green-text: var(--green-11);
-  --green-soft: var(--green-a3);
-  --green-border: var(--green-a6);
-
-  --amber: var(--amber-9);
-  --amber-hover: var(--amber-10);
-  --amber-text: var(--amber-11);
-  --amber-soft: var(--amber-a3);
-  --amber-border: var(--amber-a6);
-
-  --on-accent: var(--mauve-1);
-  --on-solid: var(--white-a12);
-  --overlay: var(--black-a6);
-  --shadow: var(--black-a7);
-
   --radius-lg: 10px;
   --radius: 8px;
   --radius-sm: 6px;

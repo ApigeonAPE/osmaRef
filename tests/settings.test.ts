@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SettingsPatchSchema } from '@osmaref/contracts';
+import { ACCENT_SETTINGS, DEFAULT_SETTINGS, SettingsPatchSchema } from '@osmaref/contracts';
 
 describe('discord webhook presentation settings', () => {
   it('defaults every field to an empty string', () => {
@@ -49,5 +49,33 @@ describe('logging settings', () => {
   it('keeps IRC message history off by default', () => {
     expect(DEFAULT_SETTINGS.storeIrcMessageHistory).toBe(false);
     expect(DEFAULT_SETTINGS.logLevel).toBe('info');
+  });
+});
+
+describe('appearance settings', () => {
+  it('defaults theme to system and accent to pink', () => {
+    expect(DEFAULT_SETTINGS.theme).toBe('system');
+    expect(DEFAULT_SETTINGS.accent).toBe('pink');
+    expect(DEFAULT_SETTINGS.accentStatusbar).toBe(false);
+  });
+
+  it('accepts accentStatusbar boolean and rejects non-booleans', () => {
+    expect(SettingsPatchSchema.parse({ accentStatusbar: true }).accentStatusbar).toBe(true);
+    expect(SettingsPatchSchema.parse({ accentStatusbar: false }).accentStatusbar).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ accentStatusbar: 'yes' }).success).toBe(false);
+  });
+
+  it('accepts valid themes and rejects unknown ones', () => {
+    for (const theme of ['system', 'dark', 'light'] as const) {
+      expect(SettingsPatchSchema.parse({ theme }).theme).toBe(theme);
+    }
+    expect(SettingsPatchSchema.safeParse({ theme: 'sepia' }).success).toBe(false);
+  });
+
+  it('accepts every configured accent and rejects unknown ones', () => {
+    for (const accent of ACCENT_SETTINGS) {
+      expect(SettingsPatchSchema.parse({ accent }).accent).toBe(accent);
+    }
+    expect(SettingsPatchSchema.safeParse({ accent: 'red' }).success).toBe(false);
   });
 });

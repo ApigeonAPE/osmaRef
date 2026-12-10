@@ -30,9 +30,9 @@
 }
 
 .session-item.active {
-  --button-bg-hover: var(--pink-soft);
-  background: var(--pink-soft);
-  border-color: var(--pink-border);
+  --button-bg-hover: var(--accent-soft);
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
 }
 
 .session-meta {
@@ -47,13 +47,18 @@
 
 .timeline-row {
   display: grid;
-  grid-template-columns: 92px 170px 1fr auto;
+  grid-template-columns: 92px 170px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: 8px 10px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   font-size: 13px;
+}
+
+.timeline-row > :nth-child(3) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .log-category {
@@ -63,7 +68,7 @@
   flex: none;
   padding: 3px 7px;
   border-radius: 999px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-default);
   font-size: 10px;
   line-height: 1.2;
   text-transform: uppercase;
@@ -72,19 +77,19 @@
 }
 
 .log-category-operation {
-  color: var(--blue-text);
-  border-color: var(--blue-border);
+  color: var(--info-text);
+  border-color: var(--border-info);
 }
 
 .log-category-chat,
 .log-category-message {
-  color: var(--green-text);
-  border-color: var(--green-border);
+  color: var(--success-text);
+  border-color: var(--border-success);
 }
 
 .log-category-game {
-  color: var(--pink-text);
-  border-color: var(--pink-border);
+  color: var(--accent-text);
+  border-color: var(--border-accent);
 }
 
 .log-filters {
@@ -103,8 +108,8 @@
 .tab-count {
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--panel-2);
-  color: var(--muted);
+  background: var(--surface-control);
+  color: var(--text-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -115,7 +120,7 @@
 
 .log-details summary {
   cursor: pointer;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 12px;
 }
 
@@ -127,7 +132,7 @@
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 11px;
-  background: var(--bg-soft);
+  background: var(--surface-subtle);
   border-radius: var(--radius-sm);
 }
 
@@ -135,11 +140,11 @@
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--pink-text);
+  color: var(--accent-text);
 }
 
 .timeline-type.result_needs_review, .timeline-type.command_rejected {
-  color: var(--amber-text);
+  color: var(--warning-text);
 }
 
 .log-list {
@@ -153,23 +158,28 @@
 
 .log-line {
   display: grid;
-  grid-template-columns: 130px 90px 1fr;
+  grid-template-columns: 130px 90px minmax(0, 1fr);
   gap: 8px;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
-  background: var(--bg-soft);
+  background: var(--surface-subtle);
+}
+
+.log-line > :nth-child(3) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .log-line.warn {
-  color: var(--amber-text);
+  color: var(--warning-text);
 }
 
 .log-line.error {
-  color: var(--red-text);
+  color: var(--danger-text);
 }
 
 .log-scope {
-  color: var(--muted);
+  color: var(--text-muted);
   text-transform: uppercase;
   font-size: 12px;
 }
@@ -208,7 +218,7 @@
 }
 
 .match-pick-section {
-  background: var(--bg-soft);
+  background: var(--surface-subtle);
 }
 
 .match-pick-list {
@@ -218,7 +228,7 @@
 }
 
 .match-pick-date {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -226,13 +236,14 @@
 .match-pick {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
   padding: 10px 12px;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .match-pick-main {
@@ -255,19 +266,19 @@
 .match-pick-relative {
   grid-column: 1;
   grid-row: 2;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .match-pick-clock.soon,
 .match-pick-relative.soon {
-  color: var(--green-text);
+  color: var(--success-text);
 }
 
 .match-pick-clock.live,
 .match-pick-relative.live {
-  color: var(--red-text);
+  color: var(--danger-text);
 }
 
 .match-pick-title {
@@ -287,9 +298,9 @@
 
 .match-pick-team {
   padding: 4px 10px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--panel-2);
+  background: var(--surface-control);
   font-weight: 700;
   min-width: 0;
   max-width: 100%;
@@ -299,16 +310,16 @@
 }
 
 .match-pick-team.red {
-  color: var(--red-text);
+  color: var(--team-red-text);
 }
 
 .match-pick-team.blue {
-  color: var(--blue-text);
+  color: var(--team-blue-text);
 }
 
 .match-pick-vs {
   flex: none;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 12px;
   text-transform: uppercase;
 }
@@ -377,18 +388,20 @@
     top: 0;
     margin: -28px -32px -16px;
     padding: 28px 32px 16px;
-    background: var(--bg);
+    background: var(--surface-app);
     z-index: 10;
   }
 
   .logs-page .audit-layout {
     flex: none;
+    grid-template-columns: 1fr;
     grid-template-rows: none;
     align-items: start;
   }
 
   .logs-page .session-list {
-    overflow: visible;
+    max-height: 220px;
+    overflow-y: auto;
     padding-bottom: 0;
   }
 

@@ -1,4 +1,66 @@
 import { contextBridge, ipcRenderer } from 'electron';
+
+function readInitialTheme(): 'dark' | 'light' | null {
+  const prefix = '--osmaref-theme=';
+  for (const arg of process.argv) {
+    if (!arg.startsWith(prefix)) continue;
+    const value = arg.slice(prefix.length);
+    if (value === 'dark' || value === 'light') return value;
+  }
+  return null;
+}
+
+function applyInitialTheme(): void {
+  const initialTheme = readInitialTheme();
+  if (!initialTheme) return;
+
+  interface PreloadRoot {
+    dataset: Record<string, string | undefined>;
+  }
+  interface PreloadDocument {
+    documentElement: PreloadRoot | null;
+  }
+  interface PreloadObserver {
+    observe: (target: PreloadDocument, options: { childList: boolean }) => void;
+    disconnect: () => void;
+  }
+  interface PreloadGlobal {
+    document?: PreloadDocument;
+    MutationObserver?: new (callback: () => void) => PreloadObserver;
+    addEventListener?: (
+      type: string,
+      listener: () => void,
+      options?: { once?: boolean },
+    ) => void;
+  }
+
+  const g = globalThis as unknown as PreloadGlobal;
+  const doc = g.document;
+  if (!doc) return;
+  if (doc.documentElement) {
+    doc.documentElement.dataset.theme = initialTheme;
+    return;
+  }
+  if (!g.MutationObserver) return;
+  const observer = new g.MutationObserver(() => {
+    if (!doc.documentElement) return;
+    doc.documentElement.dataset.theme = initialTheme;
+    observer.disconnect();
+  });
+  observer.observe(doc, { childList: true });
+  g.addEventListener?.(
+    'DOMContentLoaded',
+    () => {
+      if (doc.documentElement && !doc.documentElement.dataset.theme) {
+        doc.documentElement.dataset.theme = initialTheme;
+      }
+      observer.disconnect();
+    },
+    { once: true },
+  );
+}
+
+applyInitialTheme();
 import {
   IPC,
   type ChatMessage,

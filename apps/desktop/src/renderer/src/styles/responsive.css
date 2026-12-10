@@ -2,12 +2,6 @@
  * responsive.css — Breakpoints. Keep them last so they override the layers above.
  */
 
-@media (max-width: 1280px) {
-  .workbench-grid {
-    grid-template-columns: 230px minmax(0, 1fr) 300px;
-  }
-}
-
 @media (max-width: 1180px) {
   .workspace-grid {
     grid-template-columns: 1fr;
@@ -19,39 +13,34 @@
     flex-wrap: wrap;
     padding: 0 0 10px;
     border-right: 0;
-    border-bottom: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .workspace-nav-item {
     width: auto;
   }
+
+  .flow-triggers > .trigger-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .flow-triggers > .trigger-row > select {
+    width: auto;
+    flex: 0 1 auto;
+  }
+
+  .flow-triggers > .trigger-row > input[type='number'] {
+    width: 60px;
+    flex: none;
+  }
 }
 
 @media (max-width: 1080px) {
-  .app {
+  .app:not(.workbench-mode) {
     grid-template-columns: 208px 1fr;
-  }
-
-  .app.workbench-mode {
-    grid-template-columns: 1fr;
-  }
-
-  .workbench-page {
-    height: auto;
-    overflow: auto;
-  }
-
-  .workbench-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .wb-column {
-    overflow: visible;
-  }
-
-  .chat,
-  .wb-split .chat {
-    height: 520px;
   }
 
   .management-layout {
@@ -61,13 +50,121 @@
   .management-sidebar {
     position: static;
     flex-direction: row;
-    gap: 24px;
+    flex-wrap: wrap;
+    gap: 12px 24px;
     padding: 0 0 12px;
     border-right: 0;
-    border-bottom: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .management-group {
     min-width: 150px;
+  }
+
+  .stage-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .slot-editor-list {
+    grid-template-columns:
+      max-content minmax(64px, 84px) minmax(84px, 110px) minmax(84px, 110px) minmax(0, 1fr)
+      var(--control-h);
+  }
+
+  .match-editor > .row:first-child {
+    flex-wrap: wrap;
+  }
+
+  .page-fill {
+    height: auto;
+    overflow: visible;
+  }
+
+  .page-fill .match-pick-section {
+    flex: none;
+  }
+
+  .page-fill .match-pick-list {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 960px) {
+  .app:not(.workbench-mode) {
+    grid-template-columns: 184px 1fr;
+  }
+
+  .sidebar {
+    padding: 16px 12px;
+    gap: 14px;
+  }
+
+  .page:not(.workbench-page) {
+    padding: 20px 20px 12px;
+  }
+
+  .settings-page .page-head,
+  .page.logs-page .page-head {
+    margin: -20px -20px -16px;
+    padding: 20px 20px 16px;
+  }
+
+  .login-irc {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .login-irc-actions {
+    grid-column: 1 / -1;
+  }
+
+  .webhook-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .webhook-row > .field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .timeline-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+
+  .timeline-row > :nth-child(3) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .timeline-row > :nth-child(4) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .log-line {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 8px;
+  }
+
+  .log-line > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .reference-list li {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 700px) {
+  .page-fill {
+    height: auto;
+    overflow: visible;
+  }
+
+  .page-fill .match-pick-section {
+    flex: none;
+  }
+
+  .page-fill .match-pick-list {
+    overflow: visible;
   }
 }

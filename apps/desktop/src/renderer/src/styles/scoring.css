@@ -51,21 +51,21 @@
 }
 
 .flat-team.red {
-  color: var(--red-text);
+  color: var(--team-red-text);
 }
 
 .flat-team.blue {
-  color: var(--blue-text);
+  color: var(--team-blue-text);
 }
 
 .flat-team.red.active {
-  border-color: var(--red-8);
-  background: var(--red-soft);
+  border-color: var(--team-red-strong);
+  background: var(--team-red-soft);
 }
 
 .flat-team.blue.active {
-  border-color: var(--blue-8);
-  background: var(--blue-soft);
+  border-color: var(--team-blue-strong);
+  background: var(--team-blue-soft);
 }
 
 .flat-score {
@@ -78,7 +78,7 @@
 .flat-dash {
   font-weight: 700;
   font-size: 1.6rem;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .flat-scoreboard.lobby {
@@ -95,7 +95,7 @@
 
 .score-action {
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -113,13 +113,13 @@
 
 .first-team-head, .first-team-row {
   display: grid;
-  grid-template-columns: 28px 1fr 130px;
+  grid-template-columns: 28px minmax(0, 1fr) 130px;
   gap: 8px;
   align-items: center;
 }
 
 .first-team-head {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -127,7 +127,7 @@
 
 .first-team-row {
   padding: 6px 0;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .result-history {
@@ -143,7 +143,7 @@
 }
 
 .result-history-item + .result-history-item {
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
   padding-top: 10px;
 }
 
@@ -174,7 +174,7 @@
 
 .result-score-meta {
   min-width: 48px;
-  color: var(--muted);
+  color: var(--text-muted);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -197,12 +197,12 @@
 
 .result-diff-winner.red,
 .team-card.red .team-card-name {
-  color: var(--red-text);
+  color: var(--team-red-text);
 }
 
 .result-diff-winner.blue,
 .team-card.blue .team-card-name {
-  color: var(--blue-text);
+  color: var(--team-blue-text);
 }
 
 .result-team-block {
@@ -214,20 +214,20 @@
 }
 
 .result-team-block.lobby-team {
-  border: 1px solid var(--line-soft);
-  background: var(--panel-2);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-control);
 }
 
 .result-team-block.red {
-  background: var(--red-soft);
+  background: var(--team-red-soft);
 }
 
 .result-team-block.blue {
-  background: var(--blue-soft);
+  background: var(--team-blue-soft);
 }
 
 .result-team-block .result-team-name {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 11px;
   font-weight: 700;
 }
@@ -243,9 +243,9 @@
   flex-direction: column;
   gap: 2px;
   padding: 8px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  background: var(--bg-soft);
+  background: var(--surface-subtle);
 }
 
 .team-card-head {
@@ -261,7 +261,7 @@
 
 .team-member {
   --button-bg: transparent;
-  --button-bg-hover: var(--panel-2);
+  --button-bg-hover: var(--surface-control);
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -269,13 +269,13 @@
   padding: 4px 6px;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--text);
+  color: var(--text-primary);
   font-size: 12px;
   text-align: left;
 }
 
 .team-member.captain {
-  color: var(--amber-text);
+  color: var(--warning-text);
 }
 
 .team-member-name {
@@ -285,7 +285,7 @@
 }
 
 .team-member-id {
-  color: var(--muted);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -316,12 +316,12 @@
 }
 
 .match-result-team.red {
-  color: var(--red-text);
+  color: var(--team-red-text);
   text-align: right;
 }
 
 .match-result-team.blue {
-  color: var(--blue-text);
+  color: var(--team-blue-text);
   text-align: left;
 }
 
@@ -346,7 +346,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 4px 2px;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--border-subtle);
   font-size: 0.86rem;
 }
 

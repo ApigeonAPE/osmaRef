@@ -13,8 +13,8 @@
   flex-direction: column;
   gap: 18px;
   padding: 20px 16px;
-  border-right: 1px solid var(--line-soft);
-  background: var(--bg-soft);
+  border-right: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
 }
 
 .brand {
@@ -42,10 +42,10 @@
 }
 
 .nav-item.active {
-  --button-bg-hover: var(--pink-soft);
-  background: var(--pink-soft);
-  border-color: var(--pink-border);
-  color: var(--pink-text);
+  --button-bg-hover: var(--accent-soft);
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
@@ -54,9 +54,9 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--surface-raised);
 }
 
 .status-row {
@@ -75,26 +75,26 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--mauve-8);
-  box-shadow: 0 0 0 3px var(--mauve-a3);
+  background: var(--border-strong);
+  box-shadow: 0 0 0 3px var(--neutral-soft);
 }
 
 .dot.connected {
-  background: var(--green);
+  background: var(--success-solid);
 }
 
 .dot.connecting, .dot.reconnecting {
-  background: var(--amber);
+  background: var(--warning-solid);
   animation: pulse 1.4s infinite;
 }
 
 .dot.error {
-  background: var(--red);
+  background: var(--danger-solid);
 }
 
 .sidebar-user {
   --button-bg: transparent;
-  --button-bg-hover: var(--mauve-a3);
+  --button-bg-hover: var(--neutral-soft);
   margin-top: auto;
   display: flex;
   gap: 10px;
@@ -103,7 +103,7 @@
   height: auto;
   padding: 12px;
   border: 0;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
   border-radius: 0;
   color: inherit;
   text-align: left;
@@ -123,9 +123,9 @@
   height: 30px;
   flex: none;
   display: block;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-default);
   border-radius: 50%;
-  background: var(--panel-2);
+  background: var(--surface-control);
   object-fit: cover;
 }
 
@@ -138,7 +138,7 @@
   content: '';
   width: 16px;
   height: 16px;
-  background-color: var(--muted);
+  background-color: var(--text-muted);
   -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_contacts_filled.svg') center / contain no-repeat;
   mask: url('@assets/HarmonyOS_Icons/ic_public_contacts_filled.svg') center / contain no-repeat;
 }
@@ -146,7 +146,7 @@
 .sidebar-login {
   font-size: 13px;
   font-weight: 700;
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .main {
@@ -165,7 +165,8 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
 }
 
 .settings-page .page-head {
@@ -174,7 +175,7 @@
   z-index: 10;
   margin: -28px -32px -16px;
   padding: 28px 32px 16px;
-  background: var(--bg);
+  background: var(--surface-app);
 }
 
 .page-head h1 {

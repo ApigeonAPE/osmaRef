@@ -1,0 +1,108 @@
+/*
+ * light.css: light theme. Mirrors every semantic token in dark.css in the
+ * exact same order.
+ */
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* surface */
+  --surface-app: var(--light-mauve-3);
+  --surface-subtle: var(--light-mauve-4);
+  --surface-raised: var(--light-mauve-2);
+  --surface-control: var(--light-mauve-4);
+  --surface-control-hover: var(--light-mauve-5);
+
+  /* text */
+  --text-primary: var(--light-mauve-12);
+  --text-muted: var(--light-mauve-11);
+  --text-subtle: var(--light-mauve-a9);
+  --text-on-accent: var(--light-mauve-12);
+  --text-on-solid: var(--white-a12);
+  --text-on-media-muted: var(--white-a11);
+  --text-on-danger: var(--white-a12);
+  --text-on-success: var(--light-mauve-12);
+  --text-on-warning: var(--light-mauve-12);
+  --text-on-info: var(--white-a12);
+
+  /* border */
+  --border-subtle: var(--light-mauve-6);
+  --border-default: var(--light-mauve-7);
+  --border-strong: var(--light-mauve-8);
+
+  /* accent (default: pink) */
+  --accent-solid: var(--light-pink-9);
+  --accent-solid-hover: var(--light-pink-10);
+  --accent-text: var(--light-pink-11);
+  --accent-soft: var(--light-pink-a3);
+  --accent-soft-hover: var(--light-pink-a4);
+  --accent-surface: var(--light-pink-4);
+  --border-accent: var(--light-pink-a6);
+  --ring-accent: var(--light-pink-a4);
+  --ring-danger: var(--light-red-a4);
+
+  /* danger */
+  --danger-solid: var(--light-red-9);
+  --danger-solid-hover: var(--light-red-10);
+  --danger-text: var(--light-red-11);
+  --danger-soft: var(--light-red-a3);
+  --danger-subtle-bg: var(--light-red-a2);
+  --border-danger: var(--light-red-a6);
+
+  /* success */
+  --success-solid: var(--light-green-9);
+  --success-solid-hover: var(--light-green-10);
+  --success-text: var(--light-green-11);
+  --success-soft: var(--light-green-a3);
+  --border-success: var(--light-green-a6);
+  --border-success-strong: var(--light-green-7);
+
+  /* warning */
+  --warning-solid: var(--light-amber-9);
+  --warning-solid-hover: var(--light-amber-10);
+  --warning-text: var(--light-amber-11);
+  --warning-soft: var(--light-amber-a3);
+  --border-warning: var(--light-amber-a6);
+  --border-warning-strong: var(--light-amber-7);
+
+  /* info */
+  --info-solid: var(--light-blue-9);
+  --info-solid-hover: var(--light-blue-10);
+  --info-text: var(--light-blue-11);
+  --info-soft: var(--light-blue-a3);
+  --border-info: var(--light-blue-a6);
+
+  /* team */
+  --team-red-solid: var(--light-red-9);
+  --team-red-strong: var(--light-red-8);
+  --team-red-text: var(--light-red-11);
+  --team-red-soft: var(--light-red-a3);
+  --team-red-border: var(--light-red-a6);
+  --team-blue-solid: var(--light-blue-9);
+  --team-blue-strong: var(--light-blue-8);
+  --team-blue-text: var(--light-blue-11);
+  --team-blue-soft: var(--light-blue-a3);
+  --team-blue-border: var(--light-blue-a6);
+
+  /* toast: fixed three-state palette, no user configuration */
+  --toast-error-bg: var(--light-red-3);
+  --toast-error-border: var(--light-red-6);
+  --toast-error-text: var(--light-red-12);
+  --toast-info-bg: var(--light-blue-3);
+  --toast-info-border: var(--light-blue-6);
+  --toast-info-text: var(--light-blue-12);
+  --toast-success-bg: var(--light-green-3);
+  --toast-success-border: var(--light-green-6);
+  --toast-success-text: var(--light-green-12);
+
+  /* neutral, overlay, shadow */
+  --neutral-soft: var(--light-mauve-a3);
+  --neutral-soft-hover: var(--light-mauve-a4);
+  --neutral-strong: var(--light-mauve-a7);
+  --scrim-modal: var(--black-a6);
+  --scrim-media: var(--black-a5);
+  --scrim-cover: color-mix(in srgb, var(--dark-mauve-6) 50%, transparent);
+  --shadow: var(--black-a6);
+  --text-shadow-media: var(--black-a10);
+  --scrollbar-thumb: var(--light-mauve-a8);
+  --scrollbar-thumb-hover: var(--light-mauve-a10);
+}

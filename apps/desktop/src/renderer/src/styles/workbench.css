@@ -41,7 +41,7 @@
 }
 
 .room-channel-label {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -76,7 +76,7 @@
   width: 1px;
   height: 13px;
   flex: none;
-  background: var(--line);
+  background: var(--border-default);
 }
 
 .quick-mode {
@@ -88,15 +88,15 @@
 .quick-mode button {
   height: var(--control-h-lg);
   padding: 0 10px;
-  border: 1px solid var(--line);
-  color: var(--text);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
   font-weight: 700;
 }
 
 .quick-mode button.active {
-  --button-bg-hover: var(--pink-soft);
-  border-color: var(--pink-border);
-  background: var(--pink-soft);
+  --button-bg-hover: var(--accent-soft);
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
 }
 
 .join-row {
@@ -132,7 +132,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--mauve-a9);
+  color: var(--text-subtle);
   font-size: 14px;
   line-height: 1;
   letter-spacing: 1px;
@@ -151,7 +151,7 @@
   top: 0;
   bottom: 0;
   width: 6px;
-  background: var(--mauve-a4);
+  background: var(--neutral-soft-hover);
 }
 
 .column-resizer::after,
@@ -175,21 +175,21 @@
   top: 50%;
   height: 8px;
   transform: translateY(-50%);
-  background: var(--mauve-a4);
+  background: var(--neutral-soft-hover);
 }
 
 .column-resizer:hover,
 .column-resizer.active,
 .row-resizer:hover,
 .row-resizer.active {
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .column-resizer:hover::before,
 .column-resizer.active::before,
 .row-resizer:hover::before,
 .row-resizer.active::before {
-  background: var(--mauve-a7);
+  background: var(--neutral-strong);
 }
 
 .wb-column {
@@ -243,7 +243,7 @@
 }
 
 .workbench-page .card + .card:not(.playlist-panel) {
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
   padding-top: 10px;
 }
 
@@ -316,14 +316,14 @@
   overflow: hidden;
   text-align: left;
   padding: 8px 10px;
-  border: 1px solid var(--line-soft);
-  color: var(--text);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
 }
 
 .room-list-item.active {
-  --button-bg-hover: var(--pink-soft-hover);
-  border-color: var(--pink-border);
-  background: var(--pink-soft);
+  --button-bg-hover: var(--accent-soft-hover);
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
 }
 
 .room-list-name,
@@ -376,6 +376,7 @@ input.compact-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
 }
@@ -392,7 +393,10 @@ input.compact-input {
 }
 
 .pool-head-actions .pool-search {
-  width: 150px;
+  flex: 1 1 100px;
+  min-width: 90px;
+  max-width: 160px;
+  width: auto;
 }
 
 .wb-statusbar {
@@ -403,9 +407,9 @@ input.compact-input {
   justify-content: space-between;
   gap: 12px;
   padding: 0 8px;
-  border-top: 1px solid var(--line-soft);
-  background: var(--bg-soft);
-  color: var(--muted);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
   font-size: 12px;
   line-height: 1;
   user-select: none;
@@ -421,10 +425,12 @@ input.compact-input {
 
 .wb-status-group.right {
   justify-content: flex-end;
+  overflow: hidden;
 }
 
 .wb-status-anchor {
   position: relative;
+  flex: none;
   display: inline-flex;
   align-items: center;
   height: 100%;
@@ -436,13 +442,13 @@ input.compact-input {
 }
 
 .wb-status-dots.active {
-  background: var(--mauve-a4);
+  background: var(--neutral-soft-hover);
 }
 
 .wb-status-dots .dot {
   width: 7px;
   height: 7px;
-  box-shadow: 0 0 0 2px var(--mauve-a3);
+  box-shadow: 0 0 0 2px var(--neutral-soft);
 }
 
 .wb-status-popover {
@@ -456,10 +462,10 @@ input.compact-input {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius);
-  background: var(--panel);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--text-primary);
   box-shadow: 0 8px 24px var(--shadow);
   user-select: text;
 }
@@ -472,7 +478,7 @@ input.compact-input {
 
 .wb-status-popover-detail {
   padding-left: 18px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 11px;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -489,14 +495,14 @@ input.compact-input {
 
 .wb-status-btn {
   --button-bg: transparent;
-  --button-bg-hover: var(--mauve-a3);
+  --button-bg-hover: var(--neutral-soft);
   border: 0;
   border-radius: 0;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .wb-status-btn:hover:not(:disabled) {
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .wb-status-btn:active:not(:disabled) {
@@ -504,12 +510,34 @@ input.compact-input {
 }
 
 .wb-status-room {
+  min-width: 0;
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wb-status-user {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+[data-accent-statusbar='true'] .wb-statusbar {
+  border-top-color: transparent;
+  background: var(--accent-solid);
+  color: var(--text-on-accent);
+}
+
+[data-accent-statusbar='true'] .wb-statusbar .wb-status-btn {
+  --button-bg-hover: var(--accent-solid-hover);
+  color: var(--text-on-accent);
+}
+
+[data-accent-statusbar='true'] .wb-statusbar .wb-status-btn:hover:not(:disabled) {
+  color: var(--text-on-accent);
+}
+
+[data-accent-statusbar='true'] .wb-statusbar .wb-status-dots.active {
+  background: var(--accent-solid-hover);
 }
 
 .wb-status-clock {
