@@ -24,7 +24,7 @@ Currently only support Windows. May support mac and linux soon. (Not until I rel
 5. Create or import a tournament.
 6. Handle the refereeing.
 
-## Specical thanks
+## Special thanks
 
 Helping with test: [natsume umi](https://osu.ppy.sh/users/17069002), [LinRa Tsukasa](https://osu.ppy.sh/users/30431253), [AkizukiKanna225](https://osu.ppy.sh/users/32739668), [COOLEST](https://osu.ppy.sh/users/37953028), [Cornet](https://osu.ppy.sh/users/18468376). <3 u guys
 
