@@ -25,7 +25,7 @@ async function readReleaseNotes() {
   if (!match) return null;
   const start = match.index + match[0].length;
   const rest = content.slice(start);
-  const nextHeading = /^##\s+/m.exec(rest);
+  const nextHeading = /^##\s+\[?v?\d+\.\d+\.\d+/m.exec(rest);
   const section = (nextHeading ? rest.slice(0, nextHeading.index) : rest).trim();
   return section.length > 0 ? section : null;
 }

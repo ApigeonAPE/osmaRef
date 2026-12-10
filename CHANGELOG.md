@@ -4,7 +4,7 @@
 
 * Change between light theme and dark theme
 * Support mac
-* Taskbar in wrokbench page
+* Taskbar in workbench page
 
 ## Other changes:
 
