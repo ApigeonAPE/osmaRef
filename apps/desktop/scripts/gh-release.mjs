@@ -150,6 +150,7 @@ if (mode === "ensure") {
   if (!release) {
     throw new Error(`release ${tag} not found`);
   }
+  await verifyReleaseTarget(release);
   const full = await request("GET", `${api}/releases/${release.id}`);
   const existingAssets = full.assets ?? [];
   const uploadBase = full.upload_url.replace(/\{[^}]*\}$/, "");

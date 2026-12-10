@@ -6,13 +6,19 @@ import { DEFAULT_SETTINGS } from '@osmaref/contracts';
 import { ServerClient } from '../apps/desktop/src/main/server-client';
 import { TokenVault, type OAuthTokenSet } from '../apps/desktop/src/main/token-vault';
 
-const { encrypt } = vi.hoisted(() => ({ encrypt: vi.fn<(value: string) => Promise<Buffer>>() }));
+const { encrypt, openExternal } = vi.hoisted(() => ({
+  encrypt: vi.fn<(value: string) => Promise<Buffer>>(),
+  openExternal: vi.fn<(url: string) => Promise<void>>(),
+}));
 vi.mock('electron', () => ({
-  shell: {},
+  shell: { openExternal },
   safeStorage: { isAsyncEncryptionAvailable: async () => true, encryptStringAsync: encrypt },
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  openExternal.mockReset();
+});
 
 const expiredTokens: OAuthTokenSet = {
   accessToken: 'expired',
@@ -69,4 +75,25 @@ it('does not recreate the token file after logout during encryption', async () =
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it('cancels login requested before /auth/osu/start resolves', async () => {
+  let resolveStart!: (response: Response) => void;
+  const startResponse = new Promise<Response>((resolve) => { resolveStart = resolve; });
+  vi.stubGlobal('fetch', vi.fn(() => startResponse));
+  const client = new ServerClient({
+    getSettings: () => DEFAULT_SETTINGS,
+    getTokens: () => null,
+    setTokens: () => undefined,
+  });
+
+  const pending = client.login();
+  client.cancelLogin();
+  resolveStart(Response.json({
+    authorizeUrl: 'https://osu.ppy.sh/oauth/authorize',
+    expiresAt: new Date(Date.now() + 300_000).toISOString(),
+  }));
+
+  await expect(pending).rejects.toThrow('login cancelled');
+  expect(openExternal).not.toHaveBeenCalled();
 });

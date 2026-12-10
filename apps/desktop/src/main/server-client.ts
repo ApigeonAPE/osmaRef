@@ -76,65 +76,75 @@ export class ServerClient {
 
   private async runLogin(): Promise<ServerStatus> {
     const revision = this.authRevision;
+    const controller = new AbortController();
+    this.loginAbort = controller;
     const attemptId = randomBytes(18).toString('base64url');
     const attemptSecret = randomBytes(48).toString('base64url');
     this.diag('info', 'auth', `login started at ${this.baseUrl}`);
 
-    const started = await this.request<{ authorizeUrl: string; expiresAt: string }>(
-      '/auth/osu/start',
-      { method: 'POST', body: { attemptId, attemptSecret } },
-    );
+    try {
+      const started = await this.request<{ authorizeUrl: string; expiresAt: string }>(
+        '/auth/osu/start',
+        {
+          method: 'POST',
+          body: { attemptId, attemptSecret },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+        },
+      );
 
-    if (revision !== this.authRevision) throw new Error('login cancelled');
-    const controller = new AbortController();
-    this.loginAbort = controller;
-    await shell.openExternal(started.authorizeUrl);
-    const deadline = Date.now() + 10 * 60 * 1000;
+      if (controller.signal.aborted || revision !== this.authRevision) {
+        throw new Error('login cancelled');
+      }
+      await shell.openExternal(started.authorizeUrl);
+      const deadline = Date.now() + 10 * 60 * 1000;
 
-    while (Date.now() < deadline) {
-      if (controller.signal.aborted) throw new Error('login cancelled');
-      const poll = await this.request<
-        | { status: 'pending' }
-        | {
-            status: 'complete';
-            accessToken: string;
-            refreshToken: string;
-            expiresAt: string;
-            user: { userId: number; username: string };
+      while (Date.now() < deadline) {
+        if (controller.signal.aborted) throw new Error('login cancelled');
+        const poll = await this.request<
+          | { status: 'pending' }
+          | {
+              status: 'complete';
+              accessToken: string;
+              refreshToken: string;
+              expiresAt: string;
+              user: { userId: number; username: string };
+            }
+          | { status: 'expired' | 'unknown' }
+          | { status: 'error'; message: string }
+        >('/auth/desktop/poll', {
+          method: 'POST',
+          body: { attemptId, attemptSecret },
+          signal: controller.signal,
+        });
+
+        if (poll.status === 'complete') {
+          const tokens: OAuthTokenSet = {
+            accessToken: poll.accessToken,
+            refreshToken: poll.refreshToken,
+            expiresAt: Date.parse(poll.expiresAt),
+            userId: poll.user.userId,
+            username: poll.user.username,
+          };
+          if (controller.signal.aborted || revision !== this.authRevision) {
+            throw new Error('login cancelled');
           }
-        | { status: 'expired' | 'unknown' }
-        | { status: 'error'; message: string }
-      >('/auth/desktop/poll', {
-        method: 'POST',
-        body: { attemptId, attemptSecret },
-        signal: controller.signal,
-      });
-
-      if (poll.status === 'complete') {
-        const tokens: OAuthTokenSet = {
-          accessToken: poll.accessToken,
-          refreshToken: poll.refreshToken,
-          expiresAt: Date.parse(poll.expiresAt),
-          userId: poll.user.userId,
-          username: poll.user.username,
-        };
-        if (controller.signal.aborted || revision !== this.authRevision) {
-          throw new Error('login cancelled');
+          const signedInRevision = ++this.authRevision;
+          this.refreshTask = null;
+          await this.deps.setTokens(tokens);
+          return signedInRevision === this.authRevision ? this.toStatus(tokens) : this.anonymous();
         }
-        const signedInRevision = ++this.authRevision;
-        this.refreshTask = null;
-        await this.deps.setTokens(tokens);
-        return signedInRevision === this.authRevision ? this.toStatus(tokens) : this.anonymous();
+        if (poll.status === 'expired' || poll.status === 'unknown') {
+          throw new Error('the login attempt expired; try again');
+        }
+        if (poll.status === 'error') {
+          throw new Error(poll.message);
+        }
+        await delay(1500);
       }
-      if (poll.status === 'expired' || poll.status === 'unknown') {
-        throw new Error('the login attempt expired; try again');
-      }
-      if (poll.status === 'error') {
-        throw new Error(poll.message);
-      }
-      await delay(1500);
+      throw new Error('login timed out');
+    } finally {
+      if (this.loginAbort === controller) this.loginAbort = null;
     }
-    throw new Error('login timed out');
   }
 
   cancelLogin(): void {
