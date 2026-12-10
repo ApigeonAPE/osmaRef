@@ -21,13 +21,13 @@
 .team-editor,
 .group-editor,
 .match-editor {
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: var(--bg-soft);
+  background: var(--surface-subtle);
 }
 
 .flow-card {
@@ -48,7 +48,7 @@
 
 .flow-card .drag-handle {
   cursor: grab;
-  color: var(--muted);
+  color: var(--text-muted);
   user-select: none;
   letter-spacing: -2px;
 }
@@ -62,13 +62,13 @@
 }
 
 .flow-card > .row.drag-over {
-  outline: 1px dashed var(--pink-border);
+  outline: 1px dashed var(--border-accent);
   outline-offset: 2px;
 }
 
 .flow-card > .panel-head > .flow-summary {
   margin-right: auto;
-  color: var(--text);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -77,7 +77,7 @@
   flex-direction: column;
   gap: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .flow-triggers > .trigger-row {
@@ -134,7 +134,7 @@
   position: sticky;
   top: 86px;
   padding-right: 10px;
-  border-right: 1px solid var(--line-soft);
+  border-right: 1px solid var(--border-subtle);
 }
 
 .workspace-nav-item,
@@ -143,7 +143,7 @@
   width: 100%;
   text-align: left;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .workspace-nav-item {
@@ -152,18 +152,18 @@
 
 .workspace-nav-item:hover:not(:disabled):not(.active),
 .management-item:hover:not(:disabled):not(.active) {
-  color: var(--text);
-  background: var(--panel-2);
+  color: var(--text-primary);
+  background: var(--surface-control);
 }
 
 .workspace-nav-item.active,
 .management-item.active,
 .tournament-item.active,
 .team-toggle.active {
-  --button-bg-hover: var(--pink-soft);
-  color: var(--text);
-  background: var(--pink-soft);
-  border-color: var(--pink-border);
+  --button-bg-hover: var(--accent-soft);
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
 }
 
 .workspace-nav-item.active {
@@ -175,7 +175,7 @@
   flex-wrap: wrap;
   gap: 6px;
   padding-top: 10px;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .tournament-list {
@@ -199,7 +199,7 @@
 }
 
 .tournament-item:hover:not(.active) {
-  background: var(--panel-2);
+  background: var(--surface-control);
 }
 
 .tournament-item .list-name {
@@ -222,7 +222,7 @@
   flex-direction: column;
   gap: 16px;
   padding-right: 14px;
-  border-right: 1px solid var(--line-soft);
+  border-right: 1px solid var(--border-subtle);
 }
 
 .management-group {
@@ -236,7 +236,7 @@
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .management-item {
@@ -249,15 +249,15 @@
 
 .management-count {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .management-content {
   min-width: 0;
   padding: 16px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-soft);
+  background: var(--surface-subtle);
 }
 
 .page.tournaments-page:not(.detail-page) {
@@ -362,7 +362,7 @@
   content: '';
   width: 16px;
   height: 16px;
-  background-color: var(--muted);
+  background-color: var(--text-muted);
   -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
 }
@@ -377,16 +377,16 @@
 
 .mayumi-delete::before {
   --icon: url('@assets/HarmonyOS_Icons/ic_public_delete.svg');
-  background-color: var(--red-text);
+  background-color: var(--danger-text);
 }
 
 .mayumi-download:hover:not(:disabled)::before,
 .mayumi-refresh:hover:not(:disabled)::before {
-  background-color: var(--text);
+  background-color: var(--text-primary);
 }
 
 .mayumi-delete:hover:not(:disabled)::before {
-  background-color: var(--red);
+  background-color: var(--danger-solid);
 }
 
 .mayumi-item.loading {
@@ -400,7 +400,7 @@
   bottom: 0;
   width: calc(40% + 24px);
   height: 2px;
-  background: var(--pink);
+  background: var(--accent-solid);
   animation: mayumi-track 1100ms linear infinite;
 }
 
@@ -414,9 +414,9 @@
 }
 
 :where(.management-content) .tournament-item {
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  background: var(--panel);
+  background: var(--surface-raised);
 }
 
 .detail-head {
@@ -488,24 +488,24 @@
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
   font-size: 12px;
-  background: var(--panel-2);
+  background: var(--surface-control);
 }
 
 .member-remove {
   --button-bg: transparent;
   --button-bg-hover: transparent;
   border: 0;
-  color: var(--muted);
+  color: var(--text-muted);
   padding: 0 2px;
   height: auto;
   line-height: 1;
 }
 
 .member-remove:hover {
-  color: var(--red-text);
+  color: var(--danger-text);
 }
 
 .member-chips .compact-input {
@@ -514,13 +514,13 @@
 
 .team-toggle {
   --button-bg: transparent;
-  --button-bg-hover: var(--panel-2);
+  --button-bg-hover: var(--surface-control);
   height: var(--control-h-sm);
   font-size: 12px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  color: var(--muted);
+  border: 1px solid var(--border-default);
+  color: var(--text-muted);
 }
 
 .slot-editor-list {
@@ -548,11 +548,11 @@
 
 .slot-editor > input[aria-invalid='true'],
 .slot-editor > input[aria-invalid='true']:focus {
-  border-color: var(--red);
-  background: var(--red-a2);
+  border-color: var(--danger-solid);
+  background: var(--danger-subtle-bg);
   box-shadow:
-    0 0 0 3px var(--red-a4),
-    0 0 16px 0 var(--red-border);
+    0 0 0 3px var(--ring-danger),
+    0 0 16px 0 var(--border-danger);
 }
 
 .slot-editor > button {
@@ -607,7 +607,7 @@
 }
 
 .match-summary-row .match-number {
-  color: var(--muted);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -618,12 +618,12 @@
 }
 
 .match-summary-row .match-team.red {
-  color: var(--red-text);
+  color: var(--team-red-text);
   text-align: right;
 }
 
 .match-summary-row .match-team.blue {
-  color: var(--blue-text);
+  color: var(--team-blue-text);
 }
 
 .match-summary-row .match-score {
@@ -659,7 +659,7 @@
   flex-direction: column;
   gap: 6px;
   padding-top: 8px;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .automation-group-head {
@@ -668,7 +668,7 @@
 
 .automation-timing {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .automation-result-label {
@@ -693,7 +693,7 @@
 }
 
 .reference-list code {
-  color: var(--pink-text);
+  color: var(--accent-text);
 }
 
 .mp-links {
@@ -715,12 +715,12 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .mp-link-item.active {
-  color: var(--pink-text);
+  color: var(--accent-text);
 }
 
 .mp-link-open {
@@ -736,11 +736,11 @@
 }
 
 .mp-link-open:hover {
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .mp-link-active {
-  color: var(--pink-text);
+  color: var(--accent-text);
 }
 
 .mp-link-remove {
@@ -749,12 +749,12 @@
   height: auto;
   padding: 0 2px;
   border: 0;
-  color: var(--muted);
+  color: var(--text-muted);
   line-height: 1;
 }
 
 .mp-link-remove:hover {
-  color: var(--red-text);
+  color: var(--danger-text);
 }
 
 .mp-link-add {

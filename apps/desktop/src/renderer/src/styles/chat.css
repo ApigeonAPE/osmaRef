@@ -18,7 +18,7 @@
   flex-direction: column;
   gap: 6px;
   border-radius: var(--radius-sm);
-  background: var(--bg-soft);
+  background: var(--surface-subtle);
 }
 
 .chat-line {
@@ -31,13 +31,13 @@
 }
 
 .chat-time {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 0.82em;
   flex: none;
 }
 
 .chat-author {
-  color: var(--text);
+  color: var(--text-primary);
   font-weight: 700;
   flex: none;
 }
@@ -49,13 +49,13 @@
 }
 
 .chat-line.self {
-  background: var(--pink-soft);
+  background: var(--accent-soft);
 }
 
 .chat-line.system,
 .chat-line.bot {
-  color: var(--amber-text);
-  background: var(--amber-soft);
+  color: var(--warning-text);
+  background: var(--warning-soft);
 }
 
 .chat-line.system {
@@ -74,21 +74,21 @@
 }
 
 .chat-link {
-  color: var(--blue-text);
+  color: var(--info-text);
   text-decoration: underline;
   cursor: pointer;
 }
 
 .chat-slot {
-  --button-bg: var(--pink-soft);
-  --button-bg-hover: var(--pink-soft-hover);
+  --button-bg: var(--accent-soft);
+  --button-bg-hover: var(--accent-soft-hover);
   display: inline-flex;
   align-items: center;
   height: auto;
   padding: 0 4px;
-  border: 1px solid var(--pink-border);
+  border: 1px solid var(--border-accent);
   border-radius: var(--radius-xs);
-  color: var(--pink-text);
+  color: var(--accent-text);
   font-weight: 700;
   line-height: inherit;
   text-transform: uppercase;

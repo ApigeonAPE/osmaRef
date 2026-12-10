@@ -1,0 +1,136 @@
+/*
+ * accents.css: non-default accents. Default pink lives in dark.css and light.css.
+ */
+
+[data-accent='purple'] {
+  --accent-solid: var(--dark-purple-9);
+  --accent-solid-hover: var(--dark-purple-10);
+  --accent-text: var(--dark-purple-11);
+  --accent-soft: var(--dark-purple-a3);
+  --accent-soft-hover: var(--dark-purple-a4);
+  --border-accent: var(--dark-purple-a6);
+  --ring-accent: var(--dark-purple-a4);
+  --text-on-accent: var(--white-a12);
+}
+
+[data-theme='light'][data-accent='purple'] {
+  --accent-solid: var(--light-purple-9);
+  --accent-solid-hover: var(--light-purple-10);
+  --accent-text: var(--light-purple-11);
+  --accent-soft: var(--light-purple-a3);
+  --accent-soft-hover: var(--light-purple-a4);
+  --border-accent: var(--light-purple-a6);
+  --ring-accent: var(--light-purple-a4);
+  --text-on-accent: var(--white-a12);
+}
+
+[data-accent='blue'] {
+  --accent-solid: var(--dark-blue-9);
+  --accent-solid-hover: var(--dark-blue-10);
+  --accent-text: var(--dark-blue-11);
+  --accent-soft: var(--dark-blue-a3);
+  --accent-soft-hover: var(--dark-blue-a4);
+  --border-accent: var(--dark-blue-a6);
+  --ring-accent: var(--dark-blue-a4);
+  --text-on-accent: var(--dark-mauve-1);
+}
+
+[data-theme='light'][data-accent='blue'] {
+  --accent-solid: var(--light-blue-9);
+  --accent-solid-hover: var(--light-blue-10);
+  --accent-text: var(--light-blue-11);
+  --accent-soft: var(--light-blue-a3);
+  --accent-soft-hover: var(--light-blue-a4);
+  --border-accent: var(--light-blue-a6);
+  --ring-accent: var(--light-blue-a4);
+  --text-on-accent: var(--light-mauve-12);
+}
+
+[data-accent='green'] {
+  --accent-solid: var(--dark-green-9);
+  --accent-solid-hover: var(--dark-green-10);
+  --accent-text: var(--dark-green-11);
+  --accent-soft: var(--dark-green-a3);
+  --accent-soft-hover: var(--dark-green-a4);
+  --border-accent: var(--dark-green-a6);
+  --ring-accent: var(--dark-green-a4);
+  --text-on-accent: var(--dark-mauve-1);
+}
+
+[data-theme='light'][data-accent='green'] {
+  --accent-solid: var(--light-green-9);
+  --accent-solid-hover: var(--light-green-10);
+  --accent-text: var(--light-green-11);
+  --accent-soft: var(--light-green-a3);
+  --accent-soft-hover: var(--light-green-a4);
+  --border-accent: var(--light-green-a6);
+  --ring-accent: var(--light-green-a4);
+  --text-on-accent: var(--light-mauve-12);
+}
+
+[data-accent='orange'] {
+  --accent-solid: var(--dark-orange-9);
+  --accent-solid-hover: var(--dark-orange-10);
+  --accent-text: var(--dark-orange-11);
+  --accent-soft: var(--dark-orange-a3);
+  --accent-soft-hover: var(--dark-orange-a4);
+  --border-accent: var(--dark-orange-a6);
+  --ring-accent: var(--dark-orange-a4);
+  --text-on-accent: var(--dark-mauve-1);
+}
+
+[data-theme='light'][data-accent='orange'] {
+  --accent-solid: var(--light-orange-9);
+  --accent-solid-hover: var(--light-orange-10);
+  --accent-text: var(--light-orange-11);
+  --accent-soft: var(--light-orange-a3);
+  --accent-soft-hover: var(--light-orange-a4);
+  --border-accent: var(--light-orange-a6);
+  --ring-accent: var(--light-orange-a4);
+  --text-on-accent: var(--light-mauve-12);
+}
+
+[data-accent='teal'] {
+  --accent-solid: var(--dark-teal-9);
+  --accent-solid-hover: var(--dark-teal-10);
+  --accent-text: var(--dark-teal-11);
+  --accent-soft: var(--dark-teal-a3);
+  --accent-soft-hover: var(--dark-teal-a4);
+  --border-accent: var(--dark-teal-a6);
+  --ring-accent: var(--dark-teal-a4);
+  --text-on-accent: var(--dark-mauve-1);
+}
+
+[data-theme='light'][data-accent='teal'] {
+  --accent-solid: var(--light-teal-9);
+  --accent-solid-hover: var(--light-teal-10);
+  --accent-text: var(--light-teal-11);
+  --accent-soft: var(--light-teal-a3);
+  --accent-soft-hover: var(--light-teal-a4);
+  --border-accent: var(--light-teal-a6);
+  --ring-accent: var(--light-teal-a4);
+  --text-on-accent: var(--light-mauve-12);
+}
+
+/* Exception: non-Radix accent matching VS Code Quiet Light (#715596). */
+[data-accent='quiet-light'] {
+  --accent-solid: #715596;
+  --accent-solid-hover: #8163a8;
+  --accent-text: #b79fd8;
+  --accent-soft: rgba(113, 85, 150, 0.22);
+  --accent-soft-hover: rgba(113, 85, 150, 0.32);
+  --border-accent: rgba(151, 105, 220, 0.45);
+  --ring-accent: rgba(151, 105, 220, 0.3);
+  --text-on-accent: var(--white-a12);
+}
+
+[data-theme='light'][data-accent='quiet-light'] {
+  --accent-solid: #715596;
+  --accent-solid-hover: #634886;
+  --accent-text: #5d437f;
+  --accent-soft: rgba(113, 85, 150, 0.12);
+  --accent-soft-hover: rgba(113, 85, 150, 0.18);
+  --border-accent: rgba(113, 85, 150, 0.35);
+  --ring-accent: rgba(113, 85, 150, 0.25);
+  --text-on-accent: var(--white-a12);
+}

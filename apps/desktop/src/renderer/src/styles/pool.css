@@ -55,8 +55,8 @@
   gap: 8px;
   flex: none;
   padding: 8px 12px;
-  background: var(--bg-soft);
-  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .playlist-add input {
@@ -89,18 +89,18 @@
 
 .freestyle-toggle {
   height: var(--control-h-lg);
-  border: 1px solid var(--line);
-  color: var(--text);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
   padding: 0 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
 
 .freestyle-toggle.active {
-  --button-bg: var(--amber);
-  --button-bg-hover: var(--amber-hover);
+  --button-bg: var(--warning-solid);
+  --button-bg-hover: var(--warning-solid-hover);
   border-color: transparent;
-  color: var(--on-accent);
+  color: var(--text-on-accent);
 }
 
 .mod-selector-grid {
@@ -114,9 +114,9 @@
 }
 
 .mod-selector-button {
-  --button-bg-hover: var(--pink-soft);
-  border: 1px solid var(--line);
-  color: var(--text);
+  --button-bg-hover: var(--accent-soft);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
   padding: 0;
   font-weight: 700;
   font-size: 0.8rem;
@@ -124,22 +124,22 @@
 }
 
 .mod-selector-button:hover:not(:disabled) {
-  border-color: var(--pink-border);
-  color: var(--text);
+  border-color: var(--border-accent);
+  color: var(--text-primary);
 }
 
 .mod-selector-button.forced {
-  --button-bg: var(--red);
-  --button-bg-hover: var(--red-hover);
+  --button-bg: var(--danger-solid);
+  --button-bg-hover: var(--danger-solid-hover);
   border-color: transparent;
-  color: var(--on-solid);
+  color: var(--text-on-solid);
 }
 
 .mod-selector-button.allowed {
-  --button-bg: var(--green);
-  --button-bg-hover: var(--green-hover);
+  --button-bg: var(--success-solid);
+  --button-bg-hover: var(--success-solid-hover);
   border-color: transparent;
-  color: var(--on-accent);
+  color: var(--text-on-accent);
 }
 
 .playlist-remove {
@@ -185,7 +185,7 @@
   gap: 4px;
   justify-content: flex-end;
   max-width: 280px;
-  color: var(--green-text);
+  color: var(--success-text);
 }
 
 .beatmap-title {
@@ -197,17 +197,17 @@
 
 .beatmap-state {
   margin-left: 6px;
-  color: var(--amber-text);
+  color: var(--warning-text);
   font-size: 0.7rem;
 }
 
 .beatmap-state.missing {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .beatmap-meta {
   width: 100%;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 0.76rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -220,8 +220,8 @@
   margin-right: 6px;
   padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background: var(--pink-soft);
-  color: var(--pink-text);
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-size: 0.74rem;
   font-weight: 700;
 }
@@ -240,9 +240,9 @@
   gap: 10px;
   align-items: center;
   padding: 7px 10px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  background: var(--panel);
+  background: var(--surface-raised);
   overflow: hidden;
 }
 
@@ -272,7 +272,7 @@
 }
 
 .pool-row.actionable:hover {
-  background: var(--pink-soft);
+  background: var(--accent-soft);
 }
 
 .pool-row.action-pick, .pool-row.action-ban, .pool-row.action-protect {
@@ -281,15 +281,15 @@
 }
 
 .pool-row.team-one {
-  border-color: var(--red-8);
+  border-color: var(--team-red-strong);
 }
 
 .pool-row.team-two {
-  border-color: var(--blue-8);
+  border-color: var(--team-blue-strong);
 }
 
 .pool-row.current {
-  border-color: var(--pink);
+  border-color: var(--accent-solid);
 }
 
 .pool-overlay {
@@ -299,7 +299,7 @@
   display: grid;
   place-items: center;
   pointer-events: none;
-  background: var(--black-a5);
+  background: var(--scrim-media);
 }
 
 .pool-overlay-icon {
@@ -310,11 +310,11 @@
 }
 
 .pool-row.team-one .pool-overlay {
-  color: var(--red);
+  color: var(--team-red-solid);
 }
 
 .pool-row.team-two .pool-overlay {
-  color: var(--blue);
+  color: var(--team-blue-solid);
 }
 
 .pool-row.action-ban .pool-overlay-icon {
@@ -333,24 +333,24 @@
   border-radius: 999px;
   font-size: 0.68rem;
   line-height: 1.5;
-  color: var(--muted);
-  background: var(--panel-3);
+  color: var(--text-muted);
+  background: var(--surface-control-hover);
 }
 
 .mod-chip.required {
-  color: var(--red-text);
-  background: var(--red-soft);
+  color: var(--danger-text);
+  background: var(--danger-soft);
 }
 
 .mod-chip.allowed {
-  color: var(--green-text);
-  background: var(--green-soft);
+  color: var(--success-text);
+  background: var(--success-soft);
 }
 
 .slot-index {
   min-width: 18px;
   margin-right: 6px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

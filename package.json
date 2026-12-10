@@ -19,6 +19,9 @@
     "smoke": "npm run build -w @osmaref/desktop && node scripts/smoke.mjs",
     "analyze:irc": "tsx scripts/analyze-irc-log.ts",
     "convert:bracket": "tsx scripts/convert-bracket.ts",
+    "gen:palette": "tsx scripts/gen-palette.ts",
+    "check:palette": "tsx scripts/gen-palette.ts --check",
+    "lint:styles": "node scripts/check-theme-tokens.mjs",
     "package": "npm run package -w @osmaref/desktop"
   },
   "dependencies": {

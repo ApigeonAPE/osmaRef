@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
+  ACCENT_SETTINGS,
   DEFAULT_SETTINGS,
+  resolveAccent,
+  type AccentSetting,
   type LanguageSetting,
   type LogLevel,
   type Settings,
+  type ThemeSetting,
   type UpdateChannel,
   type WinByRule,
 } from '@osmaref/contracts';
@@ -19,6 +23,16 @@ import { errorText } from '../errors';
 import { Field, Modal, Section, formatBytes, formatDateTime } from '../ui';
 
 const harmonyLicense = (harmonyLicenseRaw.split('\u0000')[0] ?? '').trim();
+
+const ACCENT_LABELS: Record<AccentSetting, string> = {
+  pink: 'Pink',
+  purple: 'Purple',
+  blue: 'Blue',
+  green: 'Green',
+  orange: 'Orange',
+  teal: 'Teal',
+  'quiet-light': 'Quiet Light',
+};
 
 export function SettingsPage() {
   const model = useModel();
@@ -251,6 +265,48 @@ export function SettingsPage() {
           </Field>
         </div>
       </div>
+
+      <Section title={t('Appearance')}>
+        <div className="form-grid">
+          <Field label={t('Theme')}>
+            <select
+              value={
+                settings.theme === 'system' ||
+                settings.theme === 'dark' ||
+                settings.theme === 'light'
+                  ? settings.theme
+                  : 'dark'
+              }
+              onChange={(event) => patch('theme', event.target.value as ThemeSetting)}
+            >
+              <option value="system">{t('System')}</option>
+              <option value="dark">{t('Dark')}</option>
+              <option value="light">{t('Light')}</option>
+            </select>
+          </Field>
+          <Field label={t('Accent color')}>
+            <select
+              value={resolveAccent(settings.accent)}
+              onChange={(event) => patch('accent', event.target.value as AccentSetting)}
+            >
+              {ACCENT_SETTINGS.map((accent) => (
+                <option key={accent} value={accent}>
+                  {t(ACCENT_LABELS[accent])}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <label className="switch wide">
+            <input
+              type="checkbox"
+              checked={settings.accentStatusbar}
+              onChange={(event) => patch('accentStatusbar', event.target.checked)}
+            />
+            <span className="switch-track" />
+            {t('Use accent color for status bar')}
+          </label>
+        </div>
+      </Section>
 
       <Section title={t('Match results')}>
         <div className="row-actions">

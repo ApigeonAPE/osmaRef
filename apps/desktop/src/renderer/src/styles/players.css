@@ -16,7 +16,7 @@
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  background: var(--panel-2);
+  background: var(--surface-control);
 }
 
 .player-row.slotted {
@@ -26,7 +26,7 @@
 .player-row.empty {
   opacity: 0.45;
   background: transparent;
-  border-color: var(--line-soft);
+  border-color: var(--border-subtle);
 }
 
 .player-remove {
@@ -60,24 +60,24 @@
 }
 
 .player-slot {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 11px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 .player-row.ready {
-  border-color: var(--green-7);
-  box-shadow: inset 0 0 0 1px var(--green-soft);
+  border-color: var(--border-success-strong);
+  box-shadow: inset 0 0 0 1px var(--success-soft);
 }
 
 .player-row.playing {
-  border-color: var(--amber-7);
-  box-shadow: inset 0 0 0 1px var(--amber-soft);
+  border-color: var(--border-warning-strong);
+  box-shadow: inset 0 0 0 1px var(--warning-soft);
 }
 
 .player-name {
-  color: var(--text);
+  color: var(--text-primary);
   font-weight: 700;
   min-width: 0;
   overflow: hidden;
@@ -86,11 +86,11 @@
 }
 
 .player-row.red .player-name {
-  color: var(--red-text);
+  color: var(--team-red-text);
 }
 
 .player-row.blue .player-name {
-  color: var(--blue-text);
+  color: var(--team-blue-text);
 }
 
 .player-mods {

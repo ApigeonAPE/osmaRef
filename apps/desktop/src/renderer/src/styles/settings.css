@@ -23,7 +23,7 @@
 
 .win-by-rules .settings-mod-row {
   padding: 8px 0;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .win-by-rules .settings-mod-row:first-child {
@@ -83,9 +83,9 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: 50%;
-  background: var(--panel-2);
+  background: var(--surface-control);
 }
 
 .login-avatar img {
@@ -98,7 +98,7 @@
 .login-avatar-fallback {
   width: 26px;
   height: 26px;
-  background-color: var(--muted);
+  background-color: var(--text-muted);
   -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_contacts_filled.svg') center / contain no-repeat;
   mask: url('@assets/HarmonyOS_Icons/ic_public_contacts_filled.svg') center / contain no-repeat;
 }
@@ -106,7 +106,7 @@
 /* --- collapsed advanced settings ---------------------------------------- */
 .advanced-settings > summary {
   cursor: pointer;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 13px;
   user-select: none;
   list-style: none;
@@ -137,9 +137,9 @@
 }
 
 .license-tabs button.active {
-  --button-bg-hover: var(--pink-soft);
-  border-color: var(--pink-border);
-  background: var(--pink-soft);
+  --button-bg-hover: var(--accent-soft);
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
 }
 
 .license-text {
@@ -180,7 +180,7 @@
   gap: 12px;
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: var(--panel-2);
+  background: var(--surface-control);
 }
 
 .update-progress {
@@ -194,14 +194,14 @@
   flex: 1 1 auto;
   height: 4px;
   border-radius: 999px;
-  background: var(--panel-3);
+  background: var(--surface-control-hover);
   overflow: hidden;
 }
 
 .update-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--pink);
+  background: var(--accent-solid);
   transition: width 0.2s ease;
 }
 
@@ -213,12 +213,12 @@
 
 .update-offer-version {
   font-weight: 500;
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .update-offer-size {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .update-notes {
@@ -227,8 +227,8 @@
   overflow: auto;
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: var(--panel-2);
-  color: var(--muted);
+  background: var(--surface-control);
+  color: var(--text-muted);
   font-family: inherit;
   font-size: 13px;
   line-height: 1.6;
@@ -258,16 +258,16 @@
 
 .update-notes.rich :is(h1, h2, h3, h4) {
   font-size: 13px;
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .update-notes.rich a {
-  color: var(--pink-text);
+  color: var(--accent-text);
 }
 
 .update-notes.rich :is(code, tt) {
   font-family: inherit;
-  color: var(--text);
+  color: var(--text-primary);
   word-break: break-all;
 }
 
@@ -283,9 +283,9 @@
  * icon fills default black and the label runs into it.
  */
 .update-notes.rich .markdown-alert {
-  --alert-border: var(--line);
-  --alert-bg: var(--panel-3);
-  --alert-title: var(--text);
+  --alert-border: var(--border-default);
+  --alert-bg: var(--surface-control-hover);
+  --alert-title: var(--text-primary);
   margin: 0 0 8px;
   padding: 10px 12px;
   border: 1px solid var(--alert-border);
@@ -298,33 +298,33 @@
 }
 
 .update-notes.rich .markdown-alert-note {
-  --alert-border: var(--blue-border);
-  --alert-bg: var(--blue-soft);
-  --alert-title: var(--blue-text);
+  --alert-border: var(--border-info);
+  --alert-bg: var(--info-soft);
+  --alert-title: var(--info-text);
 }
 
 .update-notes.rich .markdown-alert-tip {
-  --alert-border: var(--green-border);
-  --alert-bg: var(--green-soft);
-  --alert-title: var(--green-text);
+  --alert-border: var(--border-success);
+  --alert-bg: var(--success-soft);
+  --alert-title: var(--success-text);
 }
 
 .update-notes.rich .markdown-alert-important {
-  --alert-border: var(--pink-border);
-  --alert-bg: var(--pink-soft);
-  --alert-title: var(--pink-text);
+  --alert-border: var(--border-accent);
+  --alert-bg: var(--accent-soft);
+  --alert-title: var(--accent-text);
 }
 
 .update-notes.rich .markdown-alert-warning {
-  --alert-border: var(--amber-border);
-  --alert-bg: var(--amber-soft);
-  --alert-title: var(--amber-text);
+  --alert-border: var(--border-warning);
+  --alert-bg: var(--warning-soft);
+  --alert-title: var(--warning-text);
 }
 
 .update-notes.rich .markdown-alert-caution {
-  --alert-border: var(--red-border);
-  --alert-bg: var(--red-soft);
-  --alert-title: var(--red-text);
+  --alert-border: var(--border-danger);
+  --alert-bg: var(--danger-soft);
+  --alert-title: var(--danger-text);
 }
 
 .update-notes.rich .markdown-alert-title {

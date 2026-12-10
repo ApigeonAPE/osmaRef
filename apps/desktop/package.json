@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "dev:install": "node scripts/dev-install.mjs",
-    "build": "electron-vite build && node scripts/bundle-electron.mjs",
+    "build": "tsx ../../scripts/gen-palette.ts --check && electron-vite build && node scripts/bundle-electron.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "package": "npm run build && electron-builder --win zip --config electron-builder.yml --publish never",
     "package:installer": "npm run build && electron-builder --win nsis --config electron-builder.yml --publish never",

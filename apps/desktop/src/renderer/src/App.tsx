@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ModelProvider, useModel } from './useOsmaRef';
 import { I18nProvider, useI18n } from './i18n';
 import { SettingsProvider } from './settings';
+import { ThemeProvider } from './theme';
 import { ToastProvider } from './toast';
 import { UpdateDialog } from './UpdateDialog';
 import { TournamentsPage } from './pages/TournamentsPage';
@@ -25,14 +26,16 @@ const NAV: { id: Page; label: string }[] = [
 export function App() {
   return (
     <SettingsProvider>
-      <I18nProvider>
-        <ToastProvider>
-          <ModelProvider>
-            <Shell />
-          </ModelProvider>
-          <UpdateDialog />
-        </ToastProvider>
-      </I18nProvider>
+      <ThemeProvider>
+        <I18nProvider>
+          <ToastProvider>
+            <ModelProvider>
+              <Shell />
+            </ModelProvider>
+            <UpdateDialog />
+          </ToastProvider>
+        </I18nProvider>
+      </ThemeProvider>
     </SettingsProvider>
   );
 }
