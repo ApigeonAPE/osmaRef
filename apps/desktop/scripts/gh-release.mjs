@@ -1,10 +1,34 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(desktopDir, "..", "..");
 const { version } = JSON.parse(await readFile(path.join(desktopDir, "package.json"), "utf8"));
 const tag = `v${version}`;
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function readReleaseNotes() {
+  let content;
+  try {
+    content = await readFile(path.join(repoRoot, "CHANGELOG.md"), "utf8");
+  } catch (error) {
+    if (error && error.code === "ENOENT") return null;
+    throw error;
+  }
+  const escaped = escapeRegExp(version);
+  const heading = new RegExp(`^##\\s+\\[?v?${escaped}\\]?(?:\\s|$).*$`, "m");
+  const match = heading.exec(content);
+  if (!match) return null;
+  const start = match.index + match[0].length;
+  const rest = content.slice(start);
+  const nextHeading = /^##\s+/m.exec(rest);
+  const section = (nextHeading ? rest.slice(0, nextHeading.index) : rest).trim();
+  return section.length > 0 ? section : null;
+}
 
 const config = await readFile(path.join(desktopDir, "electron-builder.yml"), "utf8");
 const owner = (config.match(/^\s*owner:\s*(\S+)/m) ?? [])[1];
@@ -45,22 +69,99 @@ async function findRelease() {
 }
 
 const mode = process.argv[2];
+const args = process.argv.slice(3);
+
+function hasAsset(assets, predicate) {
+  return assets.some(asset => predicate(asset.name));
+}
+
+function missingAssetsFor(platform, assets) {
+  const missing = [];
+  const yml = version.includes("-") ? "preview.yml" : "latest.yml";
+  if (platform === "win") {
+    if (!hasAsset(assets, name => name.endsWith(".exe"))) missing.push(".exe");
+  } else if (platform === "mac") {
+    if (!hasAsset(assets, name => name.endsWith("-mac-arm64.dmg"))) missing.push("-mac-arm64.dmg");
+    if (!hasAsset(assets, name => name.endsWith("-mac-x64.dmg"))) missing.push("-mac-x64.dmg");
+  } else if (platform === "all") {
+    if (!hasAsset(assets, name => name.endsWith(".exe"))) missing.push(".exe");
+    if (!hasAsset(assets, name => name.endsWith("-x64.zip"))) missing.push("-x64.zip");
+    if (!hasAsset(assets, name => name === yml)) missing.push(yml);
+    if (!hasAsset(assets, name => name.endsWith("-mac-arm64.dmg"))) missing.push("-mac-arm64.dmg");
+    if (!hasAsset(assets, name => name.endsWith("-mac-x64.dmg"))) missing.push("-mac-x64.dmg");
+  } else {
+    throw new Error(`unknown platform: ${platform} (expected "win", "mac", or "all")`);
+  }
+  return missing;
+}
 
 if (mode === "ensure") {
+  const notes = await readReleaseNotes();
   const existing = await findRelease();
   if (existing) {
-    console.log(`release ${tag} already exists (${existing.draft ? "draft" : "published"})`);
+    if (existing.draft && notes !== null) {
+      await request("PATCH", `${api}/releases/${existing.id}`, { body: notes });
+      console.log(`updated draft release ${tag} notes from CHANGELOG.md`);
+    } else {
+      console.log(`release ${tag} already exists (${existing.draft ? "draft" : "published"})`);
+    }
   } else {
     await request("POST", `${api}/releases`, {
       tag_name: tag,
       name: version,
       draft: true,
       prerelease: version.includes("-"),
-      generate_release_notes: true,
+      ...(notes !== null ? { body: notes } : { generate_release_notes: true }),
     });
-    console.log(`created draft release ${tag}`);
+    console.log(
+      notes !== null
+        ? `created draft release ${tag} with notes from CHANGELOG.md`
+        : `created draft release ${tag} (no matching section in CHANGELOG.md; using auto-generated notes)`,
+    );
+  }
+} else if (mode === "upload") {
+  if (args.length === 0) {
+    throw new Error("upload requires at least one file path");
+  }
+  const release = await findRelease();
+  if (!release) {
+    throw new Error(`release ${tag} not found`);
+  }
+  const full = await request("GET", `${api}/releases/${release.id}`);
+  const existingAssets = full.assets ?? [];
+  const uploadBase = full.upload_url.replace(/\{[^}]*\}$/, "");
+
+  for (const fileArg of args) {
+    const filePath = path.resolve(fileArg);
+    const name = path.basename(filePath);
+    const info = await stat(filePath);
+    const duplicate = existingAssets.find(asset => asset.name === name);
+    if (duplicate) {
+      await request("DELETE", `${api}/releases/assets/${duplicate.id}`);
+      console.log(`removed existing asset ${name}`);
+    }
+    const body = await readFile(filePath);
+    const url = `${uploadBase}?name=${encodeURIComponent(name)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/octet-stream",
+        "content-length": String(info.size),
+      },
+      body,
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`POST ${url} -> ${res.status}\n${text}`);
+    }
+    console.log(`uploaded ${name} (${info.size} bytes) to ${tag}`);
   }
 } else if (mode === "publish") {
+  const platformArg = args.find(arg => arg.startsWith("--platform="));
+  const platform = platformArg ? platformArg.slice("--platform=".length) : "win";
   const release = await findRelease();
   if (!release) {
     throw new Error(`release ${tag} not found`);
@@ -69,13 +170,13 @@ if (mode === "ensure") {
     console.log(`release ${tag} is already published`);
   } else {
     const full = await request("GET", `${api}/releases/${release.id}`);
-    const hasExe = (full.assets ?? []).some(asset => asset.name.endsWith(".exe"));
-    if (!hasExe) {
-      throw new Error(`draft release ${tag} has no .exe asset; refusing to publish`);
+    const missing = missingAssetsFor(platform, full.assets ?? []);
+    if (missing.length > 0) {
+      throw new Error(`draft release ${tag} is missing required assets (${missing.join(", ")}); refusing to publish`);
     }
     await request("PATCH", `${api}/releases/${release.id}`, { draft: false });
     console.log(`published release ${tag}`);
   }
 } else {
-  throw new Error(`unknown mode: ${mode} (expected "ensure" or "publish")`);
+  throw new Error(`unknown mode: ${mode} (expected "ensure", "upload", or "publish")`);
 }

@@ -1,0 +1,151 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish the draft release automatically after all assets upload'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      is_preview: ${{ steps.meta.outputs.is_preview }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Read version and verify tag
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
+          TAG="v${VERSION}"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF_NAME}" != "${TAG}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match apps/desktop/package.json version ${VERSION}" >&2
+            exit 1
+          fi
+          IS_PREVIEW="false"
+          if [[ "${VERSION}" == *-* ]]; then
+            IS_PREVIEW="true"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "is_preview=${IS_PREVIEW}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure draft release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node apps/desktop/scripts/gh-release.mjs ensure
+
+  build-win:
+    name: Build Windows (NSIS + portable ZIP)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build and smoke test
+        run: npm run smoke
+
+      - name: Build and publish NSIS installer
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $builderArgs = @('electron-builder', '--win', 'nsis', '--config', 'electron-builder.yml', '--publish', 'always')
+          if ('${{ needs.prepare.outputs.is_preview }}' -eq 'true') {
+            $builderArgs += @('-c.publish.channel=preview', '-c.publish.releaseType=prerelease')
+          }
+          npx @builderArgs
+
+      - name: Build portable ZIP
+        working-directory: apps/desktop
+        run: npx electron-builder --win zip --config electron-builder.yml --publish never
+
+      - name: Upload portable ZIP
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/gh-release.mjs upload "release/osmaRef-${{ needs.prepare.outputs.version }}-x64.zip"
+
+  build-mac:
+    name: Build macOS (arm64 + x64 DMG)
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and smoke test
+        run: npm run smoke
+
+      - name: Build arm64 and x64 DMGs
+        working-directory: apps/desktop
+        run: npx electron-builder --mac dmg --arm64 --x64 --config electron-builder.yml --publish never
+
+      - name: Upload macOS DMGs
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/gh-release.mjs upload \
+            "release/osmaRef-${{ needs.prepare.outputs.version }}-mac-arm64.dmg" \
+            "release/osmaRef-${{ needs.prepare.outputs.version }}-mac-x64.dmg"
+
+  publish:
+    name: Publish release
+    needs: [prepare, build-win, build-mac]
+    if: github.event_name != 'workflow_dispatch' || inputs.publish_release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify assets and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node apps/desktop/scripts/gh-release.mjs publish --platform=all
