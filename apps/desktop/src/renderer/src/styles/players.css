@@ -46,7 +46,7 @@
   justify-content: flex-end;
 }
 
-.player-invite input, .player-invite .compact-input {
+.player-invite input {
   width: auto;
   min-width: 0;
   max-width: 100%;

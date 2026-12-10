@@ -34,7 +34,6 @@
   border-bottom: 0;
 }
 
-
 .mod-chips {
   display: flex;
   flex-wrap: wrap;
@@ -187,6 +186,7 @@
   gap: 10px;
   min-width: 140px;
 }
+
 .update-progress-track {
   flex: 1 1 auto;
   height: 4px;

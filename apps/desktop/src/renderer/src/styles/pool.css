@@ -20,7 +20,6 @@
 .pool-search {
   width: 100%;
   flex: none;
-  margin-bottom: 0;
 }
 
 .playlist-start,
@@ -83,22 +82,17 @@
 }
 
 .freestyle-toggle {
-  --button-bg: var(--panel-2);
-  --button-bg-hover: var(--panel-3);
   height: var(--control-h-lg);
   border: 1px solid var(--line);
   color: var(--text);
-  border-radius: var(--radius-sm);
   padding: 0 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  cursor: pointer;
 }
 
 .freestyle-toggle.active {
   --button-bg: var(--amber);
   --button-bg-hover: var(--amber-hover);
-  background: var(--amber);
   border-color: transparent;
   color: var(--on-accent);
 }
@@ -114,15 +108,12 @@
 }
 
 .mod-selector-button {
-  --button-bg: var(--panel-2);
   --button-bg-hover: var(--pink-soft);
   border: 1px solid var(--line);
   color: var(--text);
-  border-radius: var(--radius-sm);
   padding: 0;
   font-weight: 700;
   font-size: 0.8rem;
-  cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 
@@ -134,7 +125,6 @@
 .mod-selector-button.forced {
   --button-bg: var(--red);
   --button-bg-hover: var(--red-hover);
-  background: var(--red);
   border-color: transparent;
   color: var(--on-solid);
 }
@@ -142,13 +132,8 @@
 .mod-selector-button.allowed {
   --button-bg: var(--green);
   --button-bg-hover: var(--green-hover);
-  background: var(--green);
   border-color: transparent;
   color: var(--on-accent);
-}
-
-.mod-selector-button:disabled {
-  cursor: not-allowed;
 }
 
 .playlist-remove {
@@ -258,6 +243,7 @@
 .pool-row.actionable {
   cursor: pointer;
 }
+
 .pool-cover {
   position: absolute;
   inset: 0;
@@ -274,7 +260,6 @@
   position: relative;
   z-index: 1;
 }
-
 
 .pool-row.played {
   opacity: 0.55;

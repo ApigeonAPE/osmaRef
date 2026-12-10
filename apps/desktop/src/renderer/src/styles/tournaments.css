@@ -87,7 +87,6 @@
     var(--control-h-sm);
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
 }
 
 .flow-triggers > .trigger-row > .inline-field {
@@ -145,8 +144,6 @@
   text-align: left;
   font-size: 13px;
   color: var(--muted);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
 }
 
 .workspace-nav-item {
@@ -198,8 +195,6 @@
   gap: 2px;
   height: auto;
   text-align: left;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
   padding: 10px 12px;
 }
 
@@ -500,8 +495,9 @@
 }
 
 .member-remove {
+  --button-bg: transparent;
+  --button-bg-hover: transparent;
   border: 0;
-  background: transparent;
   color: var(--muted);
   padding: 0 2px;
   height: auto;
@@ -732,13 +728,11 @@
   --button-bg-hover: transparent;
   height: auto;
   padding: 0;
-  border: none;
+  border: 0;
   color: inherit;
-  font: inherit;
   font-variant-numeric: tabular-nums;
   text-decoration: underline;
   text-underline-offset: 2px;
-  cursor: pointer;
 }
 
 .mp-link-open:hover {
@@ -754,11 +748,9 @@
   --button-bg-hover: transparent;
   height: auto;
   padding: 0 2px;
-  border: none;
+  border: 0;
   color: var(--muted);
-  font: inherit;
   line-height: 1;
-  cursor: pointer;
 }
 
 .mp-link-remove:hover {

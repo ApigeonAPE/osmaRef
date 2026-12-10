@@ -36,7 +36,6 @@
   display: flex;
   align-items: center;
   height: var(--control-h-lg);
-  border: 1px solid transparent;
   padding: 0 12px;
   text-align: left;
   font-size: 13px;
@@ -108,7 +107,6 @@
   border-radius: 0;
   color: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .sidebar-user strong {

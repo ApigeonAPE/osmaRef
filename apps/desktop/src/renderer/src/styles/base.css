@@ -87,7 +87,6 @@ button.primary {
   --button-bg-hover: var(--pink-hover);
   color: var(--on-accent);
   font-weight: 700;
-  border-color: transparent;
 }
 
 button.primary.confirm-start {
@@ -180,6 +179,4 @@ h1, h2, h3 {
 
 *::-webkit-scrollbar-thumb:hover {
   background: var(--mauve-a10);
-  border: 2px solid transparent;
-  background-clip: content-box;
 }

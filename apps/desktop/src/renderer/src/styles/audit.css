@@ -26,7 +26,6 @@
   gap: 2px;
   height: auto;
   text-align: left;
-  border: 1px solid transparent;
   padding: 10px;
 }
 
@@ -173,7 +172,6 @@
   color: var(--muted);
   text-transform: uppercase;
   font-size: 12px;
-  letter-spacing: 0em;
 }
 
 .open-row {
@@ -429,14 +427,15 @@
     align-items: start;
   }
 
-  .logs-page .session-list,
-  .logs-page .audit-body {
+  .logs-page .session-list {
     overflow: visible;
     padding-bottom: 0;
   }
 
   .logs-page .audit-body {
     display: block;
+    overflow: visible;
+    padding-bottom: 0;
   }
 
   .logs-page .audit-body > .card {

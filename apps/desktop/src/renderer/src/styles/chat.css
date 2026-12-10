@@ -17,19 +17,15 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 0;
-  border: 0;
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
 }
 
 .chat-line {
   display: flex;
-  flex-direction: row;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px;
-  font-size: inherit;
   padding: 2px 8px;
   border-radius: var(--radius-xs);
 }
@@ -96,15 +92,12 @@
   padding: 0 4px;
   border: 1px solid var(--pink-border);
   border-radius: var(--radius-xs);
-  background: var(--pink-soft);
   color: var(--pink-text);
-  font: inherit;
   font-weight: 700;
   line-height: inherit;
   text-transform: uppercase;
   white-space: nowrap;
   vertical-align: baseline;
-  cursor: pointer;
 }
 
 .chat-send {
