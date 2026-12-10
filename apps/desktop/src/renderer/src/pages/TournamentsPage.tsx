@@ -1546,7 +1546,7 @@ function PoolEditor({
               </select>
               <button
                 type="button"
-                className="ghost small slot-mods"
+                className="ghost small"
                 onClick={() => setModSlotId(slot.id)}
               >
                 {slotModLabel(slot) || t('Mods')}
@@ -1955,7 +1955,7 @@ function WinByEditor({
           {t('Import')}
         </button>
       </div>
-      {error ? <p className="errorText">{error}</p> : null}
+      {error ? <div className="banner error">{error}</div> : null}
     </div>
   );
 }
@@ -2117,7 +2117,7 @@ function MatchesEditor({
               <div className="match-summary-row">
                 <button
                   type="button"
-                  className="ghost small match-expand"
+                  className="ghost small"
                   aria-expanded={open}
                   onClick={() => toggle(match.id)}
                 >

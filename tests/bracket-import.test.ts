@@ -9,7 +9,7 @@ import {
 } from '@osmaref/contracts';
 
 const sampleBracket = JSON.parse(
-  readFileSync(resolve(process.cwd(), 'bracket.json'), 'utf8'),
+  readFileSync(resolve(process.cwd(), 'for-test/bracket.json'), 'utf8'),
 ) as unknown;
 
 function allMatches(tournament: ReturnType<typeof convertBracketToTournament>['tournament']) {

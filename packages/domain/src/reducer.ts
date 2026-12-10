@@ -10,7 +10,7 @@ import {
   type PendingAction,
   type RoomPlayer,
 } from '@osmaref/contracts';
-import { buildActionQueue, describePendingAction, oppositeSide, sideOfTeam } from './flow';
+import { buildActionQueue, oppositeSide, sideOfTeam } from './flow';
 
 export type DomainErrorCode =
   | 'SESSION_NOT_ACTIVE'
@@ -388,16 +388,6 @@ function recomputeTriggerCounts(session: MatchSession): Record<string, number> {
   return counts;
 }
 
-export function abortSession(session: MatchSession, at: string): MatchSession {
-  const next: MatchSession = {
-    ...session,
-    status: 'aborted',
-    phase: 'aborted',
-    updatedAt: at,
-  };
-  return MatchSessionSchema.parse(next);
-}
-
 /** Manual score correction from the scoreboard (arrow keys/buttons). */
 export function adjustWins(
   session: MatchSession,
@@ -541,14 +531,6 @@ export function nextPhase(session: MatchSession): MatchSession['phase'] {
     return 'finished';
   }
   return pending.kind;
-}
-
-export function pendingDescription(session: MatchSession): string {
-  return describePendingAction(
-    session.queue[session.cursor] ?? null,
-    session.teamOneId,
-    session.teamTwoId,
-  );
 }
 
 function normalize(value: string): string {

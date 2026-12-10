@@ -237,7 +237,6 @@ export function SettingsPage() {
         </button>
       </header>
 
-            
       <div className="card">
         <div className="form-grid">
           <Field label={t('Language')}>
@@ -899,7 +898,7 @@ function WinBySection() {
           </div>
         ))}
       </div>
-      {error ? <p className="errorText">{error}</p> : null}
+      {error ? <div className="banner error">{error}</div> : null}
     </Section>
   );
 }

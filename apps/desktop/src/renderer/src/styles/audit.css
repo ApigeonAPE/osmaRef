@@ -285,16 +285,12 @@
   margin-right: 0;
 }
 
-.match-pick-team,
-.match-info-team {
+.match-pick-team {
   padding: 4px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 999px;
   background: var(--panel-2);
   font-weight: 700;
-}
-
-.match-pick-team {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -302,55 +298,19 @@
   white-space: nowrap;
 }
 
-.match-pick-team.red,
-.match-info-team.red {
+.match-pick-team.red {
   color: var(--red-text);
 }
 
-.match-pick-team.blue,
-.match-info-team.blue {
+.match-pick-team.blue {
   color: var(--blue-text);
 }
 
-.match-pick-vs,
-.match-info-vs {
+.match-pick-vs {
   flex: none;
   color: var(--muted);
   font-size: 12px;
   text-transform: uppercase;
-}
-
-.match-info {
-  display: grid;
-  gap: 14px;
-}
-
-.match-info-teams {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.match-info-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-  margin: 0;
-}
-
-.match-info-grid > div {
-  display: grid;
-  gap: 4px;
-}
-
-.match-info-grid dt {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.match-info-grid dd {
-  margin: 0;
 }
 
 .session-tabs {

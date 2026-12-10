@@ -63,14 +63,3 @@ export function sideOfTeam(side: TeamSide, teamOneId: string, teamTwoId: string)
 export function oppositeSide(side: TeamSide): TeamSide {
   return side === 'team_one' ? 'team_two' : 'team_one';
 }
-
-export function describePendingAction(
-  action: PendingAction | null,
-  teamOneId: string,
-  teamTwoId: string,
-): string {
-  if (!action) return 'Flow complete';
-  const teamId = sideOfTeam(action.side, teamOneId, teamTwoId);
-  const label = action.kind === 'protect' ? 'protect' : action.kind;
-  return `${teamId} ${label} ${action.index}/${action.count}`;
-}

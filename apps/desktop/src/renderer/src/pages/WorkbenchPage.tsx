@@ -931,7 +931,7 @@ export function WorkbenchPage({
         >
           <aside className="wb-column wb-left">
             <div className="wb-left-actions">
-              <button type="button" className="ghost back-button" onClick={onBack}>
+              <button type="button" className="ghost" onClick={onBack}>
                 {t('Back')}
               </button>
               <button type="button" className="primary small" onClick={() => setJoinOpen(true)}>
@@ -939,7 +939,7 @@ export function WorkbenchPage({
               </button>
               <button
                 type="button"
-                className="ghost small wb-channel-button"
+                className="ghost small"
                 onClick={switchChannel}
               >
                 {t('Platform')}
@@ -980,15 +980,15 @@ export function WorkbenchPage({
         >
           <aside className="wb-column wb-left">
             <div className="wb-left-actions">
-              <button type="button" className="ghost back-button" onClick={onBack}>
+              <button type="button" className="ghost" onClick={onBack}>
                 {t('Back')}
               </button>
-              <button type="button" className="ghost back-button" onClick={() => setJoinOpen(true)}>
+              <button type="button" className="ghost" onClick={() => setJoinOpen(true)}>
                 {t('Join')}
               </button>
               <button
                 type="button"
-                className="ghost small wb-channel-button"
+                className="ghost small"
                 onClick={switchChannel}
               >
                 {t('Platform')}

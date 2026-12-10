@@ -33,7 +33,7 @@ export function RandomPickDialog({
   return (
     <Modal title={t('Random pick')} onClose={onClose}>
       <div className="random-pick-head">
-        <label className="field random-scope-field">
+        <label className="field">
           <span className="field-label">{t('Pick from')}</span>
           <select
             value={scope}

@@ -2,7 +2,6 @@ import type {
   MatchFlow,
   MappoolSlot,
   PlayerScore,
-  TeamSide,
   Tournament,
   TransportKind,
   Match,
@@ -147,8 +146,4 @@ export interface MatchSetup {
   poolSlots: MappoolSlot[];
   teamOneId: string;
   teamTwoId: string;
-}
-
-export function teamSideToId(side: TeamSide, teamOneId: string, teamTwoId: string): string {
-  return side === 'team_one' ? teamOneId : teamTwoId;
 }

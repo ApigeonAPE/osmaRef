@@ -7,7 +7,7 @@ import { convertBracketToTournament, parseTournament } from '../packages/contrac
  *
  * Usage: npm run convert:bracket -- [bracket.json] [output.json]
  */
-const inputPath = resolve(process.cwd(), process.argv[2] ?? 'bracket.json');
+const inputPath = resolve(process.cwd(), process.argv[2] ?? 'for-test/bracket.json');
 const outputPath = resolve(
   process.cwd(),
   process.argv[3] ?? 'examples/tournament.from-bracket.json',

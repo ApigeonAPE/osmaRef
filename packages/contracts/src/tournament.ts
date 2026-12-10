@@ -780,10 +780,6 @@ export function slugify(value: string): string {
     .slice(0, 40);
 }
 
-export function findStage(tournament: Tournament, stageId: string): Stage | undefined {
-  return tournament.stages.find((stage) => stage.id === stageId);
-}
-
 export function findMatch(tournament: Tournament, matchId: string): Match | undefined {
   return tournament.stages.flatMap((stage) => stage.matches).find((match) => match.id === matchId);
 }
