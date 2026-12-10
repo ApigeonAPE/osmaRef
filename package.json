@@ -19,7 +19,8 @@
     "smoke": "npm run build -w @osmaref/desktop && node scripts/smoke.mjs",
     "analyze:irc": "tsx scripts/analyze-irc-log.ts",
     "convert:bracket": "tsx scripts/convert-bracket.ts",
-    "package": "npm run package -w @osmaref/desktop"
+    "package": "npm run package -w @osmaref/desktop",
+    "package:mac": "npm run package:mac -w @osmaref/desktop --"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.11",

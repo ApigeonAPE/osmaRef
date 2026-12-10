@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { IPC } from '@osmaref/contracts';
 import { createAppStore } from './store';
 import { SettingsStore } from './settings';
-import { WindowStateStore } from './window-state';
+import { MIN_WINDOW_SIZE, WindowStateStore } from './window-state';
 import { WinByStore } from './winby-store';
 import { TokenVault } from './token-vault';
 import { ServerClient } from './server-client';
@@ -26,10 +26,16 @@ let quitting = false;
 /** Assigned once the store is open; crash hooks run before that point too. */
 let loggerRef: AppLogger | null = null;
 
+const isMac = process.platform === 'darwin';
+const smokeTest = process.argv.includes('--smoke-test');
+const devIcon = join(__dirname, '../../build', isMac ? 'icon.png' : 'icon.ico');
+
 // Keep all writable state under a stable, plain directory. Chromium caches do not
 // belong in a roaming profile, and the scoped package name is a poor Windows path.
 app.setName('osmaRef');
-app.setPath('userData', join(process.env.LOCALAPPDATA ?? app.getPath('appData'), 'osmaRef'));
+const localAppData = process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined;
+const smokeUserData = smokeTest ? app.commandLine.getSwitchValue('user-data-dir') : '';
+app.setPath('userData', smokeUserData || join(localAppData ?? app.getPath('appData'), 'osmaRef'));
 
 // The renderer loads saved covers through this scheme, so it has to be declared
 // before the app is ready.
@@ -95,6 +101,7 @@ void bootstrap().catch((error: unknown) => {
 
 async function bootstrap(): Promise<void> {
   await app.whenReady();
+  if (!app.isPackaged) app.dock?.setIcon(devIcon);
 
   if (!gotLock) {
     const choice = dialog.showMessageBoxSync({
@@ -224,11 +231,11 @@ async function bootstrap(): Promise<void> {
   });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow) createWindow();
   });
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (!isMac) app.quit();
   });
 
   app.on('will-quit', (event) => {
@@ -260,14 +267,11 @@ function createWindow(): void {
   const restored = windowState;
   const window = new BrowserWindow({
     ...(restored ? restored.options() : { width: 1440, height: 900 }),
-    minWidth: 1280,
-    minHeight: 720,
+    ...MIN_WINDOW_SIZE,
     show: false,
     backgroundColor: '#141013',
     title: 'osmaRef',
-    // Packaged builds inherit the icon embedded in osmaRef.exe by electron-builder;
-    // only an unpackaged run needs the file on disk.
-    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.ico') }),
+    ...(app.isPackaged || isMac ? {} : { icon: devIcon }),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -310,13 +314,13 @@ function createWindow(): void {
 
   // DevTools are only useful against the vite dev server (`npm run dev`) for
   // checking the UI; a packaged or smoke-test launch must not open them.
-  if (devUrl && !process.argv.includes('--smoke-test')) {
+  if (devUrl && !smokeTest) {
     window.webContents.openDevTools();
   }
 
   // `--smoke-test` renders the app once and exits, so CI can verify the preload
   // bridge and the renderer without a human looking at the window.
-  if (process.argv.includes('--smoke-test')) {
+  if (smokeTest) {
     const timeout = setTimeout(() => {
       console.error('SMOKE_FAIL timeout');
       app.exit(3);

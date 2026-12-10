@@ -3,7 +3,7 @@ Your all-in-one referee client. ~~(yeah same as [wyReferee](https://github.com/w
 
 This client works on both stable ~~and lazer~~, so you don't need another IRC client anymore.
 
-Currently only support Windows. May support mac and linux soon. (Not until I release v1.0.0 or get a mac.)
+Windows builds are available from GitHub Releases. macOS builds can be made locally from source.
 
 ## Features
 
@@ -23,6 +23,20 @@ Currently only support Windows. May support mac and linux soon. (Not until I rel
 4. Login with your osu! account and IRC account.
 5. Create or import a tournament.
 6. Handle the refereeing.
+
+## Build for macOS
+
+On a Mac with Node.js 22.12 or newer, run these commands from the repository root:
+
+```sh
+npm ci
+npm run dev          # Run the development build
+npm run package:mac  # Build a .dmg for this Mac's architecture
+```
+
+The disk image is created in `apps/desktop/release/`. Open it and drag `osmaRef.app` into Applications. To select an architecture explicitly, run `npm run package:mac -- --arm64` for Apple Silicon or `npm run package:mac -- --x64` for Intel.
+
+The local build uses ad-hoc signing. For public releases, use Developer ID signing and notarization. Update macOS builds by rebuilding and replacing the app. Settings and tournament data are stored in `~/Library/Application Support/osmaRef`.
 
 ## Special thanks
 
