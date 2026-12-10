@@ -114,9 +114,9 @@ const api: DesktopApi = {
     getLogs: (limit) => invoke<LogEntry[]>(IPC.appLogs, limit),
     getConnectionDiagnostics: (limit) =>
       invoke<LogEntry[]>(IPC.appConnectionDiagnostics, limit),
-    exportRuntimeLog: () => invoke<string | null>(IPC.appExportRuntimeLog),
     clearRuntimeLogs: () => invoke<void>(IPC.appClearRuntimeLogs),
-    exportDiagnostics: () => invoke<string | null>(IPC.appExportDiagnostics),
+    openLogsDir: () => invoke<void>(IPC.appOpenLogsDir),
+    exportAllLogs: () => invoke<string | null>(IPC.appExportAllLogs),
     clientLog: (input) => invoke<void>(IPC.appClientLog, input),
     isUpdateSupported: () => invoke<boolean>(IPC.appUpdateSupported),
     checkUpdate: () => invoke<UpdateCheckResult>(IPC.appUpdateCheck),

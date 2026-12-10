@@ -372,15 +372,12 @@ export const zhCN: Record<string, string> = {
   'References to review': '需要检查的引用',
 
   // --- logs -----------------------------------------------------------------
+  Logs: '日志',
   'Lobby logs': '房间日志',
-  'Runtime logs': '运行日志',
-  'Connection diagnostics': '连接诊断',
-  'Export runtime logs': '导出运行日志',
+  'Open folder': '打开日志目录',
+  'Export logs': '导出日志',
   'Clear runtime logs': '清空运行日志',
-  'Export connection diagnostics': '导出连接诊断',
   'Minimum logging level': '最低记录级别',
-  'Warn and above': '警告及以上',
-  Errors: '错误',
   Debug: 'Debug',
   Info: 'Info',
   Warn: 'Warn',
@@ -391,8 +388,6 @@ export const zhCN: Record<string, string> = {
     '删除所有已存储的运行日志？此操作不可撤销。',
   'Export room log': '导出房间日志',
   'Delete room log': '删除房间日志',
-  'No runtime logs yet.': '暂无运行日志。',
-  'No connection diagnostics yet.': '暂无连接诊断。',
   'No room logs yet': '暂无房间日志',
   'No log entries.': '暂无日志条目。',
   'Select a room': '选择房间',
@@ -406,7 +401,6 @@ export const zhCN: Record<string, string> = {
   'exported logs to {path}': '日志已导出到 {path}',
   '{count} entries': '{count} 条记录',
   'room {room} ({transport}, best of {bestOf})': '房间 {room}（{transport}，BO{bestOf}）',
-  details: '详情',
 
   // --- language ------------------------------------------------------------
   Language: '语言',

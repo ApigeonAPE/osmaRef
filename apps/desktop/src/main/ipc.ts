@@ -39,7 +39,7 @@ import type { AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
 import type { CoverCache } from './covers';
 import type { UpdateManager } from './update';
-import { exportDiagnostics, exportRuntimeLog, exportSessionLog } from './log-export';
+import { exportAllLogs, exportSessionLog, openLogsDir } from './log-export';
 
 export interface IpcContext {
   store: AppStore;
@@ -130,11 +130,11 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.appConnectionDiagnostics, (limit) =>
     ctx.logger.getDiagnostics(typeof limit === 'number' ? limit : 200),
   );
-  handle(IPC.appExportRuntimeLog, () => exportRuntimeLog(ctx.store));
   handle(IPC.appClearRuntimeLogs, () => {
     ctx.store.clearRuntimeLogs();
   });
-  handle(IPC.appExportDiagnostics, () => exportDiagnostics(ctx.logger));
+  handle(IPC.appOpenLogsDir, () => openLogsDir());
+  handle(IPC.appExportAllLogs, () => exportAllLogs(ctx.store, ctx.logger, ctx.getWindow()));
   handle(IPC.appClientLog, (input) => {
     const parsed = parse(ClientLogInputSchema, input, 'client log');
     ctx.logger.runtime(parsed.level, 'renderer', parsed.message, parsed.details ?? undefined);
@@ -231,7 +231,11 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.sessionsList, () => ctx.store.listSessions());
   handle(IPC.sessionsListLogs, () => ctx.store.listLobbyLogs());
   handle(IPC.sessionsExportLog, (sessionId) =>
-    exportSessionLog(ctx.store, parse(z.string().min(1).max(128), sessionId, 'session id')),
+    exportSessionLog(
+      ctx.store,
+      parse(z.string().min(1).max(128), sessionId, 'session id'),
+      ctx.getWindow(),
+    ),
   );
   handle(IPC.sessionsDeleteLog, (sessionId) => {
     const id = parse(z.string().min(1).max(128), sessionId, 'session id');

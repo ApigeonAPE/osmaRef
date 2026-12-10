@@ -8,6 +8,8 @@ import {
   MAX_IRC_LOG_BYTES,
   channelFilePath,
   channelFileStem,
+  listChannelLogs,
+  readChannelLogAll,
 } from '../apps/desktop/src/main/irc-log';
 
 function record(text: string, channel = '#mp_123'): IrcChannelRecord {
@@ -80,6 +82,32 @@ describe('IRC channel log', () => {
       log.append(record('two'));
       await log.idle();
       expect(errors).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('lists and reads rotated channel logs while rejecting unsafe keys', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-irclog-mgmt-'));
+    try {
+      const log = new IrcChannelLog(dir, undefined, 160);
+      for (let i = 0; i < 6; i += 1) {
+        log.append(record(`msg-${i}`, '#mp_999'));
+      }
+      await log.idle();
+      writeFileSync(join(dir, 'bad..key.ndjson'), '{"channel":"#bad"}\n');
+
+      const listed = await listChannelLogs(dir);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.fileKey).toBe('mp_999');
+      expect(listed[0]?.channel).toBe('#mp_999');
+      expect(listed[0]?.rotatedCount).toBeGreaterThanOrEqual(1);
+
+      const all = await readChannelLogAll(dir, 'mp_999');
+      expect(all.records.length).toBe(3);
+
+      await expect(readChannelLogAll(dir, '../secret')).rejects.toThrow(/Invalid IRC log file key/);
+      await expect(readChannelLogAll(dir, 'a/b')).rejects.toThrow(/Invalid IRC log file key/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

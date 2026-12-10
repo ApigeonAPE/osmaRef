@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IrcChannelRecord } from '@osmaref/contracts';
 
@@ -77,4 +77,132 @@ export class IrcChannelLog {
     }
     await rename(file, `${file}.1`);
   }
+}
+
+export interface IrcChannelLogInfo {
+  channel: string;
+  fileKey: string;
+  sizeBytes: number;
+  updatedAt: string;
+  rotatedCount: number;
+}
+
+const SAFE_FILE_KEY_RE = /^[a-z0-9_.-]+$/i;
+const HEADER_PEEK_BYTES = 4096;
+
+function isSafeFileKey(fileKey: string): boolean {
+  return Boolean(fileKey) && !fileKey.includes('..') && SAFE_FILE_KEY_RE.test(fileKey);
+}
+
+function assertSafeFileKey(fileKey: string): string {
+  if (!isSafeFileKey(fileKey)) {
+    throw new Error(`Invalid IRC log file key: ${fileKey}`);
+  }
+  return fileKey;
+}
+
+/** Lists all local IRC channel log files under `dir`, newest first. */
+export async function listChannelLogs(dir: string): Promise<IrcChannelLogInfo[]> {
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return [];
+  }
+
+  const activeFiles = entries.filter((name) => name.endsWith('.ndjson'));
+  const summaries: IrcChannelLogInfo[] = [];
+
+  for (const name of activeFiles) {
+    const fileKey = name.slice(0, -'.ndjson'.length);
+    if (!isSafeFileKey(fileKey)) continue;
+    const fullPath = join(dir, name);
+    try {
+      const info = await stat(fullPath);
+      if (!info.isFile()) continue;
+      let rotatedCount = 0;
+      for (let i = 1; i <= ROTATIONS; i += 1) {
+        if (entries.includes(`${name}.${i}`)) rotatedCount += 1;
+      }
+      const channel = await inferChannelName(fullPath, fileKey);
+      summaries.push({
+        channel,
+        fileKey,
+        sizeBytes: info.size,
+        updatedAt: info.mtime.toISOString(),
+        rotatedCount,
+      });
+    } catch {
+      // Skip unreadable or concurrently deleted files.
+    }
+  }
+
+  return summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+async function inferChannelName(filePath: string, fileKey: string): Promise<string> {
+  let handle: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    handle = await open(filePath, 'r');
+    const buf = Buffer.alloc(HEADER_PEEK_BYTES);
+    const { bytesRead } = await handle.read(buf, 0, HEADER_PEEK_BYTES, 0);
+    const head = buf.subarray(0, bytesRead).toString('utf8');
+    const firstLine = head.split(/\r?\n/, 1)[0]?.trim();
+    if (firstLine) {
+      const parsed = JSON.parse(firstLine) as Partial<IrcChannelRecord>;
+      if (typeof parsed.channel === 'string' && parsed.channel.length > 0) {
+        return parsed.channel;
+      }
+    }
+  } catch {
+    // Fallback to fileKey below.
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+  return fileKey.startsWith('#') ? fileKey : `#${fileKey}`;
+}
+
+function parseNdjsonLines(raw: string): IrcChannelRecord[] {
+  const records: IrcChannelRecord[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      records.push(JSON.parse(trimmed) as IrcChannelRecord);
+    } catch {
+      // Ignore malformed lines.
+    }
+  }
+  return records;
+}
+
+/** Reads all records (including rotated `.2` / `.1` files) and raw NDJSON text. */
+export async function readChannelLogAll(
+  dir: string,
+  fileKey: string,
+): Promise<{ records: IrcChannelRecord[]; rawNdjson: string }> {
+  const safeKey = assertSafeFileKey(fileKey);
+  const basePath = join(dir, `${safeKey}.ndjson`);
+  const candidates: string[] = [];
+  for (let i = ROTATIONS; i >= 1; i -= 1) {
+    candidates.push(`${basePath}.${i}`);
+  }
+  candidates.push(basePath);
+
+  const chunks: string[] = [];
+  for (const file of candidates) {
+    try {
+      const content = await readFile(file, 'utf8');
+      if (content) {
+        chunks.push(content.endsWith('\n') ? content : `${content}\n`);
+      }
+    } catch {
+      // File may not exist.
+    }
+  }
+  const rawNdjson = chunks.join('');
+  return {
+    records: parseNdjsonLines(rawNdjson),
+    rawNdjson,
+  };
 }

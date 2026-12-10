@@ -586,11 +586,12 @@ export interface DesktopApi {
     getLogs(limit?: number): Promise<LogEntry[]>;
     /** Connection problems for the current run; cleared on restart. */
     getConnectionDiagnostics(limit?: number): Promise<LogEntry[]>;
-    exportRuntimeLog(): Promise<string | null>;
     /** Empties the persisted runtime log table. */
     clearRuntimeLogs(): Promise<void>;
-    /** Writes the in-memory connection diagnostics of this run to a file. */
-    exportDiagnostics(): Promise<string | null>;
+    /** Opens the local logs directory in the OS file explorer. */
+    openLogsDir(): Promise<void>;
+    /** Bundles all logs (including local IRC logs when present) into a single zip archive. */
+    exportAllLogs(): Promise<string | null>;
     /** Reports a renderer failure; the main process logs it under `renderer`. */
     clientLog(input: ClientLogInput): Promise<void>;
     /** Returns `unsupported` for the portable zip build, which has no updater feed. */
@@ -736,9 +737,9 @@ export const IPC = {
   appCopyText: 'app:copy-text',
   appLogs: 'app:logs',
   appConnectionDiagnostics: 'app:connection-diagnostics',
-  appExportRuntimeLog: 'app:export-runtime-log',
   appClearRuntimeLogs: 'app:clear-runtime-logs',
-  appExportDiagnostics: 'app:export-diagnostics',
+  appOpenLogsDir: 'app:open-logs-dir',
+  appExportAllLogs: 'app:export-all-logs',
   appClientLog: 'app:client-log',
   appUpdateCheck: 'app:update-check',
   appUpdateSupported: 'app:update-supported',
