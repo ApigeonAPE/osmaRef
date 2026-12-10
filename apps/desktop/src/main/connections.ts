@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   BUILTIN_WIN_BY_RULE,
   findMatch,
@@ -2661,6 +2662,10 @@ export class ConnectionManager {
         await new Promise((resolve) => setTimeout(resolve, 10_000));
       }
       if (!merged || !scoresDiffer(result.scores, merged)) return;
+      // Polling can overlap later maps, manual corrections, and undo.
+      const current = this.store.getSession(sessionId);
+      const currentResult = current?.results.find((entry) => entry.id === resultId);
+      if (!current || !isDeepStrictEqual(currentResult, result)) return;
       const [teamOneMembers, teamTwoMembers] = this.winByTeamMembers(
         session,
         tournament,
@@ -2689,9 +2694,7 @@ export class ConnectionManager {
         winByRuleId: winBy.ruleId,
         needsReview: evaluation.needsReview,
       };
-      if (!scoresDiffer(result.scores, corrected.scores)) return;
-
-      let next = amendResult(session, result.id, corrected, new Date().toISOString());
+      let next = amendResult(current, result.id, corrected, new Date().toISOString());
       next = this.updateSnapshotResult(next);
       this.persistSession(next);
       this.appendEvent(

@@ -1,0 +1,69 @@
+import { expect, it, vi } from 'vitest';
+import { BeatmapResultSchema, MatchSessionSchema, createEmptyTournament } from '@osmaref/contracts';
+import { ConnectionManager } from '../apps/desktop/src/main/connections';
+
+it.each(['new result', 'manual edit', 'undo'])(
+  'preserves changes made during an mplink lookup (%s)',
+  async (change) => {
+    const now = '2026-01-01T00:00:00.000Z';
+    const tournament = createEmptyTournament('Cup');
+    const stage = tournament.stages[0]!;
+    stage.slots = [{
+      id: 'nm1', label: 'NM1', category: 'NM', beatmapId: 111, beatmap: null,
+      rulesetId: null, requiredMods: [], allowedMods: [], freestyle: false, freemod: false,
+    }];
+    stage.matches.push({
+      id: 'm', type: 'match', groupId: null, teamRedId: 0, teamBlueId: 1,
+      refereeIds: [], scheduledAt: now, roomMode: 'team_versus',
+      result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+    });
+    const first = BeatmapResultSchema.parse({
+      id: 'first', slotLabel: 'NM1', beatmapId: 111, source: 'irc',
+      recordedAt: now, scores: [{ userId: 10, score: 100 }],
+    });
+    const second = BeatmapResultSchema.parse({
+      id: 'second', slotLabel: 'NM2', beatmapId: 112, source: 'manual', recordedAt: now,
+    });
+    const manual = { ...first, source: 'manual' as const };
+    let current = MatchSessionSchema.parse({
+      id: 's', tournamentId: tournament.id, matchId: 'm', tournamentRevision: 1,
+      matchName: 'A vs B', teamOneId: '0', teamTwoId: '1',
+      transport: 'irc', status: 'active', bestOf: 5, createdAt: now, updatedAt: now,
+      results: [first],
+    });
+    let resolveLookup!: (scores: typeof first.scores) => void;
+    const lookup = new Promise<typeof first.scores>((resolve) => { resolveLookup = resolve; });
+    const manager = Object.assign(Object.create(ConnectionManager.prototype), {
+      settings: { get: () => ({ autoFetchMplinkScores: true }) },
+      mplinkCorrections: new Set(),
+      snapshots: new Map(),
+      store: { getSession: () => current },
+      tournamentForSession: () => tournament,
+      winby: { get: () => undefined },
+      mplinkScores: () => lookup,
+      updateSnapshotResult: (state: typeof current) => state,
+      persistSession: (state: typeof current) => { current = state; },
+      appendEvent: vi.fn(),
+      emit: vi.fn(),
+      emiteSystemChat: vi.fn(),
+      diagnose: vi.fn(),
+    }) as { correctIrcResultWithMplink(sessionId: string, resultId: string): Promise<void> };
+
+    const pending = manager.correctIrcResultWithMplink('s', 'first');
+    const updatedResults = {
+      'new result': [first, second],
+      'manual edit': [manual],
+      undo: [],
+    }[change]!;
+    current = { ...current, results: updatedResults };
+    resolveLookup(first.scores.map((score) => ({ ...score, score: 250 })));
+    await pending;
+
+    if (change === 'new result') {
+      expect(current.results.map((result) => result.id)).toEqual(['first', 'second']);
+      expect(current.results[0]?.scores[0]?.score).toBe(250);
+    } else {
+      expect(current.results).toEqual(updatedResults);
+    }
+  },
+);

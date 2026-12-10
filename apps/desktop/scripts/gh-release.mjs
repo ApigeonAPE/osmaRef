@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,13 +51,14 @@ const headers = {
   "content-type": "application/json",
 };
 
-async function request(method, url, body) {
+async function request(method, url, body, { allowMissing = false } = {}) {
   const res = await fetch(url, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
+  if (allowMissing && res.status === 404) return null;
   if (!res.ok) {
     throw new Error(`${method} ${url} -> ${res.status}\n${text}`);
   }
@@ -66,6 +68,25 @@ async function request(method, url, body) {
 async function findRelease() {
   const releases = await request("GET", `${api}/releases?per_page=100`);
   return releases.find(release => release.tag_name === tag) ?? null;
+}
+
+async function verifyReleaseTarget(release) {
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+  const ref = await request("GET", `${api}/git/ref/tags/${encodeURIComponent(tag)}`, undefined, {
+    allowMissing: true,
+  });
+  let target = ref?.object;
+  while (target?.type === "tag") {
+    const annotated = await request("GET", `${api}/git/tags/${target.sha}`);
+    target = annotated.object;
+  }
+  if (ref && (target?.type !== "commit" || target.sha !== commit)) {
+    throw new Error(`tag ${tag} does not point to build commit ${commit}`);
+  }
+  if (!ref && release && release.target_commitish !== commit) {
+    throw new Error(`release ${tag} targets ${release.target_commitish}, expected build commit ${commit}`);
+  }
+  return commit;
 }
 
 const mode = process.argv[2];
@@ -98,6 +119,7 @@ function missingAssetsFor(platform, assets) {
 if (mode === "ensure") {
   const notes = await readReleaseNotes();
   const existing = await findRelease();
+  const commit = await verifyReleaseTarget(existing);
   if (existing) {
     if (existing.draft && notes !== null) {
       await request("PATCH", `${api}/releases/${existing.id}`, { body: notes });
@@ -108,6 +130,7 @@ if (mode === "ensure") {
   } else {
     await request("POST", `${api}/releases`, {
       tag_name: tag,
+      target_commitish: commit,
       name: version,
       draft: true,
       prerelease: version.includes("-"),
@@ -166,6 +189,7 @@ if (mode === "ensure") {
   if (!release) {
     throw new Error(`release ${tag} not found`);
   }
+  await verifyReleaseTarget(release);
   if (!release.draft) {
     console.log(`release ${tag} is already published`);
   } else {
