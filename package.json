@@ -22,7 +22,8 @@
     "gen:palette": "tsx scripts/gen-palette.ts",
     "check:palette": "tsx scripts/gen-palette.ts --check",
     "lint:styles": "node scripts/check-theme-tokens.mjs",
-    "package": "npm run package -w @osmaref/desktop"
+    "package": "npm run package -w @osmaref/desktop",
+    "package:mac": "npm run package:mac -w @osmaref/desktop --"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.11",

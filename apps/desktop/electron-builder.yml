@@ -23,6 +23,17 @@ win:
   target:
     - nsis
   artifactName: ${productName}-${version}-${arch}.${ext}
+mac:
+  icon: build/icon.png
+  category: public.app-category.utilities
+  target:
+    - dmg
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  # Local builds can run without an Apple Developer ID certificate.
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  publish: null
 publish:
   - provider: github
     owner: ApigeonAPE

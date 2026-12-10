@@ -15,10 +15,12 @@ import type { SettingsStore } from './settings';
  * NSIS app: the updater reads `dev-app-update.yml` and the running version is
  * reported as 0.0.0, so any published release is offered as an update.
  */
-export const devInstall = !app.isPackaged && process.env.OSMAREF_DEV_INSTALL === '1';
+const isWindows = process.platform === 'win32';
+export const devInstall = isWindows && !app.isPackaged && process.env.OSMAREF_DEV_INSTALL === '1';
 
+// The published update feed currently ships Windows installers only.
 export const updatesSupported =
-  (app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))) || devInstall;
+  isWindows && ((app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))) || devInstall);
 
 const NO_RELEASE_ERROR_CODES = new Set([
   'ERR_UPDATER_NO_PUBLISHED_VERSIONS',
@@ -386,6 +388,7 @@ export class UpdateManager {
   }
 
   install(): void {
+    if (!updatesSupported) throw new Error('this build cannot install updates');
     autoUpdater.quitAndInstall();
   }
 }
