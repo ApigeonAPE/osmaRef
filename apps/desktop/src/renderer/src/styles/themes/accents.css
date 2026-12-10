@@ -8,6 +8,7 @@
   --accent-text: var(--dark-purple-11);
   --accent-soft: var(--dark-purple-a3);
   --accent-soft-hover: var(--dark-purple-a4);
+  --accent-surface: var(--dark-purple-4);
   --border-accent: var(--dark-purple-a6);
   --ring-accent: var(--dark-purple-a4);
   --text-on-accent: var(--white-a12);
@@ -19,6 +20,7 @@
   --accent-text: var(--light-purple-11);
   --accent-soft: var(--light-purple-a3);
   --accent-soft-hover: var(--light-purple-a4);
+  --accent-surface: var(--light-purple-4);
   --border-accent: var(--light-purple-a6);
   --ring-accent: var(--light-purple-a4);
   --text-on-accent: var(--white-a12);
@@ -30,6 +32,7 @@
   --accent-text: var(--dark-blue-11);
   --accent-soft: var(--dark-blue-a3);
   --accent-soft-hover: var(--dark-blue-a4);
+  --accent-surface: var(--dark-blue-4);
   --border-accent: var(--dark-blue-a6);
   --ring-accent: var(--dark-blue-a4);
   --text-on-accent: var(--dark-mauve-1);
@@ -41,6 +44,7 @@
   --accent-text: var(--light-blue-11);
   --accent-soft: var(--light-blue-a3);
   --accent-soft-hover: var(--light-blue-a4);
+  --accent-surface: var(--light-blue-4);
   --border-accent: var(--light-blue-a6);
   --ring-accent: var(--light-blue-a4);
   --text-on-accent: var(--light-mauve-12);
@@ -52,6 +56,7 @@
   --accent-text: var(--dark-green-11);
   --accent-soft: var(--dark-green-a3);
   --accent-soft-hover: var(--dark-green-a4);
+  --accent-surface: var(--dark-green-4);
   --border-accent: var(--dark-green-a6);
   --ring-accent: var(--dark-green-a4);
   --text-on-accent: var(--dark-mauve-1);
@@ -63,6 +68,7 @@
   --accent-text: var(--light-green-11);
   --accent-soft: var(--light-green-a3);
   --accent-soft-hover: var(--light-green-a4);
+  --accent-surface: var(--light-green-4);
   --border-accent: var(--light-green-a6);
   --ring-accent: var(--light-green-a4);
   --text-on-accent: var(--light-mauve-12);
@@ -74,6 +80,7 @@
   --accent-text: var(--dark-orange-11);
   --accent-soft: var(--dark-orange-a3);
   --accent-soft-hover: var(--dark-orange-a4);
+  --accent-surface: var(--dark-orange-4);
   --border-accent: var(--dark-orange-a6);
   --ring-accent: var(--dark-orange-a4);
   --text-on-accent: var(--dark-mauve-1);
@@ -85,6 +92,7 @@
   --accent-text: var(--light-orange-11);
   --accent-soft: var(--light-orange-a3);
   --accent-soft-hover: var(--light-orange-a4);
+  --accent-surface: var(--light-orange-4);
   --border-accent: var(--light-orange-a6);
   --ring-accent: var(--light-orange-a4);
   --text-on-accent: var(--light-mauve-12);
@@ -96,6 +104,7 @@
   --accent-text: var(--dark-teal-11);
   --accent-soft: var(--dark-teal-a3);
   --accent-soft-hover: var(--dark-teal-a4);
+  --accent-surface: var(--dark-teal-4);
   --border-accent: var(--dark-teal-a6);
   --ring-accent: var(--dark-teal-a4);
   --text-on-accent: var(--dark-mauve-1);
@@ -107,6 +116,7 @@
   --accent-text: var(--light-teal-11);
   --accent-soft: var(--light-teal-a3);
   --accent-soft-hover: var(--light-teal-a4);
+  --accent-surface: var(--light-teal-4);
   --border-accent: var(--light-teal-a6);
   --ring-accent: var(--light-teal-a4);
   --text-on-accent: var(--light-mauve-12);
@@ -119,6 +129,7 @@
   --accent-text: #b79fd8;
   --accent-soft: rgba(113, 85, 150, 0.22);
   --accent-soft-hover: rgba(113, 85, 150, 0.32);
+  --accent-surface: #362849;
   --border-accent: rgba(151, 105, 220, 0.45);
   --ring-accent: rgba(151, 105, 220, 0.3);
   --text-on-accent: var(--white-a12);
@@ -130,6 +141,7 @@
   --accent-text: #5d437f;
   --accent-soft: rgba(113, 85, 150, 0.12);
   --accent-soft-hover: rgba(113, 85, 150, 0.18);
+  --accent-surface: #e4dbf0;
   --border-accent: rgba(113, 85, 150, 0.35);
   --ring-accent: rgba(113, 85, 150, 0.25);
   --text-on-accent: var(--white-a12);

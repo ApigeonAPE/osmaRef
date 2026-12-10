@@ -18,6 +18,7 @@
   --text-subtle: var(--light-mauve-a9);
   --text-on-accent: var(--light-mauve-12);
   --text-on-solid: var(--white-a12);
+  --text-on-media-muted: var(--white-a11);
   --text-on-danger: var(--white-a12);
   --text-on-success: var(--light-mauve-12);
   --text-on-warning: var(--light-mauve-12);
@@ -34,6 +35,7 @@
   --accent-text: var(--light-pink-11);
   --accent-soft: var(--light-pink-a3);
   --accent-soft-hover: var(--light-pink-a4);
+  --accent-surface: var(--light-pink-4);
   --border-accent: var(--light-pink-a6);
   --ring-accent: var(--light-pink-a4);
   --ring-danger: var(--light-red-a4);
@@ -98,7 +100,9 @@
   --neutral-strong: var(--light-mauve-a7);
   --scrim-modal: var(--black-a6);
   --scrim-media: var(--black-a5);
+  --scrim-cover: color-mix(in srgb, var(--dark-mauve-6) 50%, transparent);
   --shadow: var(--black-a6);
+  --text-shadow-media: var(--black-a10);
   --scrollbar-thumb: var(--light-mauve-a8);
   --scrollbar-thumb-hover: var(--light-mauve-a10);
 }

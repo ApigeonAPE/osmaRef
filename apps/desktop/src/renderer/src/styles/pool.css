@@ -220,7 +220,7 @@
   margin-right: 6px;
   padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background: var(--accent-soft);
+  background: var(--accent-surface);
   color: var(--accent-text);
   font-size: 0.74rem;
   font-weight: 700;
@@ -256,8 +256,15 @@
   z-index: 0;
   background-size: cover;
   background-position: center;
-  opacity: 0.16;
   pointer-events: none;
+}
+
+.pool-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--scrim-cover);
+  transition: opacity 0.12s ease;
 }
 
 .pool-row > .playlist-slot,
@@ -265,6 +272,17 @@
 .pool-row > .playlist-mods {
   position: relative;
   z-index: 1;
+}
+
+.pool-row:has(> .pool-cover) > .playlist-main,
+.pool-row:has(> .pool-cover) .slot-index {
+  color: var(--text-on-solid);
+  text-shadow: 0 1px 2px var(--text-shadow-media), 0 0 4px var(--text-shadow-media);
+}
+
+.pool-row:has(> .pool-cover) .beatmap-meta,
+.pool-row:has(> .pool-cover) .slot-index {
+  color: var(--text-on-media-muted);
 }
 
 .pool-row.played {
@@ -275,9 +293,17 @@
   background: var(--accent-soft);
 }
 
+.pool-row.actionable:hover > .pool-cover::after {
+  opacity: 0.72;
+}
+
 .pool-row.action-pick, .pool-row.action-ban, .pool-row.action-protect {
   border-width: 2px;
   padding: 6px 9px;
+}
+
+.pool-row.current {
+  border-color: var(--accent-solid);
 }
 
 .pool-row.team-one {
@@ -286,10 +312,6 @@
 
 .pool-row.team-two {
   border-color: var(--team-blue-strong);
-}
-
-.pool-row.current {
-  border-color: var(--accent-solid);
 }
 
 .pool-overlay {
