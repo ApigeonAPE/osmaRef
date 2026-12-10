@@ -941,14 +941,10 @@ export function WorkbenchPage({
               <button type="button" className="ghost" onClick={onBack}>
                 {t('Back')}
               </button>
-              <button type="button" className="primary small" onClick={() => setJoinOpen(true)}>
+              <button type="button" className="primary" onClick={() => setJoinOpen(true)}>
                 {t('Join')}
               </button>
-              <button
-                type="button"
-                className="ghost small"
-                onClick={switchChannel}
-              >
+              <button type="button" className="ghost" onClick={switchChannel}>
                 {t('Platform')}
               </button>
             </div>
@@ -993,11 +989,7 @@ export function WorkbenchPage({
               <button type="button" className="ghost" onClick={() => setJoinOpen(true)}>
                 {t('Join')}
               </button>
-              <button
-                type="button"
-                className="ghost small"
-                onClick={switchChannel}
-              >
+              <button type="button" className="ghost" onClick={switchChannel}>
                 {t('Platform')}
               </button>
             </div>
