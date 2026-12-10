@@ -2667,7 +2667,7 @@ export class ConnectionManager {
       const currentResult = current?.results.find((entry) => entry.id === resultId);
       if (!current || !isDeepStrictEqual(currentResult, result)) return;
       const [teamOneMembers, teamTwoMembers] = this.winByTeamMembers(
-        session,
+        current,
         tournament,
         players,
       );
@@ -2714,7 +2714,7 @@ export class ConnectionManager {
           `Result for ${result.slotLabel} needs review: ${evaluation.reviewReason ?? 'unknown reason'}`,
         );
       }
-      if (next.status === 'finished') {
+      if (current.status !== 'finished' && next.status === 'finished') {
         this.runAutomation(tournament, next, 'match_finished');
       }
       this.emit({ type: 'session_updated', session: next });
