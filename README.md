@@ -9,7 +9,7 @@ Currently support Windows and mac (sideload). May support linux soon. (Not until
 
 * Support both stable ~~and lazer~~ (lazer is currently not supported because of OAuth limits)
 * Easy import tournaments from `bracket.json` and [Mayumi](https://mayumi.xyz)
-* Keep your local tournament up to date with Mayumi by "Sync"
+* Keep your local tournament up to date with Mayumi
 * Unique "Win-by Rule" interpreter
 * Discord webhook support
 * Highly customizable message triggers
