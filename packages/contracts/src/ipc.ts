@@ -552,6 +552,7 @@ export interface DesktopApi {
     clearIrcPassword(): Promise<void>;
     hasIrcPassword(): Promise<boolean>;
     openExternal(url: string): Promise<void>;
+    copyText(text: string): Promise<void>;
     getLogs(limit?: number): Promise<LogEntry[]>;
     /** Connection problems for the current run; cleared on restart. */
     getConnectionDiagnostics(limit?: number): Promise<LogEntry[]>;
@@ -702,6 +703,7 @@ export const IPC = {
   appIrcPasswordClear: 'app:irc-password-clear',
   appIrcPasswordHas: 'app:irc-password-has',
   appOpenExternal: 'app:open-external',
+  appCopyText: 'app:copy-text',
   appLogs: 'app:logs',
   appConnectionDiagnostics: 'app:connection-diagnostics',
   appExportRuntimeLog: 'app:export-runtime-log',

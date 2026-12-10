@@ -48,6 +48,7 @@ const api: DesktopApi = {
     clearIrcPassword: () => invoke<void>(IPC.appIrcPasswordClear),
     hasIrcPassword: () => invoke<boolean>(IPC.appIrcPasswordHas),
     openExternal: (url) => invoke<void>(IPC.appOpenExternal, url),
+    copyText: (text) => invoke<void>(IPC.appCopyText, text),
     getLogs: (limit) => invoke<LogEntry[]>(IPC.appLogs, limit),
     getConnectionDiagnostics: (limit) =>
       invoke<LogEntry[]>(IPC.appConnectionDiagnostics, limit),

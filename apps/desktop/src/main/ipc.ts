@@ -1,4 +1,4 @@
-import { app, ipcMain, dialog, shell, type BrowserWindow } from 'electron';
+import { app, clipboard, ipcMain, dialog, shell, type BrowserWindow } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   AdjustScoreInputSchema,
@@ -120,6 +120,9 @@ export function registerIpc(ctx: IpcContext): void {
     const value = String(url ?? '');
     if (!/^https?:\/\//i.test(value)) throw new Error('only http(s) links can be opened');
     await shell.openExternal(value);
+  });
+  handle(IPC.appCopyText, (text) => {
+    clipboard.writeText(String(text ?? ''));
   });
   handle(IPC.appLogs, (limit) =>
     ctx.logger.getRuntimeLogs(typeof limit === 'number' ? limit : 200),

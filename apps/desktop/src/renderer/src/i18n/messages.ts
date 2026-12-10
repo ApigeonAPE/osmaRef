@@ -147,6 +147,8 @@ export const zhCN: Record<string, string> = {
   step: '流程',
   'No flow steps.': '没有流程步骤。',
   Save: '保存',
+  'Copied mplink': '已复制mplink',
+  'Copied channel name': '已复制频道名',
 
   // --- chat ----------------------------------------------------------------
   Send: '发送',

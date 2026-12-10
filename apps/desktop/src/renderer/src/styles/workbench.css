@@ -394,3 +394,124 @@ input.compact-input {
 .pool-head-actions .pool-search {
   width: 150px;
 }
+
+.wb-statusbar {
+  flex: none;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+}
+
+.wb-status-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+}
+
+.wb-status-group.right {
+  justify-content: flex-end;
+}
+
+.wb-status-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+}
+
+.wb-status-dots {
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.wb-status-dots.active {
+  background: var(--mauve-a4);
+}
+
+.wb-status-dots .dot {
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 0 2px var(--mauve-a3);
+}
+
+.wb-status-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  min-width: 248px;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--shadow);
+  user-select: text;
+}
+
+.wb-status-popover-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wb-status-popover-detail {
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.wb-status-item,
+.wb-status-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.wb-status-btn {
+  --button-bg: transparent;
+  --button-bg-hover: var(--mauve-a3);
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+}
+
+.wb-status-btn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.wb-status-btn:active:not(:disabled) {
+  transform: none;
+}
+
+.wb-status-room {
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-status-user {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-status-clock {
+  font-variant-numeric: tabular-nums;
+}

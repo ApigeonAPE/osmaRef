@@ -8,6 +8,7 @@ import {
   type PlaylistEntry,
   type BeatmapInfo,
   type BeatmapLookupFailure,
+  type ConnectionKind,
   type RoomPlayer,
   type Platform,
 } from '@osmaref/contracts';
@@ -18,6 +19,7 @@ import {
   type RollReply,
 } from '@osmaref/domain';
 import { useModel } from '../useOsmaRef';
+import { useSettings } from '../settings';
 import { useI18n } from '../i18n';
 import { Empty, Section } from '../ui';
 import { ChatPanel } from '../components/ChatPanel';
@@ -72,6 +74,7 @@ export function WorkbenchPage({
   onBack: () => void;
 }) {
   const model = useModel();
+  const { settings } = useSettings();
   const { t } = useI18n();
   const toast = useToast();
   const [activeId, setActiveId] = useState<string | null>(sessionId);
@@ -97,6 +100,9 @@ export function WorkbenchPage({
   const [chatPercent, setChatPercent] = useState(() => loadWorkbenchLayout().chatPercent);
   const [roomsPercent, setRoomsPercent] = useState(() => loadWorkbenchLayout().roomsPercent);
   const [rightPercent, setRightPercent] = useState(() => loadWorkbenchLayout().rightPercent);
+  const [clockMode, setClockMode] = useState<'utc' | 'local'>(
+    () => loadWorkbenchLayout().clockMode,
+  );
   const [joinOpen, setJoinOpen] = useState(false);
   const [modsOpen, setModsOpen] = useState(false);
   const [modsEntry, setModsEntry] = useState<PlaylistEntry | null>(null);
@@ -883,8 +889,9 @@ export function WorkbenchPage({
       roomsPercent,
       rightPercent,
       channel,
+      clockMode,
     });
-  }, [leftWidth, rightWidth, chatPercent, roomsPercent, rightPercent, channel]);
+  }, [leftWidth, rightWidth, chatPercent, roomsPercent, rightPercent, channel, clockMode]);
 
   const filteredSlots = useMemo(() => {
     if (!pool) return [];
@@ -1766,6 +1773,13 @@ export function WorkbenchPage({
         </div>
       )}
 
+      <WorkbenchStatusBar
+        roomId={session?.roomId ?? null}
+        refereeName={model.state?.user?.username ?? (settings.ircUsername.trim() || null)}
+        clockMode={clockMode}
+        onToggleClockMode={() => setClockMode((current) => (current === 'utc' ? 'local' : 'utc'))}
+      />
+
       {skipOpen && session && session.currentSlotLabel ? (
         <SkipScoreDialog
           slotLabel={session.currentSlotLabel}
@@ -1882,6 +1896,7 @@ interface WorkbenchLayout {
   roomsPercent: number;
   rightPercent: number;
   channel: 'irc' | 'referee_hub';
+  clockMode: 'utc' | 'local';
 }
 
 const WORKBENCH_LAYOUT_KEY = 'osmaRef.workbench.layout';
@@ -1894,6 +1909,7 @@ function loadWorkbenchLayout(): WorkbenchLayout {
     roomsPercent: 45,
     rightPercent: 40,
     channel: 'referee_hub' as const,
+    clockMode: 'utc' as const,
   };
   try {
     const raw = window.localStorage.getItem(WORKBENCH_LAYOUT_KEY);
@@ -1906,6 +1922,7 @@ function loadWorkbenchLayout(): WorkbenchLayout {
       roomsPercent: clampLayout(parsed.roomsPercent, 20, 80, fallback.roomsPercent),
       rightPercent: clampLayout(parsed.rightPercent, 20, 80, fallback.rightPercent),
       channel: parsed.channel === 'irc' || parsed.channel === 'referee_hub' ? parsed.channel : fallback.channel,
+      clockMode: parsed.clockMode === 'utc' || parsed.clockMode === 'local' ? parsed.clockMode : fallback.clockMode,
     };
   } catch {
     return fallback;
@@ -1941,5 +1958,157 @@ function roomRef(roomId: string | null): string {
   if (!roomId) return '—';
   if (/^\d+$/.test(roomId)) return `#${roomId}`;
   return roomId;
+}
+
+const STATUS_DOTS: { kind: ConnectionKind; label: string }[] = [
+  { kind: 'irc', label: 'IRC (stable)' },
+  { kind: 'referee_hub', label: 'Referee Hub (lazer)' },
+  { kind: 'chat', label: 'Chat (osu!web)' },
+];
+
+function WorkbenchStatusBar({
+  roomId,
+  refereeName,
+  clockMode,
+  onToggleClockMode,
+}: {
+  roomId: string | null;
+  refereeName: string | null;
+  clockMode: 'utc' | 'local';
+  onToggleClockMode: () => void;
+}) {
+  const model = useModel();
+  const { t } = useI18n();
+  const toast = useToast();
+  const [statusOpen, setStatusOpen] = useState(false);
+  const statusAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!statusOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!statusAnchorRef.current?.contains(event.target as Node)) {
+        setStatusOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setStatusOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [statusOpen]);
+
+  const copyRoomLink = async () => {
+    if (!roomId) return;
+    const isNumericRoom = /^\d+$/.test(roomId);
+    const text = isNumericRoom
+      ? `https://osu.ppy.sh/community/matches/${roomId}`
+      : roomId;
+    try {
+      await window.osmaRef.app.copyText(text);
+      toast.success(t(isNumericRoom ? 'Copied mplink' : 'Copied channel name'));
+    } catch (cause) {
+      toast.error(errorText(cause));
+    }
+  };
+
+  return (
+    <footer className="wb-statusbar">
+      <div className="wb-status-group">
+        <div className="wb-status-anchor" ref={statusAnchorRef}>
+          <button
+            type="button"
+            className={`wb-status-btn wb-status-dots${statusOpen ? ' active' : ''}`}
+            aria-expanded={statusOpen}
+            aria-haspopup="true"
+            onClick={() => setStatusOpen((open) => !open)}
+          >
+            {STATUS_DOTS.map(({ kind, label }) => {
+              const state =
+                model.state?.connections.find((entry) => entry.kind === kind)?.status ??
+                'disconnected';
+              return (
+                <span
+                  key={kind}
+                  className={`dot ${state}`}
+                  role="img"
+                  aria-label={`${t(label)}: ${t(state)}`}
+                />
+              );
+            })}
+          </button>
+          {statusOpen ? (
+            <div className="wb-status-popover" role="dialog" aria-label={t('Connections')}>
+              {STATUS_DOTS.map(({ kind, label }) => {
+                const entry = model.state?.connections.find((item) => item.kind === kind);
+                const state = entry?.status ?? 'disconnected';
+                return (
+                  <div className="wb-status-popover-item" key={kind}>
+                    <div className="status-row">
+                      <span className={`dot ${state}`} />
+                      <span>{t(label)}</span>
+                      <span className="muted small status-text">{t(state)}</span>
+                    </div>
+                    {entry?.detail ? (
+                      <div className="wb-status-popover-detail">{entry.detail}</div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+        {roomId ? (
+          <button
+            type="button"
+            className="wb-status-btn wb-status-room"
+            onClick={() => void copyRoomLink()}
+          >
+            {roomRef(roomId)}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="wb-status-group right">
+        {refereeName ? <span className="wb-status-item wb-status-user">{refereeName}</span> : null}
+        <StatusClock mode={clockMode} onToggle={onToggleClockMode} />
+      </div>
+    </footer>
+  );
+}
+
+function StatusClock({ mode, onToggle }: { mode: 'utc' | 'local'; onToggle: () => void }) {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <button type="button" className="wb-status-btn wb-status-clock" onClick={onToggle}>
+      {formatStatusClock(now, mode)}
+    </button>
+  );
+}
+
+function formatStatusClock(date: Date, mode: 'utc' | 'local'): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  if (mode === 'utc') {
+    return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())} UTC`;
+  }
+  const offsetMinutes = -date.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const absMinutes = Math.abs(offsetMinutes);
+  const offsetHours = Math.floor(absMinutes / 60);
+  const offsetRemainder = absMinutes % 60;
+  const zone =
+    offsetRemainder === 0
+      ? `UTC${sign}${offsetHours}`
+      : `UTC${sign}${offsetHours}:${pad(offsetRemainder)}`;
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} ${zone}`;
 }
 
