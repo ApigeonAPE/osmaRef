@@ -113,7 +113,7 @@
 
 .first-team-head, .first-team-row {
   display: grid;
-  grid-template-columns: 28px 1fr 130px;
+  grid-template-columns: 28px minmax(0, 1fr) 130px;
   gap: 8px;
   align-items: center;
 }

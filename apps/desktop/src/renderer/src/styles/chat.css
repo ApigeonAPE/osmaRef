@@ -73,10 +73,6 @@
   margin-bottom: 6px;
 }
 
-.chat-input input {
-  height: var(--control-h-lg);
-}
-
 .chat-link {
   color: var(--blue-text);
   text-decoration: underline;
@@ -101,8 +97,8 @@
 }
 
 .chat-send {
-  width: var(--control-h-lg);
-  height: var(--control-h-lg);
+  width: var(--control-h);
+  height: var(--control-h);
   padding: 0;
   display: inline-grid;
   place-items: center;
@@ -110,8 +106,8 @@
 
 .chat-send-icon {
   display: block;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   background-color: currentColor;
   -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_email_send.svg') center / contain no-repeat;
   mask: url('@assets/HarmonyOS_Icons/ic_public_email_send.svg') center / contain no-repeat;

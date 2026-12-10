@@ -376,6 +376,7 @@ input.compact-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
 }
@@ -392,7 +393,10 @@ input.compact-input {
 }
 
 .pool-head-actions .pool-search {
-  width: 150px;
+  flex: 1 1 100px;
+  min-width: 90px;
+  max-width: 160px;
+  width: auto;
 }
 
 .wb-statusbar {
@@ -417,6 +421,7 @@ input.compact-input {
   gap: 4px;
   height: 100%;
   min-width: 0;
+  overflow: hidden;
 }
 
 .wb-status-group.right {
@@ -505,6 +510,8 @@ input.compact-input {
 
 .wb-status-room {
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wb-status-user {

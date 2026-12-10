@@ -934,7 +934,7 @@ export function WorkbenchPage({
       {!session ? (
         <div
           className="workbench-grid sessionless"
-          style={{ gridTemplateColumns: `${leftWidth}px` }}
+          style={{ gridTemplateColumns: `min(${leftWidth}px, 100%)` }}
         >
           <aside className="wb-column wb-left">
             <div className="wb-left-actions">
@@ -982,7 +982,7 @@ export function WorkbenchPage({
         <div
           className="workbench-grid"
           style={{
-            gridTemplateColumns: `${leftWidth}px 6px minmax(0, 1fr) 6px ${rightWidth}px`,
+            gridTemplateColumns: `min(${leftWidth}px, 32%) 6px minmax(0, 1fr) 6px min(${rightWidth}px, 40%)`,
           }}
         >
           <aside className="wb-column wb-left">

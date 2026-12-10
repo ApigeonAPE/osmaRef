@@ -11,8 +11,8 @@ interface WindowState {
 }
 
 const DEFAULT_STATE: WindowState = { width: 1440, height: 900, maximized: false };
-const MIN_WIDTH = 1280;
-const MIN_HEIGHT = 720;
+export const MIN_WINDOW_WIDTH = 800;
+export const MIN_WINDOW_HEIGHT = 600;
 const SAVE_DELAY_MS = 500;
 
 function isDimension(value: unknown, min: number): value is number {
@@ -38,8 +38,8 @@ export class WindowStateStore {
   /** Bounds for the BrowserWindow, dropping coordinates that are off every display. */
   options(): { x?: number; y?: number; width: number; height: number } {
     const { workArea } = screen.getPrimaryDisplay();
-    const width = Math.min(Math.max(this.state.width, MIN_WIDTH), workArea.width);
-    const height = Math.min(Math.max(this.state.height, MIN_HEIGHT), workArea.height);
+    const width = Math.min(Math.max(this.state.width, MIN_WINDOW_WIDTH), workArea.width);
+    const height = Math.min(Math.max(this.state.height, MIN_WINDOW_HEIGHT), workArea.height);
     const x = this.state.x;
     const y = this.state.y;
     if (x !== undefined && y !== undefined) {
@@ -100,8 +100,10 @@ export class WindowStateStore {
       return {
         x: typeof parsed.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : undefined,
         y: typeof parsed.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : undefined,
-        width: isDimension(parsed.width, MIN_WIDTH) ? Math.round(parsed.width) : DEFAULT_STATE.width,
-        height: isDimension(parsed.height, MIN_HEIGHT)
+        width: isDimension(parsed.width, MIN_WINDOW_WIDTH)
+          ? Math.round(parsed.width)
+          : DEFAULT_STATE.width,
+        height: isDimension(parsed.height, MIN_WINDOW_HEIGHT)
           ? Math.round(parsed.height)
           : DEFAULT_STATE.height,
         maximized: parsed.maximized === true,

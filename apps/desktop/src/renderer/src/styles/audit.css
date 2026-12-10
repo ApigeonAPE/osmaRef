@@ -47,13 +47,18 @@
 
 .timeline-row {
   display: grid;
-  grid-template-columns: 92px 170px 1fr auto;
+  grid-template-columns: 92px 170px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
   font-size: 13px;
+}
+
+.timeline-row > :nth-child(3) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .log-category {
@@ -153,11 +158,16 @@
 
 .log-line {
   display: grid;
-  grid-template-columns: 130px 90px 1fr;
+  grid-template-columns: 130px 90px minmax(0, 1fr);
   gap: 8px;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
+}
+
+.log-line > :nth-child(3) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .log-line.warn {
@@ -226,6 +236,7 @@
 .match-pick {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
   padding: 10px 12px;
@@ -383,12 +394,14 @@
 
   .logs-page .audit-layout {
     flex: none;
+    grid-template-columns: 1fr;
     grid-template-rows: none;
     align-items: start;
   }
 
   .logs-page .session-list {
-    overflow: visible;
+    max-height: 220px;
+    overflow-y: auto;
     padding-bottom: 0;
   }
 

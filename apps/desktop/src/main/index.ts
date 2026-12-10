@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { IPC } from '@osmaref/contracts';
 import { createAppStore } from './store';
 import { SettingsStore } from './settings';
-import { WindowStateStore } from './window-state';
+import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore } from './window-state';
 import { WinByStore } from './winby-store';
 import { TokenVault } from './token-vault';
 import { ServerClient } from './server-client';
@@ -260,8 +260,8 @@ function createWindow(): void {
   const restored = windowState;
   const window = new BrowserWindow({
     ...(restored ? restored.options() : { width: 1440, height: 900 }),
-    minWidth: 1280,
-    minHeight: 720,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     backgroundColor: '#141013',
     title: 'osmaRef',

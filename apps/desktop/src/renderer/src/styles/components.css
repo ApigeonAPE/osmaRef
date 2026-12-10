@@ -61,7 +61,8 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .card-head p {
@@ -408,7 +409,7 @@
 }
 
 .section-with-invite .card-actions {
-  flex: 1 1 auto;
+  flex: 1 1 130px;
   min-width: 0;
   justify-content: flex-end;
   flex-wrap: nowrap;
