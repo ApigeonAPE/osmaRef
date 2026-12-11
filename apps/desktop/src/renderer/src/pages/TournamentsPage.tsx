@@ -31,7 +31,7 @@ import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { Field, Modal, Section, formatDateTime } from '../ui';
 import { IdInput } from '../components/IdInput';
-import { ModBadge } from '../components/ModBadge';
+import { ModStack } from '../components/ModBadge';
 import { ModSelector } from '../components/ModSelector';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
@@ -1553,12 +1553,18 @@ function PoolEditor({
               >
                 {hasSlotMods(slot) ? (
                   <span className="slot-mod-list">
-                    {slot.requiredMods.map((mod) => (
-                      <ModBadge key={`req-${mod}`} mod={mod} variant="required" />
-                    ))}
-                    {slot.allowedMods.map((mod) => (
-                      <ModBadge key={`allow-${mod}`} mod={mod} variant="allowed" />
-                    ))}
+                    <ModStack
+                      items={[
+                        ...slot.requiredMods.map((mod) => ({
+                          mod,
+                          variant: 'required' as const,
+                        })),
+                        ...slot.allowedMods.map((mod) => ({
+                          mod,
+                          variant: 'allowed' as const,
+                        })),
+                      ]}
+                    />
                     {slot.freemod ? <span className="mod-chip allowed">Freemod</span> : null}
                     {slot.freestyle ? <span className="mod-chip allowed">Freestyle</span> : null}
                   </span>
