@@ -494,7 +494,23 @@
 .slot-mod-list {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+}
+
+.mod-stack {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.mod-stack-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mod-stack-item + .mod-stack-item {
+  margin-left: -17px;
 }
 
 .slot-index {

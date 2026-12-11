@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { BeatmapInfo, BeatmapLookupFailure } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
-import { ModBadge } from './ModBadge';
+import { ModStack } from './ModBadge';
 
 export interface BeatmapRowAction {
   kind: string;
@@ -116,12 +116,12 @@ export function BeatmapRow({
         </div>
       </div>
       <div className="playlist-mods">
-        {requiredMods.map((mod) => (
-          <ModBadge key={`req-${mod}`} mod={mod} variant="required" />
-        ))}
-        {allowedMods.map((mod) => (
-          <ModBadge key={`allow-${mod}`} mod={mod} variant="allowed" />
-        ))}
+        <ModStack
+          items={[
+            ...requiredMods.map((mod) => ({ mod, variant: 'required' as const })),
+            ...allowedMods.map((mod) => ({ mod, variant: 'allowed' as const })),
+          ]}
+        />
         {freemod ? <span className="mod-chip allowed">Freemod</span> : null}
         {freestyle ? <span className="mod-chip allowed">Freestyle</span> : null}
         {hasMods ? null : <span className="mod-chip">NM</span>}

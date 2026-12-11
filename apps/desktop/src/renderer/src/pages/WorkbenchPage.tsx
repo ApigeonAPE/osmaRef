@@ -27,7 +27,7 @@ import { FirstTeamsDialog } from '../components/FirstTeamsDialog';
 import { BindMatchDialog } from '../components/BindMatchDialog';
 import { PlaylistModsDialog } from '../components/PlaylistModsDialog';
 import { JoinRoomDialog } from '../components/JoinRoomDialog';
-import { ModBadge } from '../components/ModBadge';
+import { ModStack } from '../components/ModBadge';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
 import { IdInput } from '../components/IdInput';
@@ -1146,9 +1146,7 @@ export function WorkbenchPage({
                                 <span className="player-mods">
                                   {player
                                     ? player.mods.length > 0
-                                      ? player.mods.map((mod) => (
-                                          <ModBadge key={mod} mod={mod} />
-                                        ))
+                                      ? <ModStack items={player.mods.map((mod) => ({ mod }))} />
                                       : '—'
                                     : null}
                                 </span>
