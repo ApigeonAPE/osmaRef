@@ -369,6 +369,56 @@
   background: var(--success-soft);
 }
 
+.mod-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  vertical-align: middle;
+}
+
+.mod-badge.required,
+.mod-badge.allowed {
+  padding: 1px 0 4px;
+}
+
+.mod-badge.allowed::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 12px;
+  height: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--success-solid);
+}
+
+.mod-icon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 20px;
+}
+
+.mod-icon {
+  display: block;
+  width: 26px;
+  height: 26px;
+  max-width: none;
+  flex: none;
+  user-select: none;
+  pointer-events: none;
+}
+
+.slot-mod-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
 .slot-index {
   min-width: 18px;
   margin-right: 6px;
