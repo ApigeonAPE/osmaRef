@@ -436,6 +436,8 @@ export const zhCN: Record<string, string> = {
 
   // --- match results -------------------------------------------------------
   'Match results': '比赛结果',
+  Network: '网络',
+  'Ignore system proxy': '忽略系统代理',
   'Fetch missing scores from mplink automatically': '自动从 mplink 获取缺失的分数',
   'When the match room reports missing scores, osmaRef tries to fetch them from the mplink. On a slow network this can take about 30s and delay the following matches.':
     '当比赛房间返回的分数有缺失时，osmaRef 会尝试从 mplink 获取分数。当网络条件较差时，此举可能耗费很长时间（约 30s）并拖慢后续比赛流程。',

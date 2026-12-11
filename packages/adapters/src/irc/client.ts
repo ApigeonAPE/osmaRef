@@ -10,6 +10,13 @@ import {
 } from './parser';
 import type { IrcWireMessage } from '@osmaref/contracts';
 
+export interface IrcSocketTarget {
+  host: string;
+  port: number;
+  useTls: boolean;
+  timeoutMs: number;
+}
+
 export interface IrcClientOptions {
   host: string;
   port: number;
@@ -19,6 +26,8 @@ export interface IrcClientOptions {
   realname?: string;
   /** Milliseconds to wait for the welcome numeric. */
   connectTimeoutMs?: number;
+  /** Optional custom socket factory (e.g. to tunnel through a system proxy). */
+  connectSocket?: (target: IrcSocketTarget) => Promise<net.Socket | tls.TLSSocket>;
   /** Observes every PRIVMSG/NOTICE that crosses the wire; never rewrites them. */
   onWireMessage?: (message: IrcWireMessage) => void;
 }
@@ -88,45 +97,72 @@ export class IrcClient extends EventEmitter {
       this.once('welcomed', onWelcome);
       this.once('error', onError);
 
-      const socket = options.useTls
-        ? tls.connect({ host: options.host, port: options.port, servername: options.host })
-        : net.connect({ host: options.host, port: options.port });
-
-      this.socket = socket;
-      socket.setEncoding('utf8');
-      socket.setNoDelay(true);
-
-      const readyEvent = options.useTls ? 'secureConnect' : 'connect';
-      socket.once(readyEvent, () => {
-        this.send(`PASS ${options.password}`);
-        this.send(`NICK ${options.username}`);
-        this.send(`USER ${options.username} 0 * :${options.realname ?? 'osmaRef referee client'}`);
-      });
-
-      socket.on('data', (chunk: string) => {
-        for (const line of this.lines.push(chunk)) {
-          this.handleLine(line);
+      const attach = (socket: net.Socket | tls.TLSSocket, alreadyReady: boolean) => {
+        if (settled) {
+          socket.destroy();
+          return;
         }
-      });
+        this.socket = socket;
+        socket.setEncoding('utf8');
+        socket.setNoDelay(true);
 
-      socket.on('error', (error: Error) => {
-        const tlsHint =
-          options.useTls && /EPROTO|wrong version|handshake|ECONNRESET/i.test(error.message)
-            ? ` TLS handshake failed on ${options.host}:${options.port}; Bancho uses 6667 without TLS, so only enable TLS with port 6697.`
-            : '';
-        this.emit('error', new Error(`${error.message}${tlsHint}`));
-      });
+        const sendLogin = () => {
+          this.send(`PASS ${options.password}`);
+          this.send(`NICK ${options.username}`);
+          this.send(`USER ${options.username} 0 * :${options.realname ?? 'osmaRef referee client'}`);
+        };
 
-      socket.on('close', () => {
-        const wasConnected = this.connected;
-        this.connected = false;
-        if (this.socket === socket) this.socket = null;
-        this.lines.reset();
-        finish(new Error(formatIrcLoginFailure(this.serverMessages, this.lastServerError)));
-        if (wasConnected) {
-          this.emit('disconnected', 'socket closed');
+        socket.on('data', (chunk: string) => {
+          for (const line of this.lines.push(chunk)) {
+            this.handleLine(line);
+          }
+        });
+
+        socket.on('error', (error: Error) => {
+          const tlsHint =
+            options.useTls && /EPROTO|wrong version|handshake|ECONNRESET/i.test(error.message)
+              ? ` TLS handshake failed on ${options.host}:${options.port}; Bancho uses 6667 without TLS, so only enable TLS with port 6697.`
+              : '';
+          this.emit('error', new Error(`${error.message}${tlsHint}`, { cause: error }));
+        });
+
+        socket.on('close', () => {
+          const wasConnected = this.connected;
+          this.connected = false;
+          if (this.socket === socket) this.socket = null;
+          this.lines.reset();
+          finish(new Error(formatIrcLoginFailure(this.serverMessages, this.lastServerError)));
+          if (wasConnected) {
+            this.emit('disconnected', 'socket closed');
+          }
+        });
+
+        if (alreadyReady) {
+          sendLogin();
+        } else {
+          const readyEvent = options.useTls ? 'secureConnect' : 'connect';
+          socket.once(readyEvent, sendLogin);
         }
-      });
+      };
+
+      if (options.connectSocket) {
+        options
+          .connectSocket({
+            host: options.host,
+            port: options.port,
+            useTls: Boolean(options.useTls),
+            timeoutMs,
+          })
+          .then((socket) => attach(socket, true))
+          .catch((error: unknown) => {
+            finish(error instanceof Error ? error : new Error(String(error)));
+          });
+      } else {
+        const socket = options.useTls
+          ? tls.connect({ host: options.host, port: options.port, servername: options.host })
+          : net.connect({ host: options.host, port: options.port });
+        attach(socket, false);
+      }
     });
   }
 

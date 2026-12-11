@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, nativeTheme, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, net, protocol, session, shell } from 'electron';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { IPC, resolveTheme, type ResolvedTheme } from '@osmaref/contracts';
@@ -19,6 +19,7 @@ import { CoverCache, COVER_SCHEME } from './covers';
 import { UpdateManager, updatesSupported } from './update';
 import { crashLogPath, writeCrashLog } from './crash-log';
 import { IrcChannelLog } from './irc-log';
+import { createAppFetch, createIrcSocketConnector } from './network';
 
 let mainWindow: BrowserWindow | null = null;
 let windowState: WindowStateStore | null = null;
@@ -116,11 +117,23 @@ async function bootstrap(): Promise<void> {
   const logger = new AppLogger(store, { getLevel: () => settings.get().logLevel });
   loggerRef = logger;
 
+  const ignoreSystemProxy = () => settings.get().ignoreSystemProxy;
+  const appFetch = createAppFetch({
+    ignoreSystemProxy,
+    electronFetch: net.fetch.bind(net),
+  });
+  const ircConnectSocket = createIrcSocketConnector({
+    ignoreSystemProxy,
+    resolveProxy: (url) => session.defaultSession.resolveProxy(url),
+  });
+
   const server = new ServerClient({
     getSettings: () => settings.get(),
     getTokens: () => vault.get(),
     setTokens: (tokens) => vault.set(tokens),
-    onDiagnostic: (level, scope, message) => logger.diagnostic(level, scope, message),
+    onDiagnostic: (level, scope, message, details) =>
+      logger.diagnostic(level, scope, message, details),
+    fetchImpl: appFetch,
   });
 
   const connections = new ConnectionManager({
@@ -132,15 +145,18 @@ async function bootstrap(): Promise<void> {
     ircLog: new IrcChannelLog(join(userData, 'logs', 'irc'), (message) => {
       logger.runtime('warn', 'irc', `could not write the IRC channel log: ${message}`);
     }),
+    fetchImpl: appFetch,
+    ircConnectSocket,
     // Replaced by registerIpc once the window exists.
     emit: () => undefined,
   });
-  const mayumi = new MayumiClient();
-  const mayumiSession = new MayumiSession(() => mainWindow);
+  const mayumi = new MayumiClient({ fetchImpl: appFetch });
+  const mayumiSession = new MayumiSession(() => mainWindow, appFetch);
   const mayumiSync = new MayumiSync({
     session: mayumiSession,
     store,
     mayumi,
+    fetch: appFetch,
     logger,
     tracingStore: store,
     onChanged: (tournament) => {
@@ -163,14 +179,19 @@ async function bootstrap(): Promise<void> {
     },
   });
   const importer = new TournamentImporter(store, logger, mayumi);
-  const covers = new CoverCache(join(userData, 'covers'));
+  const covers = new CoverCache(join(userData, 'covers'), appFetch);
   covers.register();
 
-  const updates = new UpdateManager(logger, settings, (event) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC.event, event);
-    }
-  });
+  const updates = new UpdateManager(
+    logger,
+    settings,
+    (event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC.event, event);
+      }
+    },
+    appFetch,
+  );
 
   registerIpc({
     store,

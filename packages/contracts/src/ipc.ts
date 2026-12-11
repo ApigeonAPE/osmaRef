@@ -313,6 +313,8 @@ export interface Settings {
   storeIrcMessageHistory: boolean;
   /** Fetches missing or incomplete scores from the multiplayer match link. */
   autoFetchMplinkScores: boolean;
+  /** Bypasses the operating system proxy for both HTTP requests and Bancho IRC. */
+  ignoreSystemProxy: boolean;
   logLevel: LogLevel;
   discordAuthorImage: string;
   discordAuthorName: string;
@@ -343,6 +345,7 @@ export const DEFAULT_SETTINGS: Settings = {
   storeIrcPassword: true,
   storeIrcMessageHistory: false,
   autoFetchMplinkScores: true,
+  ignoreSystemProxy: false,
   logLevel: 'info',
   discordAuthorImage: '',
   discordAuthorName: '',
@@ -417,6 +420,7 @@ export const SettingsPatchSchema = z.object({
   storeIrcPassword: z.boolean().optional(),
   storeIrcMessageHistory: z.boolean().optional(),
   autoFetchMplinkScores: z.boolean().optional(),
+  ignoreSystemProxy: z.boolean().optional(),
   logLevel: LogLevelSchema.optional(),
   discordAuthorImage: OptionalHttpsUrlSchema.optional(),
   discordAuthorName: z.string().max(80).optional(),

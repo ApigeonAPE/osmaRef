@@ -121,11 +121,15 @@ function decodeEntities(text: string): string {
   });
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await fetchImpl(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -140,11 +144,15 @@ function downloadBase(source: FeedSource, tag: string): string {
  * requests per hour the REST API allows. Entries arrive newest first and carry
  * the release notes as escaped HTML, which is what the update dialog renders.
  */
-async function fetchAtomReleases(source: FeedSource): Promise<AtomRelease[]> {
+async function fetchAtomReleases(
+  source: FeedSource,
+  fetchImpl: typeof fetch = fetch,
+): Promise<AtomRelease[]> {
   if (releasesCache && releasesCache.expiresAt > Date.now()) return releasesCache.releases;
   const response = await fetchWithTimeout(
     `https://github.com/${source.owner}/${source.repo}/releases.atom`,
     { headers: { 'user-agent': 'osmaRef-updater' } },
+    fetchImpl,
   );
   if (!response.ok) throw new Error(`GitHub answered ${response.status} for the release feed`);
   const xml = await response.text();
@@ -192,11 +200,12 @@ async function channelFileAt(
   source: FeedSource,
   tag: string,
   channel: UpdaterChannel,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<string | null> {
   const base = downloadBase(source, tag);
   const order = channel === 'preview' ? ['preview.yml', 'latest.yml'] : ['latest.yml'];
   for (const name of order) {
-    const response = await fetchWithTimeout(`${base}/${name}`, { method: 'HEAD' });
+    const response = await fetchWithTimeout(`${base}/${name}`, { method: 'HEAD' }, fetchImpl);
     if (response.ok) return name;
   }
   return null;
@@ -218,6 +227,7 @@ export class UpdateManager {
     private readonly logger: AppLogger,
     private readonly settings: SettingsStore,
     private readonly emit: (event: DesktopEvent) => void,
+    private readonly fetchImpl: typeof fetch = fetch,
   ) {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
@@ -329,8 +339,10 @@ export class UpdateManager {
     const source = readFeedSource();
     if (source) {
       try {
-        for (const { release } of byVersionDescending(await fetchAtomReleases(source))) {
-          const channelFile = await channelFileAt(source, release.tag, channel);
+        for (const { release } of byVersionDescending(
+          await fetchAtomReleases(source, this.fetchImpl),
+        )) {
+          const channelFile = await channelFileAt(source, release.tag, channel, this.fetchImpl);
           if (!channelFile) continue;
           autoUpdater.channel = channelFile.replace(/\.yml$/, '');
           autoUpdater.allowPrerelease = channel === 'preview';

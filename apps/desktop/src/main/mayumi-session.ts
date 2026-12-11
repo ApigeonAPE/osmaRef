@@ -25,7 +25,10 @@ export class MayumiSession {
   private statusCache: { value: MayumiSessionStatus; at: number } | null = null;
   private readonly statusTtlMs = 30_000;
 
-  constructor(private readonly getParent: () => BrowserWindow | null) {}
+  constructor(
+    private readonly getParent: () => BrowserWindow | null,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
 
   private partition() {
     return electronSession.fromPartition(PARTITION);
@@ -133,7 +136,7 @@ export class MayumiSession {
   ): Promise<MayumiSessionStatus> {
     const expiresAt = expirationDate ? new Date(expirationDate * 1000).toISOString() : null;
     try {
-      const response = await fetch(`${BASE_URL}/api/me`, {
+      const response = await this.fetchImpl(`${BASE_URL}/api/me`, {
         headers: { Cookie: `uuid=${uuid}`, Accept: 'application/json' },
         signal: AbortSignal.timeout(10_000),
       });

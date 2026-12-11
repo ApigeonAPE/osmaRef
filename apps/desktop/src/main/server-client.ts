@@ -11,6 +11,7 @@ export interface ServerClientDeps {
   setTokens: (tokens: OAuthTokenSet | null) => Promise<void> | void;
   /** Connection-only diagnostics; never persisted. */
   onDiagnostic?: (level: LogLevel, scope: LogScope, message: string, details?: string) => void;
+  fetchImpl?: typeof fetch;
 }
 
 interface TokenResponse {
@@ -50,6 +51,7 @@ export class ServerClient {
     this.osu = new OsuApiClient({
       getAccessToken: () => this.accessToken(),
       onRequestError: (path, message) => this.diag('warn', 'osu', `${path}: ${message}`),
+      fetchImpl: deps.fetchImpl,
     });
   }
 
@@ -264,7 +266,8 @@ export class ServerClient {
     if (options.body !== undefined) headers['content-type'] = 'application/json';
 
     const url = `${this.baseUrl}${path}`;
-    const response = await fetch(url, {
+    const send = this.deps.fetchImpl ?? fetch;
+    const response = await send(url, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
