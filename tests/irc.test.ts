@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+import type net from 'node:net';
+import { describe, expect, it, vi } from 'vitest';
 import {
   LineBuffer,
   parseIrcLine,
@@ -10,6 +12,8 @@ import {
   applyBanchoEvent,
   createBanchoRoomState,
   formatIrcLoginFailure,
+  IrcClient,
+  IrcChatTransport,
   IrcMatchTransport,
   type TransportEvent,
 } from '@osmaref/adapters';
@@ -537,5 +541,180 @@ describe('Bancho bot messages', () => {
 
     applyBanchoEvent(state, { kind: 'player_left', username: 'Nagato' });
     expect(state.players.has('nagato')).toBe(false);
+  });
+});
+
+class FakeIrcSocket extends EventEmitter {
+  destroyed = false;
+  readonly sent: string[] = [];
+  keepAlive = false;
+
+  setEncoding(): this {
+    return this;
+  }
+
+  setNoDelay(): this {
+    return this;
+  }
+
+  setKeepAlive(enable = false): this {
+    this.keepAlive = enable;
+    return this;
+  }
+
+  write(data: string): boolean {
+    this.sent.push(data);
+    return true;
+  }
+
+  destroy(): this {
+    this.destroyed = true;
+    return this;
+  }
+
+  pushLine(line: string): void {
+    this.emit('data', `${line}\r\n`);
+  }
+}
+
+describe('IRC heartbeat and reconnect', () => {
+  it('sends keep-alive PING when idle and resets on PONG or incoming traffic', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const disconnected = vi.fn();
+      const client = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        pingIntervalMs: 1000,
+        pongTimeoutMs: 500,
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+      client.on('disconnected', disconnected);
+
+      const connecting = client.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+
+      expect(socket.keepAlive).toBe(true);
+      expect(client.isConnected).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(socket.sent.some((line) => line.startsWith('PING :osmaref-'))).toBe(true);
+
+      // Server PONG cancels timeout and restarts idle window.
+      socket.pushLine(':cho.ppy.sh PONG cho.ppy.sh :osmaref-1');
+      await vi.advanceTimersByTimeAsync(900);
+      expect(client.isConnected).toBe(true);
+      expect(disconnected).not.toHaveBeenCalled();
+
+      // Any incoming line also resets the idle timer.
+      socket.pushLine(':Player!a@b PRIVMSG #osu :hi');
+      await vi.advanceTimersByTimeAsync(900);
+      expect(client.isConnected).toBe(true);
+      expect(disconnected).not.toHaveBeenCalled();
+
+      client.disconnect();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(disconnected).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('disconnects with ping timeout when server stops responding', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const reasons: string[] = [];
+      const client = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        pingIntervalMs: 1000,
+        pongTimeoutMs: 500,
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+      client.on('disconnected', (reason: string) => reasons.push(reason));
+
+      const connecting = client.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(client.isConnected).toBe(false);
+      expect(socket.destroyed).toBe(true);
+      expect(reasons).toEqual(['ping timeout']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('auto-reconnects after ping timeout and rebinds IrcChatTransport while keeping history', async () => {
+    vi.useFakeTimers();
+    try {
+      const sockets: FakeIrcSocket[] = [];
+      const events: TransportEvent[] = [];
+      const transport = new IrcMatchTransport({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        channels: ['#osu'],
+        pingIntervalMs: 1000,
+        pongTimeoutMs: 500,
+        connectSocket: async () => {
+          const next = new FakeIrcSocket();
+          sockets.push(next);
+          return next as unknown as net.Socket;
+        },
+      });
+      transport.onEvent((event) => events.push(event));
+
+      const connecting = transport.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      sockets[0]!.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+
+      const chat = new IrcChatTransport(transport.irc, 'referee');
+      transport.onClientChange((next) => chat.attach(next));
+      const received: string[] = [];
+      chat.onMessage((msg) => received.push(msg.text));
+
+      // Join a custom channel and receive a message before disconnect.
+      sockets[0]!.pushLine(':referee!a@b JOIN #custom');
+      sockets[0]!.pushLine(':Player!a@b PRIVMSG #custom :before');
+      expect(received).toEqual(['before']);
+
+      // Trigger ping timeout -> disconnected -> reconnecting (1s backoff).
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(events.some((e) => e.type === 'connection' && e.status === 'disconnected' && e.detail === 'ping timeout')).toBe(true);
+      expect(events.some((e) => e.type === 'connection' && e.status === 'reconnecting')).toBe(true);
+      await expect(chat.send('#custom', 'during')).rejects.toThrow('IRC is not connected');
+
+      // Advance 1s for first reconnect attempt and welcome the new socket.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sockets).toHaveLength(2);
+      sockets[1]!.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Rejoined default and custom channels; chat now uses the new socket and kept history.
+      expect(sockets[1]!.sent).toContain('JOIN #osu\r\n');
+      expect(sockets[1]!.sent).toContain('JOIN #custom\r\n');
+      await chat.send('#custom', 'after-out');
+      expect(sockets[1]!.sent).toContain('PRIVMSG #custom :after-out\r\n');
+      sockets[1]!.pushLine(':Player!a@b PRIVMSG #custom :after-in');
+      expect(received).toEqual(['before', 'after-in']);
+      expect((await chat.history('#custom', 10)).map((m) => m.text)).toEqual(['before', 'after-in']);
+
+      await transport.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

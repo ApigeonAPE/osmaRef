@@ -238,7 +238,7 @@ export function ChatPanel({
             }
           }}
           aria-label={t('Message')}
-          disabled={sending}
+          readOnly={sending}
         />
         <button
           type="submit"

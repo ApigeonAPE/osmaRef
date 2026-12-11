@@ -141,6 +141,8 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--accent-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .timeline-type.result_needs_review, .timeline-type.command_rejected {
@@ -163,6 +165,11 @@
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
+}
+
+.log-line > :nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .log-line > :nth-child(3) {

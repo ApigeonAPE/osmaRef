@@ -11,6 +11,7 @@ import {
   type BeatmapLookupFailure,
   type ConnectionKind,
   type RoomPlayer,
+  type RoomSnapshot,
   type Platform,
 } from '@osmaref/contracts';
 import {
@@ -99,12 +100,20 @@ export function WorkbenchPage({
   const [resultTab, setResultTab] = useState<'results' | 'teams'>('results');
   const [leftWidth, setLeftWidth] = useState(() => loadWorkbenchLayout().leftWidth);
   const [rightWidth, setRightWidth] = useState(() => loadWorkbenchLayout().rightWidth);
-  const [chatPercent, setChatPercent] = useState(() => loadWorkbenchLayout().chatPercent);
+  const [playlistHeight, setPlaylistHeight] = useState(() => loadWorkbenchLayout().playlistHeight);
+  const [compactPlaylistHeight, setCompactPlaylistHeight] = useState(
+    () => loadWorkbenchLayout().compactPlaylistHeight,
+  );
   const [roomsPercent, setRoomsPercent] = useState(() => loadWorkbenchLayout().roomsPercent);
   const [rightPercent, setRightPercent] = useState(() => loadWorkbenchLayout().rightPercent);
   const [clockMode, setClockMode] = useState<'utc' | 'local'>(
     () => loadWorkbenchLayout().clockMode,
   );
+  const [compactMode, setCompactMode] = useState(() => loadWorkbenchLayout().compactMode);
+  const [playlistHeadCompact, setPlaylistHeadCompact] = useState(false);
+  const [playlistHeadPane, setPlaylistHeadPane] = useState<'start' | 'add'>('start');
+  const playlistHeadRef = useRef<HTMLDivElement | null>(null);
+  const playlistHeadMinWidthRef = useRef(0);
   const [joinOpen, setJoinOpen] = useState(false);
   const [modsOpen, setModsOpen] = useState(false);
   const [modsEntry, setModsEntry] = useState<PlaylistEntry | null>(null);
@@ -233,6 +242,11 @@ export function WorkbenchPage({
   // A finished match keeps its room open until closedAt is set.
   const roomOpen = isRoomOpen(session);
   const isLobby = session?.matchKind === 'lobby';
+  const isChatOnly = Boolean(session?.chatOnly);
+  const hideRightColumn = isChatOnly || compactMode;
+  const activePlaylistHeight = compactMode ? compactPlaylistHeight : playlistHeight;
+  const setActivePlaylistHeight = compactMode ? setCompactPlaylistHeight : setPlaylistHeight;
+  const playlistCollapsed = activePlaylistHeight <= 0;
 
   // The tournament is only overwritten once the referee confirms it.
   // Only pop up when the viewed session transitions into a syncable state.
@@ -269,6 +283,40 @@ export function WorkbenchPage({
   const pending = session ? session.queue[session.cursor] ?? null : null;
   const lastAction = session?.actions.at(-1) ?? null;
   const room = session ? model.snapshots[session.id] ?? null : null;
+  const hasPlaylistHead = Boolean(session && !isChatOnly && room && roomOpen);
+
+  useEffect(() => {
+    const head = playlistHeadRef.current;
+    if (!hasPlaylistHead || !head) {
+      setPlaylistHeadCompact(false);
+      return;
+    }
+    const update = () => {
+      const startEl = head.querySelector<HTMLElement>('.playlist-start');
+      const addEl = head.querySelector<HTMLElement>('.playlist-add');
+      if (startEl && addEl) {
+        const style = getComputedStyle(head);
+        const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+        const gap = parseFloat(style.columnGap) || parseFloat(style.gap) || 0;
+        const needed = Math.ceil(
+          startEl.getBoundingClientRect().width + addEl.getBoundingClientRect().width + padX + gap,
+        );
+        playlistHeadMinWidthRef.current = needed;
+        if (head.clientWidth < needed) {
+          setPlaylistHeadCompact(true);
+        }
+      } else if (
+        playlistHeadMinWidthRef.current > 0 &&
+        head.clientWidth >= playlistHeadMinWidthRef.current + 4
+      ) {
+        setPlaylistHeadCompact(false);
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(head);
+    return () => observer.disconnect();
+  }, [hasPlaylistHead, playlistHeadCompact, settings.language, startConfirming]);
 
   const clearKickTarget = () => {
     if (kickTimerRef.current) {
@@ -856,12 +904,54 @@ export function WorkbenchPage({
     event.preventDefault();
     const container = event.currentTarget.parentElement;
     if (!container) return;
-    const height = container.getBoundingClientRect().height;
+    const maxPlaylist = Math.max(0, Math.round(container.getBoundingClientRect().height - 8 - 180));
+    const panel = container.querySelector<HTMLElement>('.playlist-panel');
+    const head = panel?.querySelector<HTMLElement>('.playlist-head') ?? null;
+    const scroll = panel?.querySelector<HTMLElement>('.playlist-scroll') ?? null;
+    const row =
+      scroll?.querySelector<HTMLElement>('.pool-row.current') ??
+      scroll?.querySelector<HTMLElement>('.pool-row') ??
+      null;
+    const headHeight = head ? Math.round(head.getBoundingClientRect().height) : 0;
+    const snapPoints: number[] = [];
+    if (headHeight > 0 && headHeight <= maxPlaylist) {
+      snapPoints.push(headHeight);
+    }
+    if (scroll && row) {
+      const panelGap =
+        panel && headHeight > 0 ? parseFloat(getComputedStyle(panel).rowGap) || 0 : 0;
+      const scrollStyle = getComputedStyle(scroll);
+      const scrollPadY =
+        (parseFloat(scrollStyle.paddingTop) || 0) + (parseFloat(scrollStyle.paddingBottom) || 0);
+      const oneMapHeight = Math.round(
+        headHeight + panelGap + scrollPadY + row.getBoundingClientRect().height,
+      );
+      if (oneMapHeight > headHeight && oneMapHeight <= maxPlaylist) {
+        snapPoints.push(oneMapHeight);
+      }
+    }
+    const SNAP_THRESHOLD = 10;
     const startY = event.clientY;
-    const start = chatPercent;
+    const start = Math.min(activePlaylistHeight, maxPlaylist);
     const move = (moveEvent: PointerEvent) => {
-      const delta = ((moveEvent.clientY - startY) / Math.max(height, 1)) * 100;
-      setChatPercent(Math.max(25, Math.min(75, start + delta)));
+      const raw = Math.max(
+        0,
+        Math.min(maxPlaylist, Math.round(start + (startY - moveEvent.clientY))),
+      );
+      if (raw === 0) {
+        setActivePlaylistHeight(0);
+        return;
+      }
+      let snapped = raw;
+      let bestDist = SNAP_THRESHOLD + 1;
+      for (const target of snapPoints) {
+        const dist = Math.abs(raw - target);
+        if (dist <= SNAP_THRESHOLD && dist < bestDist) {
+          bestDist = dist;
+          snapped = target;
+        }
+      }
+      setActivePlaylistHeight(snapped);
     };
     const stop = () => {
       window.removeEventListener('pointermove', move);
@@ -927,13 +1017,25 @@ export function WorkbenchPage({
     saveWorkbenchLayout({
       leftWidth,
       rightWidth,
-      chatPercent,
+      playlistHeight,
+      compactPlaylistHeight,
       roomsPercent,
       rightPercent,
       channel,
       clockMode,
+      compactMode,
     });
-  }, [leftWidth, rightWidth, chatPercent, roomsPercent, rightPercent, channel, clockMode]);
+  }, [
+    leftWidth,
+    rightWidth,
+    playlistHeight,
+    compactPlaylistHeight,
+    roomsPercent,
+    rightPercent,
+    channel,
+    clockMode,
+    compactMode,
+  ]);
 
   const filteredSlots = useMemo(() => {
     if (!pool) return [];
@@ -1020,7 +1122,9 @@ export function WorkbenchPage({
         <div
           className="workbench-grid"
           style={{
-            gridTemplateColumns: `min(${leftWidth}px, 32%) 6px minmax(0, 1fr) 6px min(${rightWidth}px, 40%)`,
+            gridTemplateColumns: hideRightColumn
+              ? `min(${leftWidth}px, 32%) 6px minmax(0, 1fr)`
+              : `min(${leftWidth}px, 32%) 6px minmax(0, 1fr) 6px min(${rightWidth}px, 40%)`,
           }}
         >
           <aside className="wb-column wb-left">
@@ -1037,7 +1141,11 @@ export function WorkbenchPage({
             </div>
             <div
               className="wb-left-split"
-              style={{ gridTemplateRows: `minmax(80px, ${roomsPercent}%) 8px minmax(80px, 1fr)` }}
+              style={{
+                gridTemplateRows: isChatOnly
+                  ? 'minmax(0, 1fr)'
+                  : `minmax(80px, ${roomsPercent}%) 8px minmax(80px, 1fr)`,
+              }}
             >
               <div className="wb-panel">
                 <Section
@@ -1067,13 +1175,15 @@ export function WorkbenchPage({
                   </div>
                 </Section>
               </div>
-              <div
-                className={`row-resizer${resizing === 'row-left' ? ' active' : ''}`}
-                role="separator"
-                aria-orientation="horizontal"
-                onPointerDown={startLeftRowResize}
-              />
-              <div className="wb-panel">
+              {isChatOnly ? null : (
+                <>
+                  <div
+                    className={`row-resizer${resizing === 'row-left' ? ' active' : ''}`}
+                    role="separator"
+                    aria-orientation="horizontal"
+                    onPointerDown={startLeftRowResize}
+                  />
+                  <div className="wb-panel">
                 <Section
                   title={t('Players')}
                   className="section-with-invite"
@@ -1091,7 +1201,7 @@ export function WorkbenchPage({
                           if (busy !== null || !inviteUser.trim()) return;
                           void invitePlayer();
                         }}
-                        placeholder={t('Username or #UID')}
+                        placeholder={t('User / #UID')}
                       />
                       <button
                         type="button"
@@ -1183,7 +1293,9 @@ export function WorkbenchPage({
                     )}
                   </div>
                 </Section>
-              </div>
+                  </div>
+                </>
+              )}
             </div>
           </aside>
 
@@ -1194,8 +1306,22 @@ export function WorkbenchPage({
             onPointerDown={(event) => startColumnResize('left', event)}
           />
 
-          <section className="wb-column wb-center">
-            {isLobby ? (
+          <section className={`wb-column wb-center${isChatOnly ? ' chat-only' : ''}`}>
+            {isChatOnly ? (
+              <header className="chat-channel-head">
+                <strong className="chat-channel-title">
+                  {session.roomName ?? session.matchName}
+                </strong>
+                <button
+                  type="button"
+                  className="ghost small danger"
+                  disabled={busy !== null}
+                  onClick={() => void leaveChatChannel()}
+                >
+                  {t('Leave channel')}
+                </button>
+              </header>
+            ) : compactMode ? null : isLobby ? (
               <div className="flat-scoreboard lobby">
                 {matchTeams.map(({ team }) => (
                   <span className="flat-team" key={team.id}>
@@ -1257,90 +1383,122 @@ export function WorkbenchPage({
             <div
               className="wb-split"
               style={{
-                gridTemplateRows: `minmax(180px, ${chatPercent}%) 8px minmax(160px, 1fr)`,
+                gridTemplateRows: isChatOnly
+                  ? 'minmax(0, 1fr)'
+                  : playlistCollapsed
+                    ? 'minmax(0, 1fr) 8px 0px'
+                    : `minmax(180px, 1fr) 8px min(${activePlaylistHeight}px, max(0px, calc(100% - 188px)))`,
               }}
             >
               <div className="wb-chat">
                 <ChatPanel
                   sessionId={session.id}
                   transport={session.transport}
-                  slots={pool?.slots}
+                  slots={isChatOnly ? undefined : pool?.slots}
                   onSelectSlot={applySlot}
                   slotHint={slotHint}
                 />
               </div>
 
-              <div
-                className={`row-resizer${resizing === 'row-center' ? ' active' : ''}`}
-                role="separator"
-                aria-orientation="horizontal"
-                onPointerDown={startRowResize}
-              />
+              {isChatOnly ? null : (
+                <>
+                  <div
+                    className={`row-resizer${resizing === 'row-center' ? ' active' : ''}`}
+                    role="separator"
+                    aria-orientation="horizontal"
+                    onPointerDown={startRowResize}
+                  />
 
-              <div className="card playlist-panel">
+                  <div
+                    className={`card playlist-panel${playlistCollapsed ? ' collapsed' : ''}`}
+                    aria-hidden={playlistCollapsed || undefined}
+                  >
                 {room && roomOpen ? (
-                    <div className="playlist-head">
-                      <div className="playlist-start">
-                        <input
-                          type="number"
-                          min={0}
-                          max={COUNTDOWN_MAX_SECONDS}
-                          step={1}
-                          value={startCountdown}
-                          onChange={(event) => {
-                            const raw = event.target.value;
-                            const next = normalizeCountdownInput(raw);
-                            // A controlled input keeps the typed text when the
-                            // state does not change, so write the clamped value
-                            // back to the element explicitly.
-                            if (event.target.value !== next) event.target.value = next;
-                            setStartCountdown(next);
-                          }}
-                          aria-label={t('Countdown')}
-                        />
+                    <div
+                      ref={playlistHeadRef}
+                      className={`playlist-head${playlistHeadCompact ? ' compact' : ''}`}
+                    >
+                      {playlistHeadCompact && playlistHeadPane === 'add' ? (
                         <button
                           type="button"
-                          className={`primary small${startConfirming ? ' confirm-start' : ''}`}
-                          disabled={busy !== null || !session.roomId}
-                          onClick={handleStartClick}
-                        >
-                          {startConfirming ? t('Confirm?') : t('Start')}
-                        </button>
-                      </div>
-                      <div className="playlist-add">
-                        <select
-                          value={playlistRulesetId}
-                          onChange={(event) => setPlaylistRulesetId(Number(event.target.value))}
-                          aria-label={t('Mode')}
-                        >
-                          {[0, 1, 2, 3].map((rulesetId) => (
-                            <option key={rulesetId} value={rulesetId}>
-                              {rulesetName(rulesetId)}
-                            </option>
-                          ))}
-                        </select>
-                        <IdInput
-                          value={playlistBeatmapId}
-                          onChange={setPlaylistBeatmapId}
-                          kind="beatmap"
-                          className="compact-input"
-                          onKeyDown={(event) => {
-                            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                            event.preventDefault();
-                            if (busy !== null || !playlistBeatmapId) return;
-                            void addPlaylistBeatmap();
-                          }}
-                          placeholder={t('Beatmap ID or link')}
+                          className="playlist-head-toggle"
+                          aria-label={t('Start')}
+                          onClick={() => setPlaylistHeadPane('start')}
                         />
+                      ) : null}
+                      {!playlistHeadCompact || playlistHeadPane === 'start' ? (
+                        <div className="playlist-start">
+                          <input
+                            type="number"
+                            min={0}
+                            max={COUNTDOWN_MAX_SECONDS}
+                            step={1}
+                            value={startCountdown}
+                            onChange={(event) => {
+                              const raw = event.target.value;
+                              const next = normalizeCountdownInput(raw);
+                              // A controlled input keeps the typed text when the
+                              // state does not change, so write the clamped value
+                              // back to the element explicitly.
+                              if (event.target.value !== next) event.target.value = next;
+                              setStartCountdown(next);
+                            }}
+                            aria-label={t('Countdown')}
+                          />
+                          <button
+                            type="button"
+                            className={`primary small${startConfirming ? ' confirm-start' : ''}`}
+                            disabled={busy !== null || !session.roomId}
+                            onClick={handleStartClick}
+                          >
+                            {startConfirming ? t('Confirm?') : t('Start')}
+                          </button>
+                        </div>
+                      ) : null}
+                      {!playlistHeadCompact || playlistHeadPane === 'add' ? (
+                        <div className="playlist-add">
+                          <select
+                            value={playlistRulesetId}
+                            onChange={(event) => setPlaylistRulesetId(Number(event.target.value))}
+                            aria-label={t('Mode')}
+                          >
+                            {[0, 1, 2, 3].map((rulesetId) => (
+                              <option key={rulesetId} value={rulesetId}>
+                                {shortRulesetName(rulesetId)}
+                              </option>
+                            ))}
+                          </select>
+                          <IdInput
+                            value={playlistBeatmapId}
+                            onChange={setPlaylistBeatmapId}
+                            kind="beatmap"
+                            className="compact-input"
+                            onKeyDown={(event) => {
+                              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                              event.preventDefault();
+                              if (busy !== null || !playlistBeatmapId) return;
+                              void addPlaylistBeatmap();
+                            }}
+                            placeholder={t('BID')}
+                          />
+                          <button
+                            type="button"
+                            className="ghost small"
+                            disabled={busy !== null || !playlistBeatmapId}
+                            onClick={() => void addPlaylistBeatmap()}
+                          >
+                            {session.transport === 'referee_hub' ? t('Add') : t('Change')}
+                          </button>
+                        </div>
+                      ) : null}
+                      {playlistHeadCompact && playlistHeadPane === 'start' ? (
                         <button
                           type="button"
-                          className="ghost small"
-                          disabled={busy !== null || !playlistBeatmapId}
-                          onClick={() => void addPlaylistBeatmap()}
-                        >
-                          {session.transport === 'referee_hub' ? t('Add') : t('Change')}
-                        </button>
-                      </div>
+                          className="playlist-head-toggle"
+                          aria-label={t('Beatmap ID or link')}
+                          onClick={() => setPlaylistHeadPane('add')}
+                        />
+                      ) : null}
                     </div>
                 ) : null}
                 <div className="playlist-scroll">
@@ -1409,101 +1567,72 @@ export function WorkbenchPage({
                 <p className="muted small">{t('Waiting for the first snapshot from the platform.')}</p>
               )}
                 </div>
-              </div>
+                  </div>
+                </>
+              )}
             </div>
           </section>
 
-          <div
-            className={`column-resizer${resizing === 'column-right' ? ' active' : ''}`}
-            role="separator"
-            aria-orientation="vertical"
-            onPointerDown={(event) => startColumnResize('right', event)}
-          />
+          {hideRightColumn ? null : (
+            <>
+              <div
+                className={`column-resizer${resizing === 'column-right' ? ' active' : ''}`}
+                role="separator"
+                aria-orientation="vertical"
+                onPointerDown={(event) => startColumnResize('right', event)}
+              />
 
-          <aside className="wb-column wb-right">
-            <div className="card room-status-card">
-              {room ? (
-                <div className="room-status-line">
-                  <span>{room.matchType === 'team_versus' ? 'Team VS.' : 'Head to Head'}</span>
-                  <span className="status-sep" aria-hidden="true" />
-                  <span>
-                    {t('locked')}: {room.locked ? t('yes') : t('no')}
-                  </span>
-                  <span className="status-sep" aria-hidden="true" />
-                  <span>
-                    {t('size')}:{' '}
-                    {room.maxParticipants === 0 ? t('unlimited') : room.maxParticipants}
-                  </span>
-                  {session.transport === 'irc' ? (
-                    <>
-                      <span className="status-sep" aria-hidden="true" />
-                      <span>{room.winCondition ?? '—'}</span>
-                    </>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="muted small">{t('Waiting for the first snapshot from the platform.')}</p>
-              )}
-              <div className="room-status-actions">
-                <button
-                  type="button"
-                  className="ghost small"
-                  disabled={busy !== null || !roomOpen}
-                  onClick={() => setFirstTeamsOpen(true)}
-                >
-                  {t('First teams')}
-                </button>
-                {session.chatOnly ? (
-                  <button
-                    type="button"
-                    className="ghost small danger"
-                    disabled={busy !== null}
-                    onClick={() => void leaveChatChannel()}
-                  >
-                    {t('Leave channel')}
-                  </button>
-                ) : roomOpen ? (
-                  <button
-                    type="button"
-                    className="ghost small"
-                    disabled={busy !== null}
-                    onClick={() => {
-                      if (window.confirm(t('Close this multiplayer room?'))) {
-                        void run('close', async () => {
-                          await window.osmaRef.sessions.close(session.id);
-                          if (session.matchKind !== 'lobby') {
-                            setActiveId(null);
-                            onSessionChange(null);
+              <aside className="wb-column wb-right">
+                <div className="card room-status-card">
+                  <div className="room-status-actions">
+                    <button
+                      type="button"
+                      className="ghost small"
+                      disabled={busy !== null || !roomOpen}
+                      onClick={() => setFirstTeamsOpen(true)}
+                    >
+                      {t('First teams')}
+                    </button>
+                    {roomOpen ? (
+                      <button
+                        type="button"
+                        className="ghost small"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          if (window.confirm(t('Close this multiplayer room?'))) {
+                            void run('close', async () => {
+                              await window.osmaRef.sessions.close(session.id);
+                              if (session.matchKind !== 'lobby') {
+                                setActiveId(null);
+                                onSessionChange(null);
+                              }
+                              await model.refreshSessions();
+                            });
                           }
-                          await model.refreshSessions();
-                        });
-                      }
-                    }}
-                  >
-                    {t('Close room')}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="ghost small danger"
-                    disabled={busy !== null}
-                    onClick={() => void removeSession(session.id)}
-                  >
-                    {t('Remove room')}
-                  </button>
-                )}
-                {session.chatOnly ? null : (
-                  <button
-                    type="button"
-                    className="ghost small"
-                    disabled={busy !== null}
-                    onClick={() => setBindOpen(true)}
-                  >
-                    {t('Competition settings')}
-                  </button>
-                )}
-              </div>
-            </div>
+                        }}
+                      >
+                        {t('Close room')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ghost small danger"
+                        disabled={busy !== null}
+                        onClick={() => void removeSession(session.id)}
+                      >
+                        {t('Remove room')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ghost small"
+                      disabled={busy !== null}
+                      onClick={() => setBindOpen(true)}
+                    >
+                      {t('Settings')}
+                    </button>
+                  </div>
+                </div>
 
             <div
               className="wb-right-split"
@@ -1534,7 +1663,7 @@ export function WorkbenchPage({
                         className="compact-input pool-search"
                         value={poolSearch}
                         onChange={(event) => setPoolSearch(event.target.value)}
-                        placeholder={t('Search mappool')}
+                        placeholder={t('Search')}
                       />
                     </div>
                   }
@@ -1815,12 +1944,19 @@ export function WorkbenchPage({
                 </Section>
               </div>
             </div>
-          </aside>
+              </aside>
+            </>
+          )}
         </div>
       )}
 
       <WorkbenchStatusBar
         roomId={session?.roomId ?? null}
+        room={session && !session.chatOnly ? room : null}
+        transport={session?.transport ?? null}
+        showRoomStatus={Boolean(session && !session.chatOnly)}
+        compactMode={compactMode}
+        onToggleCompactMode={() => setCompactMode((current) => !current)}
         refereeName={model.state?.user?.username ?? (settings.ircUsername.trim() || null)}
         clockMode={clockMode}
         onToggleClockMode={() => setClockMode((current) => (current === 'utc' ? 'local' : 'utc'))}
@@ -1938,11 +2074,13 @@ export function WorkbenchPage({
 interface WorkbenchLayout {
   leftWidth: number;
   rightWidth: number;
-  chatPercent: number;
+  playlistHeight: number;
+  compactPlaylistHeight: number;
   roomsPercent: number;
   rightPercent: number;
   channel: 'irc' | 'referee_hub';
   clockMode: 'utc' | 'local';
+  compactMode: boolean;
 }
 
 const WORKBENCH_LAYOUT_KEY = 'osmaRef.workbench.layout';
@@ -1951,24 +2089,33 @@ function loadWorkbenchLayout(): WorkbenchLayout {
   const fallback = {
     leftWidth: 260,
     rightWidth: 340,
-    chatPercent: 55,
+    playlistHeight: 240,
+    compactPlaylistHeight: 240,
     roomsPercent: 45,
     rightPercent: 40,
     channel: 'referee_hub' as const,
     clockMode: 'utc' as const,
+    compactMode: false,
   };
   try {
     const raw = window.localStorage.getItem(WORKBENCH_LAYOUT_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<WorkbenchLayout>;
+    const parsed = JSON.parse(raw) as Partial<WorkbenchLayout> & { chatPercent?: number };
+    const defaultPlaylistHeight =
+      typeof parsed.chatPercent === 'number' && parsed.chatPercent >= 100
+        ? 0
+        : fallback.playlistHeight;
+    const playlistHeight = clampLayout(parsed.playlistHeight, 0, 800, defaultPlaylistHeight);
     return {
       leftWidth: clampLayout(parsed.leftWidth, 200, 520, fallback.leftWidth),
       rightWidth: clampLayout(parsed.rightWidth, 260, 520, fallback.rightWidth),
-      chatPercent: clampLayout(parsed.chatPercent, 25, 75, fallback.chatPercent),
+      playlistHeight,
+      compactPlaylistHeight: clampLayout(parsed.compactPlaylistHeight, 0, 800, playlistHeight),
       roomsPercent: clampLayout(parsed.roomsPercent, 20, 80, fallback.roomsPercent),
       rightPercent: clampLayout(parsed.rightPercent, 20, 80, fallback.rightPercent),
       channel: parsed.channel === 'irc' || parsed.channel === 'referee_hub' ? parsed.channel : fallback.channel,
       clockMode: parsed.clockMode === 'utc' || parsed.clockMode === 'local' ? parsed.clockMode : fallback.clockMode,
+      compactMode: parsed.compactMode === true,
     };
   } catch {
     return fallback;
@@ -2000,6 +2147,17 @@ function rulesetName(rulesetId: number): string {
   );
 }
 
+function shortRulesetName(rulesetId: number): string {
+  return (
+    {
+      0: 'osu',
+      1: 'taiko',
+      2: 'catch',
+      3: 'mania',
+    }[rulesetId] ?? String(rulesetId)
+  );
+}
+
 function roomRef(roomId: string | null): string {
   if (!roomId) return '—';
   if (/^\d+$/.test(roomId)) return `#${roomId}`;
@@ -2014,11 +2172,21 @@ const STATUS_DOTS: { kind: ConnectionKind; label: string }[] = [
 
 function WorkbenchStatusBar({
   roomId,
+  room,
+  transport,
+  showRoomStatus,
+  compactMode,
+  onToggleCompactMode,
   refereeName,
   clockMode,
   onToggleClockMode,
 }: {
   roomId: string | null;
+  room: RoomSnapshot | null;
+  transport: 'irc' | 'referee_hub' | null;
+  showRoomStatus: boolean;
+  compactMode: boolean;
+  onToggleCompactMode: () => void;
   refereeName: string | null;
   clockMode: 'utc' | 'local';
   onToggleClockMode: () => void;
@@ -2116,9 +2284,45 @@ function WorkbenchStatusBar({
             {roomRef(roomId)}
           </button>
         ) : null}
+        {showRoomStatus ? (
+          room ? (
+            <div className="wb-status-item wb-status-room-info">
+              <span>{room.matchType === 'team_versus' ? 'Team VS.' : 'Head to Head'}</span>
+              <span className="status-sep" aria-hidden="true" />
+              <span>
+                {t('locked')}: {room.locked ? t('yes') : t('no')}
+              </span>
+              <span className="status-sep" aria-hidden="true" />
+              <span>
+                {t('size')}:{' '}
+                {room.maxParticipants === 0 ? t('unlimited') : room.maxParticipants}
+              </span>
+              {transport === 'irc' ? (
+                <>
+                  <span className="status-sep" aria-hidden="true" />
+                  <span>{room.winCondition ?? '—'}</span>
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <span className="wb-status-item wb-status-room-info">
+              {t('Waiting for the first snapshot from the platform.')}
+            </span>
+          )
+        ) : null}
       </div>
 
       <div className="wb-status-group right">
+        {showRoomStatus ? (
+          <button
+            type="button"
+            className="wb-status-btn wb-status-compact"
+            aria-pressed={compactMode}
+            onClick={onToggleCompactMode}
+          >
+            {compactMode ? t('Full') : t('Compact')}
+          </button>
+        ) : null}
         {refereeName ? <span className="wb-status-item wb-status-user">{refereeName}</span> : null}
         <StatusClock mode={clockMode} onToggle={onToggleClockMode} />
       </div>

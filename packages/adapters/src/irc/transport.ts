@@ -69,6 +69,7 @@ export class IrcMatchTransport implements MatchTransport {
   private readonly options: IrcTransportOptions;
   private client: IrcClient | null = null;
   private readonly listeners = new Set<(event: TransportEvent) => void>();
+  private readonly clientListeners = new Set<(client: IrcClient | null) => void>();
   private readonly rooms = new Map<string, BanchoRoomState>();
   private readonly pendingCreated: {
     resolve: (roomId: string) => void;
@@ -99,6 +100,17 @@ export class IrcMatchTransport implements MatchTransport {
     return this.client;
   }
 
+  onClientChange(listener: (client: IrcClient | null) => void): () => void {
+    this.clientListeners.add(listener);
+    return () => this.clientListeners.delete(listener);
+  }
+
+  private notifyClient(client: IrcClient | null): void {
+    for (const listener of this.clientListeners) {
+      listener(client);
+    }
+  }
+
   async connect(): Promise<void> {
     this.manualClose = false;
     this.reconnectAttempts = 0;
@@ -116,15 +128,22 @@ export class IrcMatchTransport implements MatchTransport {
       this.handleBotMessage(notice.from, notice.target, notice.text),
     );
     client.on('message', (message) => {
+      const channel = message.params[0] ?? '';
+      if (!channel.startsWith('#') || /^#mp_\d+$/i.test(channel)) return;
       if (message.command === 'JOIN' && message.nick) {
-        this.joinedChannels.add(message.params[0] ?? '');
+        this.joinedChannels.add(channel);
+      } else if (message.command === 'PART' && message.nick) {
+        this.joinedChannels.delete(channel);
       }
     });
     client.on('error', (error: Error) => {
       this.emit({ type: 'connection', status: 'error', detail: error.message });
     });
     client.on('disconnected', (reason: string) => {
-      this.joinedChannels.clear();
+      if (this.client === client) {
+        this.client = null;
+        this.notifyClient(null);
+      }
       this.emit({ type: 'connection', status: 'disconnected', detail: reason });
       this.scheduleReconnect();
     });
@@ -132,7 +151,7 @@ export class IrcMatchTransport implements MatchTransport {
     try {
       await client.connect();
     } catch (error) {
-      this.client = null;
+      if (this.client === client) this.client = null;
       if (!isRetry) throw error;
       this.scheduleReconnect();
       return;
@@ -140,11 +159,15 @@ export class IrcMatchTransport implements MatchTransport {
 
     this.reconnectAttempts = 0;
     this.connectedOnce = true;
-    for (const channel of this.options.channels ?? []) {
-      client.join(channel);
-    }
+    this.notifyClient(client);
+    const channelsToJoin = new Set<string>(this.options.channels ?? []);
     for (const channel of this.joinedChannels) {
-      client.join(channel);
+      channelsToJoin.add(channel);
+    }
+    for (const channel of channelsToJoin) {
+      if (!/^#mp_\d+$/i.test(channel)) {
+        client.join(channel);
+      }
     }
     // Re-join multiplayer rooms that were active before the disconnect.
     for (const roomId of this.rooms.keys()) {
@@ -158,7 +181,7 @@ export class IrcMatchTransport implements MatchTransport {
         }
       }, 800);
     }
-    this.emit({ type: 'connection', status: 'connected' });
+    this.emit({ type: 'connection', status: 'connected', detail: this.options.username });
   }
 
   private scheduleReconnect(): void {
@@ -185,6 +208,8 @@ export class IrcMatchTransport implements MatchTransport {
     }
     const client = this.client;
     this.client = null;
+    this.joinedChannels.clear();
+    this.notifyClient(null);
     client?.disconnect('osmaRef disconnected');
     this.emit({ type: 'connection', status: 'disconnected', detail: 'requested' });
   }
@@ -569,45 +594,59 @@ export class IrcMatchTransport implements MatchTransport {
 /** Chat side of the same IRC connection. */
 export class IrcChatTransport implements ChatTransport {
   readonly kind = 'irc' as const;
-  private readonly client: IrcClient;
+  private client: IrcClient | null = null;
   private readonly listeners = new Set<(message: ChatEnvelope) => void>();
   private readonly historyByChannel = new Map<string, ChatEnvelope[]>();
+  private readonly handlePrivmsg = (message: Privmsg): void => {
+    const channelId = message.target.startsWith('#') ? message.target : message.from;
+    const actionMatch = /^(?:\u0001)?ACTION\s+([\s\S]*?)(?:\u0001)?$/i.exec(
+      message.text.trim(),
+    );
+    const envelope: ChatEnvelope = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      channelId,
+      userId: null,
+      username: displayNameFromNick(message.from),
+      text: actionMatch ? actionMatch[1]! : message.text,
+      at: new Date().toISOString(),
+      self:
+        message.from.replace(/ /g, '_').toLowerCase() ===
+        this.selfUsername.replace(/ /g, '_').toLowerCase(),
+      system: false,
+      action: Boolean(actionMatch),
+    };
+    this.record(envelope);
+    for (const listener of this.listeners) listener(envelope);
+  };
 
-  constructor(client: IrcClient, private readonly selfUsername: string = '') {
+  constructor(client: IrcClient | null, private readonly selfUsername: string = '') {
+    this.attach(client);
+  }
+
+  attach(client: IrcClient | null): void {
+    if (this.client === client) return;
+    this.client?.off('privmsg', this.handlePrivmsg);
     this.client = client;
-    client.on('privmsg', (message: Privmsg) => {
-      const channelId = message.target.startsWith('#') ? message.target : message.from;
-      const actionMatch = /^(?:\u0001)?ACTION\s+([\s\S]*?)(?:\u0001)?$/i.exec(
-        message.text.trim(),
-      );
-      const envelope: ChatEnvelope = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        channelId,
-        userId: null,
-        username: displayNameFromNick(message.from),
-        text: actionMatch ? actionMatch[1]! : message.text,
-        at: new Date().toISOString(),
-        self:
-          message.from.replace(/ /g, '_').toLowerCase() ===
-          this.selfUsername.replace(/ /g, '_').toLowerCase(),
-        system: false,
-        action: Boolean(actionMatch),
-      };
-      this.record(envelope);
-      for (const listener of this.listeners) listener(envelope);
-    });
+    this.client?.on('privmsg', this.handlePrivmsg);
   }
 
   async join(channelId: string): Promise<void> {
-    this.client.join(channelId);
+    this.requireClient().join(channelId);
   }
 
   async part(channelId: string): Promise<void> {
-    this.client.part(channelId);
+    this.requireClient().part(channelId);
   }
 
   async send(channelId: string, text: string): Promise<void> {
-    this.client.privmsg(channelId, text);
+    this.requireClient().privmsg(channelId, text);
+  }
+
+  private requireClient(): IrcClient {
+    if (!this.client?.isConnected) {
+      throw new Error('IRC is not connected');
+    }
+    return this.client;
   }
 
   async history(channelId: string, limit: number): Promise<ChatEnvelope[]> {

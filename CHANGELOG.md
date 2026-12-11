@@ -24,3 +24,15 @@
 * Clean and fix CSS
 * Some visual changes
 * Better log system
+
+:: v0.6.1
+
+## New Features:
+
+* Compact mode for Workbench
+
+## Other Changes
+
+* Some visual changes
+* IRC will reconnect when disconnected
+* Better taskbar

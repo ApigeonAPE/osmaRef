@@ -10,6 +10,10 @@
   border-radius: 0;
 }
 
+.playlist-panel.collapsed {
+  visibility: hidden;
+}
+
 .playlist-scroll {
   flex: 1;
   min-height: 0;
@@ -26,48 +30,94 @@
 .playlist-add {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  flex: none;
   min-width: 0;
-}
-
-.playlist-start {
-  margin-right: auto;
 }
 
 .playlist-start select,
 .playlist-start input[type='number'],
 .playlist-add select {
   height: var(--control-h-sm);
-  padding: 0 8px;
+  padding: 0 6px;
   font-size: 12px;
 }
 
 .playlist-start input[type='number'] {
-  width: 84px;
+  width: 48px;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.playlist-start input[type='number']::-webkit-outer-spin-button,
+.playlist-start input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .playlist-head {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 8px;
   flex: none;
   padding: 8px 12px;
   background: var(--surface-subtle);
   border-bottom: 1px solid var(--border-subtle);
+  overflow: hidden;
 }
 
 .playlist-add input {
-  flex: 1 1 110px;
-  min-width: 90px;
-  width: 170px;
-  max-width: 170px;
+  width: 92px;
+  min-width: 0;
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .playlist-add select {
-  width: 108px;
+  width: 72px;
+}
+
+.playlist-head.compact .playlist-add {
+  flex: 0 1 auto;
+}
+
+.playlist-head.compact .playlist-add input {
+  flex: 1 1 64px;
+  max-width: 92px;
+}
+
+.playlist-head-toggle {
+  --button-bg: transparent;
+  --button-bg-hover: transparent;
+  flex: none;
+  width: 14px;
+  height: var(--control-h-sm);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.playlist-head-toggle::before {
+  content: '';
+  width: 6px;
+  height: 18px;
+  background: transparent;
+  border: 1px solid var(--border-default);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.playlist-head-toggle:hover::before {
+  background: var(--neutral-strong);
+  border-color: var(--border-strong);
 }
 
 .mod-selector {
@@ -92,7 +142,7 @@
 
 .mod-selector-row {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: minmax(64px, max-content) minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   min-height: 36px;

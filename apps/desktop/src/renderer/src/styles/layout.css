@@ -61,14 +61,22 @@
 
 .status-row {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   font-size: 13px;
 }
 
+.status-row > :nth-child(2) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .status-text {
   text-transform: capitalize;
+  white-space: nowrap;
 }
 
 .dot {

@@ -26,6 +26,10 @@ export interface IrcClientOptions {
   realname?: string;
   /** Milliseconds to wait for the welcome numeric. */
   connectTimeoutMs?: number;
+  /** Idle milliseconds before sending a keep-alive PING (default 45s; 0 disables). */
+  pingIntervalMs?: number;
+  /** Milliseconds to wait for any server response after a keep-alive PING (default 15s). */
+  pongTimeoutMs?: number;
   /** Optional custom socket factory (e.g. to tunnel through a system proxy). */
   connectSocket?: (target: IrcSocketTarget) => Promise<net.Socket | tls.TLSSocket>;
   /** Observes every PRIVMSG/NOTICE that crosses the wire; never rewrites them. */
@@ -46,6 +50,8 @@ export class IrcClient extends EventEmitter {
   private connected = false;
   private lastServerError: string | null = null;
   private readonly serverMessages: string[] = [];
+  private pingTimer: NodeJS.Timeout | null = null;
+  private pongTimer: NodeJS.Timeout | null = null;
 
   constructor(options: IrcClientOptions) {
     super();
@@ -105,6 +111,7 @@ export class IrcClient extends EventEmitter {
         this.socket = socket;
         socket.setEncoding('utf8');
         socket.setNoDelay(true);
+        socket.setKeepAlive?.(true, 30_000);
 
         const sendLogin = () => {
           this.send(`PASS ${options.password}`);
@@ -129,6 +136,7 @@ export class IrcClient extends EventEmitter {
         socket.on('close', () => {
           const wasConnected = this.connected;
           this.connected = false;
+          this.clearHeartbeat();
           if (this.socket === socket) this.socket = null;
           this.lines.reset();
           finish(new Error(formatIrcLoginFailure(this.serverMessages, this.lastServerError)));
@@ -225,6 +233,7 @@ export class IrcClient extends EventEmitter {
 
   private destroy(): void {
     this.connected = false;
+    this.clearHeartbeat();
     const socket = this.socket;
     this.socket = null;
     if (socket) {
@@ -233,12 +242,60 @@ export class IrcClient extends EventEmitter {
     }
   }
 
+  private clearHeartbeat(): void {
+    if (this.pingTimer) {
+      clearTimeout(this.pingTimer);
+      this.pingTimer = null;
+    }
+    if (this.pongTimer) {
+      clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
+  }
+
+  private schedulePing(): void {
+    this.clearHeartbeat();
+    const intervalMs = this.options.pingIntervalMs ?? 45_000;
+    if (!this.connected || intervalMs <= 0) return;
+    this.pingTimer = setTimeout(() => {
+      this.pingTimer = null;
+      if (!this.connected) return;
+      try {
+        this.send(`PING :osmaref-${Date.now()}`);
+      } catch {
+        this.handleHeartbeatTimeout();
+        return;
+      }
+      const timeoutMs = this.options.pongTimeoutMs ?? 15_000;
+      this.pongTimer = setTimeout(() => {
+        this.pongTimer = null;
+        this.handleHeartbeatTimeout();
+      }, timeoutMs);
+      this.pongTimer.unref?.();
+    }, intervalMs);
+    this.pingTimer.unref?.();
+  }
+
+  private handleHeartbeatTimeout(): void {
+    if (!this.connected) return;
+    this.destroy();
+    this.emit('disconnected', 'ping timeout');
+  }
+
   private handleLine(line: string): void {
     const message = parseIrcLine(line);
     if (!message) return;
 
+    if (this.connected) {
+      this.schedulePing();
+    }
+
     if (message.command === 'PING') {
       this.send(`PONG :${message.trailing ?? message.params[0] ?? ''}`);
+      return;
+    }
+
+    if (message.command === 'PONG') {
       return;
     }
 
@@ -246,6 +303,7 @@ export class IrcClient extends EventEmitter {
       this.connected = true;
       this.serverMessages.length = 0;
       this.lastServerError = null;
+      this.schedulePing();
       this.emit('welcomed', this.options.username);
       this.emit('message', message);
       return;
