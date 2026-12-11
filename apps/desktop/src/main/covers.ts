@@ -38,7 +38,11 @@ export interface CoverSource {
  * slot's beatmap id produces a new file, keeping the id reuses the saved one.
  */
 export class CoverCache {
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly fetchImpl: typeof fetch = (input, init) =>
+      net.fetch(input instanceof URL ? input.toString() : input, init),
+  ) {}
 
   register(): void {
     protocol.handle(COVER_SCHEME, async (request) => {
@@ -108,7 +112,7 @@ export class CoverCache {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), COVER_TIMEOUT_MS);
     try {
-      const response = await net.fetch(entry.coverUrl, { signal: controller.signal });
+      const response = await this.fetchImpl(entry.coverUrl, { signal: controller.signal });
       if (!response.ok) return null;
       const type = (response.headers.get('content-type') ?? '')
         .split(';')[0]!

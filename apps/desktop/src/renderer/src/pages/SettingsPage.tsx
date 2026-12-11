@@ -110,6 +110,15 @@ export function SettingsPage() {
     }
   };
 
+  const toggleIgnoreSystemProxy = async (checked: boolean) => {
+    patch('ignoreSystemProxy', checked);
+    try {
+      setSettings(await saveSettings({ ignoreSystemProxy: checked }));
+    } catch (cause) {
+      toast.error(errorText(cause));
+    }
+  };
+
   const exportAllLogs = async () => {
     setBusy('export-logs');
     try {
@@ -384,6 +393,18 @@ export function SettingsPage() {
       </Section>
 
       <WinBySection />
+
+      <Section title={t('Network')}>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={settings.ignoreSystemProxy}
+            onChange={(event) => void toggleIgnoreSystemProxy(event.target.checked)}
+          />
+          <span className="switch-track" />
+          {t('Ignore system proxy')}
+        </label>
+      </Section>
 
         <Section
           title={t('Bancho IRC')}

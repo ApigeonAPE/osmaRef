@@ -32,6 +32,7 @@ export class MayumiError extends Error {
 
 export interface MayumiClientOptions {
   timeoutMs?: number;
+  fetchImpl?: typeof fetch;
 }
 
 const MAYUMI_BASE_URL = 'https://mayumi.xyz';
@@ -128,7 +129,8 @@ export class MayumiClient {
 
     let response: Response;
     try {
-      response = await fetch(`${base}${path}`, {
+      const send = this.options.fetchImpl ?? fetch;
+      response = await send(`${base}${path}`, {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(this.timeoutMs),
       });

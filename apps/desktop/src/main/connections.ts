@@ -1,3 +1,5 @@
+import type net from 'node:net';
+import type tls from 'node:tls';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -93,6 +95,7 @@ import {
   selectLatestGame,
   type ChatEnvelope,
   type ChatTransport,
+  type IrcSocketTarget,
   type MatchTransport,
   type MplinkGame,
   type MpContext,
@@ -131,6 +134,8 @@ export interface ConnectionManagerDeps {
   emit: (event: DesktopEvent) => void;
   /** Raw channel log; null when the feature is unavailable or disabled. */
   ircLog?: IrcChannelLog | null;
+  fetchImpl?: typeof fetch;
+  ircConnectSocket?: (target: IrcSocketTarget) => Promise<net.Socket | tls.TLSSocket>;
 }
 
 interface ChatTarget {
@@ -148,6 +153,8 @@ export class ConnectionManager {
   private readonly server: ServerClient;
   private readonly logger: AppLogger;
   private readonly ircLog: IrcChannelLog | null;
+  private readonly fetchImpl?: typeof fetch;
+  private readonly ircConnectSocket?: (target: IrcSocketTarget) => Promise<net.Socket | tls.TLSSocket>;
   private emit: (event: DesktopEvent) => void;
 
   private irc: IrcMatchTransport | null = null;
@@ -210,6 +217,8 @@ export class ConnectionManager {
     this.server = deps.server;
     this.logger = deps.logger;
     this.ircLog = deps.ircLog ?? null;
+    this.fetchImpl = deps.fetchImpl;
+    this.ircConnectSocket = deps.ircConnectSocket;
     this.emit = deps.emit;
 
     const now = new Date().toISOString();
@@ -394,6 +403,7 @@ export class ConnectionManager {
       username: input.username.replace(/\s+/g, '_'),
       password,
       channels: input.channels ?? settings.ircDefaultChannels,
+      connectSocket: this.ircConnectSocket,
       onWireMessage: (message) => this.onWireMessage(message),
     });
     this.setStatus('irc', 'connecting', `${settings.ircHost}:${settings.ircPort}`);
@@ -3585,7 +3595,9 @@ export class ConnectionManager {
     for (const webhook of webhooks) {
       switch (webhook.kind) {
         case 'discord': {
-          const result = await sendDiscordWebhook(webhook.url, payload);
+          const result = await sendDiscordWebhook(webhook.url, payload, {
+            fetchImpl: this.fetchImpl,
+          });
           if (!result.ok) {
             this.log(
               'warn',
