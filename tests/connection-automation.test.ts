@@ -496,4 +496,165 @@ describe('automatic messages in an IRC room', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('only calls editBeatmap on pick actions, not on protect or ban', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-action-pick-'));
+    const store = await createAppStore(dir);
+    const emitted: DesktopEvent[] = [];
+    const editBeatmap = vi.fn(async () => undefined);
+    const logger = {
+      runtime: vi.fn(),
+      diagnostic: vi.fn(),
+      setEmitter: vi.fn(),
+      getRuntimeLogs: vi.fn(() => []),
+      getDiagnostics: vi.fn(() => []),
+    } as unknown as AppLogger;
+    const settings = {
+      get: () => ({ ...DEFAULT_SETTINGS }),
+      getIrcPassword: () => null,
+    } as unknown as SettingsStore;
+    const server = { osu: {} } as unknown as ServerClient;
+    const manager = new ConnectionManager({
+      store,
+      settings,
+      winby: new WinByStore(dir),
+      server,
+      logger,
+      emit: (event) => emitted.push(event),
+    });
+
+    try {
+      const tournament = createEmptyTournament('Cup');
+      const stage = tournament.stages[0]!;
+      stage.flow = {
+        ...stage.flow,
+        phases: [
+          { id: 'p-protect', action: 'protect', countPerTeam: 1, phaseOrder: 'abab' },
+          { id: 'p-ban', action: 'ban', countPerTeam: 1, phaseOrder: 'abab' },
+          { id: 'p-pick', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' },
+        ],
+        triggers: [],
+      };
+      stage.slots = [
+        {
+          id: 's1',
+          label: 'NM1',
+          category: 'NM',
+          beatmapId: 101,
+          beatmap: null,
+          rulesetId: null,
+          requiredMods: [],
+          allowedMods: [],
+          freestyle: false,
+          freemod: false,
+        },
+        {
+          id: 's2',
+          label: 'NM2',
+          category: 'NM',
+          beatmapId: 102,
+          beatmap: null,
+          rulesetId: null,
+          requiredMods: [],
+          allowedMods: [],
+          freestyle: false,
+          freemod: false,
+        },
+        {
+          id: 's3',
+          label: 'HD1',
+          category: 'HD',
+          beatmapId: 201,
+          beatmap: null,
+          rulesetId: null,
+          requiredMods: ['HD'],
+          allowedMods: [],
+          freestyle: false,
+          freemod: false,
+        },
+        {
+          id: 's4',
+          label: 'HR1',
+          category: 'HR',
+          beatmapId: 301,
+          beatmap: null,
+          rulesetId: null,
+          requiredMods: ['HR'],
+          allowedMods: [],
+          freestyle: false,
+          freemod: false,
+        },
+        {
+          id: 's5',
+          label: 'FM1',
+          category: 'FM',
+          beatmapId: 401,
+          beatmap: null,
+          rulesetId: 0,
+          requiredMods: [],
+          allowedMods: [],
+          freestyle: false,
+          freemod: true,
+        },
+      ];
+      stage.matches.push({
+        id: 'm',
+        type: 'match',
+        groupId: null,
+        teamRedId: 0,
+        teamBlueId: 1,
+        refereeIds: [],
+        scheduledAt: '2026-01-01T00:00:00.000Z',
+        result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+        roomMode: 'team_versus',
+      });
+      store.saveTournament(tournament);
+
+      const session = createSession(
+        {
+          id: 's',
+          tournamentId: tournament.id,
+          matchId: 'm',
+          matchName: 'Alpha vs Beta',
+          teamOneId: '0',
+          teamTwoId: '1',
+          tournamentRevision: tournament.revision,
+          rulesetId: 0,
+          matchType: 'team_versus',
+          transport: 'irc',
+          bestOf: stage.bestOf,
+          firstTeamsSet: true,
+          now: '2026-01-01T00:00:00.000Z',
+        },
+        stage.flow,
+      );
+      session.roomId = '123';
+      store.saveSession(session);
+
+      const internal = manager as unknown as {
+        irc: { editBeatmap: typeof editBeatmap };
+      };
+      internal.irc = { editBeatmap };
+
+      await manager.applyAction({ sessionId: session.id, kind: 'protect', teamId: '0', slotLabel: 'NM1' });
+      await manager.applyAction({ sessionId: session.id, kind: 'protect', teamId: '1', slotLabel: 'NM2' });
+      await manager.applyAction({ sessionId: session.id, kind: 'ban', teamId: '0', slotLabel: 'HD1' });
+      await manager.applyAction({ sessionId: session.id, kind: 'ban', teamId: '1', slotLabel: 'HR1' });
+      expect(editBeatmap).not.toHaveBeenCalled();
+
+      await manager.applyAction({ sessionId: session.id, kind: 'pick', teamId: '0', slotLabel: 'FM1' });
+      expect(editBeatmap).toHaveBeenCalledTimes(1);
+      expect(editBeatmap).toHaveBeenCalledWith('123', {
+        beatmapId: 401,
+        rulesetId: 0,
+        requiredMods: [],
+        allowedMods: [],
+        freestyle: false,
+        freemod: true,
+      });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

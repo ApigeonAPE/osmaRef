@@ -1394,7 +1394,7 @@ export class ConnectionManager {
       slotLabel: input.slotLabel,
     });
 
-    if (slot && next.roomId) {
+    if (input.kind === 'pick' && slot && next.roomId) {
       const transport = next.transport === 'irc' ? this.irc : this.hub;
       try {
         await transport?.editBeatmap(next.roomId, {
