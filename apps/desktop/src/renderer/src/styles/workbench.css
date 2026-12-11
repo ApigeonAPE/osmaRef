@@ -31,13 +31,14 @@
 }
 
 .wb-left-actions button {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   height: var(--control-h);
   padding: 0 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
 }
 
 .room-channel-label {
@@ -74,7 +75,7 @@
 
 .status-sep {
   width: 1px;
-  height: 13px;
+  height: 11px;
   flex: none;
   background: var(--border-default);
 }
@@ -151,7 +152,12 @@
   top: 0;
   bottom: 0;
   width: 6px;
-  background: var(--neutral-soft-hover);
+  background: transparent;
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .column-resizer::after,
@@ -175,7 +181,12 @@
   top: 50%;
   height: 8px;
   transform: translateY(-50%);
-  background: var(--neutral-soft-hover);
+  background: transparent;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .column-resizer:hover,
@@ -190,6 +201,7 @@
 .row-resizer:hover::before,
 .row-resizer.active::before {
   background: var(--neutral-strong);
+  border-color: var(--border-strong);
 }
 
 .wb-column {
@@ -211,7 +223,15 @@
   min-width: 0;
 }
 
-.wb-center,
+.wb-center {
+  overflow: hidden;
+  padding: 12px 0 0;
+}
+
+.wb-center.chat-only {
+  padding-bottom: 6px;
+}
+
 .wb-right {
   overflow: hidden;
   padding: 12px 0;
@@ -219,6 +239,26 @@
 
 .wb-center .wb-chat {
   padding-inline: 12px;
+}
+
+.chat-channel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chat-channel-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .wb-center .wb-split {
@@ -279,20 +319,8 @@
   flex-direction: column;
 }
 
-.room-status-line {
-  display: flex;
-  align-items: center;
-  padding: 0 4px;
-  gap: 4px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.86rem;
-}
-
 .room-status-actions {
   display: flex;
-  padding: 0 2px;
   gap: 4px;
   flex-wrap: wrap;
 }
@@ -368,8 +396,9 @@ input.compact-input {
   order: 3;
 }
 
-.wb-right-split .panel-scroll {
-  padding: 0 4px;
+.wb-left-split > .row-resizer + .wb-panel,
+.wb-right-split > .mappool-panel {
+  padding-top: 8px;
 }
 
 .pool-head-actions {
@@ -441,10 +470,6 @@ input.compact-input {
   padding: 0 6px;
 }
 
-.wb-status-dots.active {
-  background: var(--neutral-soft-hover);
-}
-
 .wb-status-dots .dot {
   width: 7px;
   height: 7px;
@@ -505,15 +530,27 @@ input.compact-input {
   color: var(--text-primary);
 }
 
+.wb-status-btn.active {
+  --button-bg: var(--neutral-soft-hover);
+  --button-bg-hover: var(--neutral-soft-hover);
+  color: var(--text-primary);
+}
+
 .wb-status-btn:active:not(:disabled) {
   transform: none;
 }
 
 .wb-status-room {
-  min-width: 0;
+  flex: none;
   font-variant-numeric: tabular-nums;
+}
+
+.wb-status-room-info {
+  gap: 6px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .wb-status-user {
@@ -536,8 +573,21 @@ input.compact-input {
   color: var(--text-on-accent);
 }
 
-[data-accent-statusbar='true'] .wb-statusbar .wb-status-dots.active {
-  background: var(--accent-solid-hover);
+[data-accent-statusbar='true'] .wb-statusbar .wb-status-btn.active {
+  --button-bg: var(--accent-solid-hover);
+  --button-bg-hover: var(--accent-solid-hover);
+  color: var(--text-on-accent);
+}
+
+[data-accent-statusbar='true'] .wb-statusbar .status-sep {
+  background: var(--text-on-accent);
+  opacity: 0.35;
+}
+
+.wb-status-compact {
+  flex: none;
+  width: 64px;
+  justify-content: center;
 }
 
 .wb-status-clock {
