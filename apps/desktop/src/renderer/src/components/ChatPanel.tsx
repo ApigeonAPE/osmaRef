@@ -64,11 +64,12 @@ export function ChatPanel({
     const all = [...byId.values()].sort((a, b) => a.at.localeCompare(b.at));
     // Pair each server copy with at most one optimistic local echo, so two
     // identical lines sent in a row keep both local copies until echoed.
-    const serverSelf = all.filter((message) => message.self && !message.id.startsWith('local:'));
+    const isLocal = (id: string) => id.startsWith('local:') || id.startsWith('out:');
+    const serverSelf = all.filter((message) => message.self && !isLocal(message.id));
     const paired = new Set<string>();
     const used = new Set<string>();
     for (const message of all) {
-      if (!message.id.startsWith('local:')) continue;
+      if (!isLocal(message.id)) continue;
       const at = Date.parse(message.at);
       const match = serverSelf.find(
         (other) =>

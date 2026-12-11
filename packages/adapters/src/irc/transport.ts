@@ -611,7 +611,11 @@ export class IrcChatTransport implements ChatTransport {
   }
 
   async history(channelId: string, limit: number): Promise<ChatEnvelope[]> {
-    return (this.historyByChannel.get(channelId) ?? []).slice(-limit);
+    return (this.historyByChannel.get(channelId.toLowerCase()) ?? []).slice(-limit);
+  }
+
+  recordOutgoing(message: ChatEnvelope): void {
+    this.record(message);
   }
 
   onMessage(listener: (message: ChatEnvelope) => void): () => void {
@@ -620,10 +624,11 @@ export class IrcChatTransport implements ChatTransport {
   }
 
   private record(message: ChatEnvelope): void {
-    const entries = this.historyByChannel.get(message.channelId) ?? [];
+    const key = message.channelId.toLowerCase();
+    const entries = this.historyByChannel.get(key) ?? [];
     entries.push(message);
     if (entries.length > 500) entries.splice(0, entries.length - 500);
-    this.historyByChannel.set(message.channelId, entries);
+    this.historyByChannel.set(key, entries);
   }
 }
 

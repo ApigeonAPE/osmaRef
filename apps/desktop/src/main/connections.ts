@@ -1018,11 +1018,7 @@ export class ConnectionManager {
       }
     }
     if (!session.chatOnly && transport && session.roomId) {
-      const channelId =
-        this.channels.get(session.id) ?? (session.roomId ? `#mp_${session.roomId}` : 'local');
-      if (session.transport === 'irc') {
-        this.appendLocalChat(session, '!mp close', channelId, 'irc');
-      } else {
+      if (session.transport !== 'irc') {
         this.emiteSystemChat(session, 'room closed');
       }
       try {
@@ -1292,16 +1288,7 @@ export class ConnectionManager {
     const user = { userId: input.userId, username };
     if (action === 'invite') await transport.invitePlayer(session.roomId, user);
     else await transport.kickPlayer(session.roomId, user);
-    const channelId =
-      this.channels.get(session.id) ?? (session.roomId ? `#mp_${session.roomId}` : 'local');
-    if (session.transport === 'irc') {
-      this.appendLocalChat(
-        session,
-        `!mp ${action === 'invite' ? 'invite' : 'kick'} ${username}`,
-        channelId,
-        'irc',
-      );
-    } else {
+    if (session.transport !== 'irc') {
       this.emiteSystemChat(
         session,
         `${action === 'invite' ? 'invited' : 'kicked'} ${username}`,
@@ -1948,10 +1935,11 @@ export class ConnectionManager {
         return null;
       }
       await target.transport.send(target.channelId, text);
-      // Bancho does not echo our own commands; show the line locally. The room
-      // log is written from the wire observer instead, so every PRIVMSG lands
-      // there exactly once, including `!mp` commands.
-      this.appendLocalChat(session, text, target.channelId, 'irc');
+      // Channel lines are echoed, cached and logged by onWireMessage; private
+      // messages (DMs) bypass the channel wire observer, so echo them here.
+      if (!target.channelId.startsWith('#')) {
+        this.appendLocalChat(session, text, target.channelId, 'irc');
+      }
       return null;
     }
 
@@ -3270,11 +3258,12 @@ export class ConnectionManager {
   }
 
   /**
-   * Wire observer shared by the channel file and the room log.
+   * Wire observer shared by the channel file, the room log and the live chat.
    *
    * Outgoing lines are recorded before `socket.write`, so a failed send still
-   * proves the line was attempted. Incoming lines only feed the room log when
-   * the channel belongs to a session.
+   * proves the line was attempted. Bancho does not echo our own PRIVMSG back,
+   * so every outgoing channel line (manual chat, automation and `!mp` commands)
+   * is cached in `ircChat` history and emitted to the chat panel from here.
    */
   private onWireMessage(message: IrcWireMessage): void {
     const self = message.direction === 'out' || this.isSelfNick(message.nick);
@@ -3282,21 +3271,37 @@ export class ConnectionManager {
       this.ircLog.append({ ...message, self });
     }
     if (message.direction !== 'out') return;
+    const id = `out:${randomUUID()}`;
+    const userId = this.serverUser?.userId ?? null;
+    const username = this.selfChatName('irc');
+    this.ircChat?.recordOutgoing({
+      id,
+      channelId: message.channel,
+      userId,
+      username,
+      text: message.text,
+      at: message.at,
+      self: true,
+      system: false,
+      action: message.action,
+    });
     const session = this.sessionForChannel(message.channel);
     if (!session) return;
-    this.appendMessageLog(session, {
-      id: `out:${randomUUID()}`,
+    const chatMessage: ChatMessage = {
+      id,
       channelId: message.channel,
       sessionId: session.id,
-      userId: this.serverUser?.userId ?? null,
-      username: this.selfChatName('irc'),
+      userId,
+      username,
       text: message.text,
       at: message.at,
       self: true,
       system: false,
       action: message.action,
       source: 'irc',
-    });
+    };
+    this.appendMessageLog(session, chatMessage);
+    this.emit({ type: 'chat_message', message: chatMessage });
   }
 
   private readonly chatSessionTasks = new Map<string, Promise<MatchSession | null>>();
@@ -3419,6 +3424,19 @@ export class ConnectionManager {
       action: false,
       source: transport === 'irc' ? 'irc' : 'web',
     };
+    if (transport === 'irc') {
+      this.ircChat?.recordOutgoing({
+        id: message.id,
+        channelId: message.channelId,
+        userId: message.userId,
+        username: message.username,
+        text: message.text,
+        at: message.at,
+        self: true,
+        system: false,
+        action: false,
+      });
+    }
     this.emit({ type: 'chat_message', message });
   }
 
@@ -3552,10 +3570,11 @@ export class ConnectionManager {
         for (const message of messages) {
           const target = this.chatTargetFor(session);
           await target.transport.send(target.channelId, message);
-          // IRC servers do not echo the sender's own PRIVMSG back, so show
-          // the automatic line locally; the room log comes from the wire
-          // observer.
-          this.appendLocalChat(session, message, target.channelId, session.transport);
+          // IRC channel lines are echoed by onWireMessage; hub sessions (and
+          // IRC DMs) have no channel wire observer so show the line locally.
+          if (session.transport !== 'irc' || !target.channelId.startsWith('#')) {
+            this.appendLocalChat(session, message, target.channelId, session.transport);
+          }
           this.log('info', 'automation', `sent ${trigger}: ${message}`);
         }
         const embeds = buildAutomationEmbeds({
