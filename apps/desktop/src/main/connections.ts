@@ -101,7 +101,7 @@ import {
 import type { AppStore } from './store';
 import type { ServerClient } from './server-client';
 import type { SettingsStore } from './settings';
-import type { AppLogger } from './logger';
+import { formatErrorDetails, type AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
 import type { IrcChannelLog } from './irc-log';
 import { runWinBy } from './winby';
@@ -3844,7 +3844,7 @@ function errorMessage(error: unknown): string {
 }
 
 function errorDetails(error: unknown): string | undefined {
-  return error instanceof Error ? error.stack : undefined;
+  return formatErrorDetails(error);
 }
 
 /**

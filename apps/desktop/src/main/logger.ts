@@ -10,7 +10,77 @@ import type { AppStore } from './store';
 
 const MAX_DIAGNOSTICS = 500;
 const MAX_DETAILS = 8000;
+const MAX_ERROR_DEPTH = 8;
 const TRUNCATION_MARKER = '\n… (truncated)';
+
+const ERROR_META_KEYS = [
+  'code',
+  'errno',
+  'syscall',
+  'hostname',
+  'host',
+  'address',
+  'port',
+  'status',
+  'reason',
+] as const;
+
+function errorMetaLine(error: object): string | null {
+  const record = error as Record<string, unknown>;
+  const parts: string[] = [];
+  for (const key of ERROR_META_KEYS) {
+    const value = record[key];
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      parts.push(`${key}=${String(value)}`);
+    }
+  }
+  return parts.length > 0 ? `[${parts.join(', ')}]` : null;
+}
+
+/**
+ * Formats an error together with its `cause` chain, `AggregateError.errors`
+ * and Node/network error metadata so runtime and diagnostic logs keep the
+ * underlying failure (e.g. undici `fetch failed` causes).
+ */
+export function formatErrorDetails(
+  error: unknown,
+  seen: Set<unknown> = new Set(),
+  depth = 0,
+): string | undefined {
+  if (error === undefined || error === null) return undefined;
+  if (depth >= MAX_ERROR_DEPTH) return '… (max error cause depth reached)';
+  if (typeof error === 'object') {
+    if (seen.has(error)) return '[circular error reference]';
+    seen.add(error);
+  }
+  if (!(error instanceof Error)) {
+    return typeof error === 'string' ? error : String(error);
+  }
+
+  const lines: string[] = [];
+  const head = error.stack ?? `${error.name}: ${error.message}`;
+  const meta = errorMetaLine(error);
+  lines.push(meta ? `${head}\n${meta}` : head);
+
+  if (error instanceof AggregateError && Array.isArray(error.errors)) {
+    error.errors.forEach((entry, index) => {
+      const formatted = formatErrorDetails(entry, seen, depth + 1);
+      if (formatted) {
+        lines.push(`Error[${index}]: ${formatted}`);
+      }
+    });
+  }
+
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause !== undefined && cause !== null) {
+    const formatted = formatErrorDetails(cause, seen, depth + 1);
+    if (formatted) {
+      lines.push(`Caused by: ${formatted}`);
+    }
+  }
+
+  return lines.join('\n');
+}
 
 /**
  * Long-lived credentials only. `!mp password` and room snapshots are handled by
