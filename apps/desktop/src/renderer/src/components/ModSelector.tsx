@@ -1,5 +1,7 @@
 import { KNOWN_MODS, type Platform } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
+import { MOD_CATEGORY_ORDER, resolveModIcon, type ModCategory } from '../mods';
+import { ModBadge } from './ModBadge';
 
 export const SELECTABLE_MODS = KNOWN_MODS.filter(
   (mod) => mod !== 'NM' && mod !== 'FREEMOD' && mod !== 'NONE' && mod !== 'V2',
@@ -51,16 +53,28 @@ export function ModSelector({
 }) {
   const { t } = useI18n();
   const stable = platform === 'stable';
+  const forcedMods = stable ? [...new Set([...required, ...allowed])] : required;
+  const optionalMods = stable ? [] : allowed;
   const mods = [...new Set([...(stable ? STABLE_MODS : SELECTABLE_MODS), ...required, ...allowed])];
   const locked = !stable && freestyle;
-  const isForced = (mod: string) => required.includes(mod) || (stable && allowed.includes(mod));
+
+  const grouped = new Map<ModCategory, string[]>();
+  for (const mod of mods) {
+    const category = resolveModIcon(mod).category;
+    const list = grouped.get(category);
+    if (list) list.push(mod);
+    else grouped.set(category, [mod]);
+  }
+  const columns = MOD_CATEGORY_ORDER.map((category) => ({
+    category,
+    mods: grouped.get(category) ?? [],
+  })).filter((column) => column.mods.length > 0);
 
   const toggleRequired = (mod: string) => {
     if (locked) return;
+    const active = forcedMods.includes(mod);
     onChange({
-      required: required.includes(mod)
-        ? required.filter((item) => item !== mod)
-        : [...required, mod],
+      required: active ? forcedMods.filter((item) => item !== mod) : [...forcedMods, mod],
       allowed: stable ? [] : allowed.filter((item) => item !== mod),
       freemod: stable ? freemod : false,
       freestyle: stable ? false : freestyle,
@@ -68,11 +82,7 @@ export function ModSelector({
   };
 
   const toggleAllowed = (mod: string) => {
-    if (locked) return;
-    if (stable) {
-      toggleRequired(mod);
-      return;
-    }
+    if (locked || stable) return;
     onChange({
       required: required.filter((item) => item !== mod),
       allowed: allowed.includes(mod)
@@ -85,14 +95,61 @@ export function ModSelector({
 
   return (
     <div className={`mod-selector${stable ? ' stable' : ''}`}>
+      <div className={`mod-selector-summary${locked ? ' disabled' : ''}`}>
+        <div className="mod-selector-row">
+          <span className="mod-selector-row-label">{t('Required')}</span>
+          <div className="mod-selector-row-mods">
+            {forcedMods.length > 0 ? (
+              forcedMods.map((mod) => (
+                <button
+                  key={`req-${mod}`}
+                  type="button"
+                  disabled={locked}
+                  className="mod-selector-chip"
+                  onClick={() => toggleRequired(mod)}
+                >
+                  <ModBadge mod={mod} variant="required" />
+                </button>
+              ))
+            ) : (
+              <span className="mod-selector-hint">{t('Left-click a mod to add as required')}</span>
+            )}
+          </div>
+        </div>
+        {!stable ? (
+          <div className="mod-selector-row">
+            <span className="mod-selector-row-label">{t('Allowed')}</span>
+            <div className="mod-selector-row-mods">
+              {optionalMods.length > 0 ? (
+                optionalMods.map((mod) => (
+                  <button
+                    key={`allow-${mod}`}
+                    type="button"
+                    disabled={locked}
+                    className="mod-selector-chip"
+                    onClick={() => toggleAllowed(mod)}
+                  >
+                    <ModBadge mod={mod} variant="allowed" />
+                  </button>
+                ))
+              ) : (
+                <span className="mod-selector-hint">
+                  {t('Right-click a mod to add as allowed')}
+                </span>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
       {showFreeToggle ? (
-        <div className="mod-selector-side">
+        <div className="mod-selector-toggle-bar">
           <button
             type="button"
             className={`freestyle-toggle${(stable ? freemod : freestyle) ? ' active' : ''}`}
             onClick={() =>
               stable
-                ? onChange({ required, allowed: [], freemod: !freemod, freestyle: false })
+                ? onChange({ required: forcedMods, allowed: [], freemod: !freemod, freestyle: false })
                 : onChange({ required: [], allowed: [], freemod: false, freestyle: !freestyle })
             }
           >
@@ -100,27 +157,35 @@ export function ModSelector({
           </button>
         </div>
       ) : null}
-      <div className={`mod-selector-grid${locked ? ' disabled' : ''}`}>
-        {mods.map((mod) => {
-          const forced = isForced(mod);
-          const optional = !stable && allowed.includes(mod);
-          return (
-            <button
-              key={mod}
-              type="button"
-              disabled={locked}
-              aria-pressed={forced || optional}
-              className={`mod-selector-button${forced ? ' forced' : ''}${optional ? ' allowed' : ''}`}
-              onClick={() => toggleRequired(mod)}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                toggleAllowed(mod);
-              }}
-            >
-              {mod}
-            </button>
-          );
-        })}
+
+      <div className={`mod-selector-columns${locked ? ' disabled' : ''}`}>
+        {columns.map((column) => (
+          <div key={column.category} className="mod-selector-column">
+            {column.mods.map((mod) => {
+              const forced = forcedMods.includes(mod);
+              const optional = !stable && optionalMods.includes(mod);
+              return (
+                <button
+                  key={mod}
+                  type="button"
+                  disabled={locked}
+                  aria-pressed={forced || optional}
+                  className={`mod-selector-button${forced ? ' forced' : ''}${
+                    optional ? ' allowed' : ''
+                  }`}
+                  onClick={() => toggleRequired(mod)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    toggleAllowed(mod);
+                  }}
+                >
+                  <ModBadge mod={mod} />
+                  <span className="mod-selector-acronym">{mod}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );
