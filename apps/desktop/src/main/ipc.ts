@@ -35,7 +35,7 @@ import type { TournamentImporter } from './importer';
 import type { MayumiClient } from './mayumi-client';
 import type { MayumiSession } from './mayumi-session';
 import type { MayumiSync } from './mayumi-sync';
-import type { AppLogger } from './logger';
+import { formatErrorDetails, type AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
 import type { CoverCache } from './covers';
 import type { UpdateManager } from './update';
@@ -93,7 +93,7 @@ export function registerIpc(ctx: IpcContext): void {
           'error',
           'ipc',
           `${channel}: ${message}`,
-          error instanceof Error ? error.stack : undefined,
+          formatErrorDetails(error),
         );
         throw new Error(message);
       }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LogLevel } from '@osmaref/contracts';
 import { createAppStore } from '../apps/desktop/src/main/store';
-import { AppLogger } from '../apps/desktop/src/main/logger';
+import { AppLogger, formatErrorDetails } from '../apps/desktop/src/main/logger';
 
 describe('AppLogger channels', () => {
   it('persists runtime logs and keeps diagnostics per process', async () => {
@@ -101,6 +101,36 @@ describe('AppLogger channels', () => {
     expect(messages[1]).toBe('access_token=***&x=1');
     expect(messages[2]).toBe('PASS ***');
     expect(messages[3]).toBe('the password prompt is expected');
+  });
+
+  it('formats nested causes, network metadata, and AggregateError entries', () => {
+    const v6 = Object.assign(new Error('connect ENETUNREACH ::1:443'), {
+      code: 'ENETUNREACH',
+      errno: -51,
+      syscall: 'connect',
+      address: '::1',
+      port: 443,
+    });
+    const v4 = Object.assign(new Error('connect ETIMEDOUT 1.2.3.4:443'), {
+      code: 'ETIMEDOUT',
+      address: '1.2.3.4',
+      port: 443,
+    });
+    const agg = new AggregateError([v6, v4], '');
+    const fetchErr = new TypeError('fetch failed', { cause: agg });
+    const outer = new Error('cannot reach the companion server', { cause: fetchErr });
+
+    const details = formatErrorDetails(outer);
+    expect(details).toContain('cannot reach the companion server');
+    expect(details).toContain('Caused by: TypeError: fetch failed');
+    expect(details).toContain('Error[0]: Error: connect ENETUNREACH ::1:443');
+    expect(details).toContain('[code=ENETUNREACH, errno=-51, syscall=connect, address=::1, port=443]');
+    expect(details).toContain('Error[1]: Error: connect ETIMEDOUT 1.2.3.4:443');
+    expect(details).toContain('[code=ETIMEDOUT, address=1.2.3.4, port=443]');
+
+    const cyclic: Error & { cause?: unknown } = new Error('loop');
+    cyclic.cause = cyclic;
+    expect(formatErrorDetails(cyclic)).toContain('[circular error reference]');
   });
 });
 

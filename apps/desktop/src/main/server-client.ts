@@ -3,6 +3,7 @@ import { shell } from 'electron';
 import type { LogLevel, LogScope, ServerStatus, Settings } from '@osmaref/contracts';
 import { OsuApiClient } from '@osmaref/adapters';
 import type { OAuthTokenSet } from './token-vault';
+import { formatErrorDetails } from './logger';
 
 export interface ServerClientDeps {
   getSettings: () => Settings;
@@ -262,18 +263,24 @@ export class ServerClient {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (options.body !== undefined) headers['content-type'] = 'application/json';
 
-    const response = await fetch(`${this.baseUrl}${path}`, {
+    const url = `${this.baseUrl}${path}`;
+    const response = await fetch(url, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal ?? AbortSignal.timeout(15_000),
     }).catch((error: unknown) => {
-      this.diag('warn', 'server', `${options.method ?? 'GET'} ${path}: ${errorMessage(error)}`, errorDetails(error));
+      this.diag(
+        'warn',
+        'server',
+        `${options.method ?? 'GET'} ${url}: ${errorMessage(error)}`,
+        formatErrorDetails(error),
+      );
       // A cancelled or timed-out request keeps its own identity; a failed
       // connection is reported in words instead of undici's `fetch failed`.
       const name = error instanceof Error ? error.name : '';
       if (name === 'AbortError' || name === 'TimeoutError') throw error;
-      throw new Error('cannot reach the companion server');
+      throw new Error('cannot reach the companion server', { cause: error });
     });
 
     const text = await response.text();
@@ -284,7 +291,7 @@ export class ServerClient {
     if (!response.ok) {
       const error = (payload as { error?: { message?: string; code?: string } } | null)?.error;
       const message = error?.message ?? `server request failed (${response.status})`;
-      this.diag('warn', 'server', `${options.method ?? 'GET'} ${path}: ${response.status} ${message}`);
+      this.diag('warn', 'server', `${options.method ?? 'GET'} ${url}: ${response.status} ${message}`);
       throw new ServerRequestError(message, response.status, error?.code ?? null);
     }
     return payload as T;
@@ -300,7 +307,7 @@ function errorMessage(error: unknown): string {
 }
 
 function errorDetails(error: unknown): string | undefined {
-  return error instanceof Error ? error.stack : undefined;
+  return formatErrorDetails(error);
 }
 
 function delay(ms: number): Promise<void> {

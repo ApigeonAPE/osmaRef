@@ -23,8 +23,9 @@ export class MayumiError extends Error {
   constructor(
     readonly kind: MayumiErrorKind,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'MayumiError';
   }
 }
@@ -131,8 +132,8 @@ export class MayumiClient {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(this.timeoutMs),
       });
-    } catch {
-      throw new MayumiError('network', `Cannot reach Mayumi at ${base}.`);
+    } catch (error) {
+      throw new MayumiError('network', `Cannot reach Mayumi at ${base}.`, { cause: error });
     }
 
     if (response.status === 401) {
@@ -153,8 +154,8 @@ export class MayumiClient {
     }
     try {
       return (await response.json()) as unknown;
-    } catch {
-      throw new MayumiError('protocol', 'Mayumi returned an unreadable response.');
+    } catch (error) {
+      throw new MayumiError('protocol', 'Mayumi returned an unreadable response.', { cause: error });
     }
   }
 }
