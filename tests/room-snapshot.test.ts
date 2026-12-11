@@ -6,9 +6,11 @@ import {
   DEFAULT_SETTINGS,
   MatchSessionSchema,
   createEmptyTournament,
+  isRoomOpen,
   type DesktopEvent,
   type Tournament,
 } from '@osmaref/contracts';
+import { closeRoomSession, reopenRoomSession } from '@osmaref/domain';
 import { ConnectionManager } from '../apps/desktop/src/main/connections';
 import { createAppStore } from '../apps/desktop/src/main/store';
 import type { SettingsStore } from '../apps/desktop/src/main/settings';
@@ -207,5 +209,58 @@ describe('room snapshots', () => {
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('marks a finished room closed without restoring it or blocking removal', async () => {
+    const { dir, store, manager } = await setup();
+    try {
+      const tournament = store.saveTournament(fixture());
+      store.saveSession(sessionFor(tournament));
+
+      await manager.skipScore({ sessionId: 'sess_snapshot', slotLabel: 'NM1', winner: 'team_one' });
+      const finished = await manager.skipScore({
+        sessionId: 'sess_snapshot',
+        slotLabel: 'NM1',
+        winner: 'team_one',
+      });
+      expect(finished.status).toBe('finished');
+      expect(finished.closedAt).toBeNull();
+      expect(isRoomOpen(finished)).toBe(true);
+      expect(manager.getAppState().rooms.map((entry) => entry.sessionId)).toEqual(['sess_snapshot']);
+
+      await manager.closeSession('sess_snapshot');
+      const closed = store.getSession('sess_snapshot')!;
+      expect(closed.status).toBe('finished');
+      expect(closed.closedAt).not.toBeNull();
+      expect(isRoomOpen(closed)).toBe(false);
+      expect(manager.getAppState().rooms).toEqual([]);
+
+      // Reconnecting must not rejoin a finished room that was already closed.
+      const joinRoom = vi.fn();
+      (manager as unknown as { irc: { joinRoom: typeof joinRoom } }).irc = { joinRoom };
+      await (manager as unknown as { restoreRooms(kind: 'irc'): Promise<void> }).restoreRooms('irc');
+      expect(joinRoom).not.toHaveBeenCalled();
+
+      await expect(manager.undo('sess_snapshot')).rejects.toThrow(/cannot undo/i);
+      await manager.removeSession('sess_snapshot');
+      expect(store.getSession('sess_snapshot')).toBeNull();
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('clears closedAt when reopening a closed non-finished session', () => {
+    const tournament = fixture();
+    const active = sessionFor(tournament);
+    const closed = closeRoomSession(active, '2026-01-01T00:05:00.000Z');
+    expect(closed.status).toBe('closed');
+    expect(closed.closedAt).toBe('2026-01-01T00:05:00.000Z');
+    expect(isRoomOpen(closed)).toBe(false);
+
+    const reopened = reopenRoomSession(closed, '2026-01-01T00:10:00.000Z');
+    expect(reopened.status).toBe('active');
+    expect(reopened.closedAt).toBeNull();
+    expect(isRoomOpen(reopened)).toBe(true);
   });
 });

@@ -70,6 +70,7 @@ export function createSession(input: CreateSessionInput, flow: MatchFlow): Match
     chatOnly: false,
     needsReview: [],
     committedAt: null,
+    closedAt: null,
     createdAt: input.now,
     updatedAt: input.now,
   };
@@ -310,7 +311,9 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
   }
 
   const status =
-    session.status === 'closed' || session.status === 'aborted' ? session.status : 'active';
+    session.status === 'closed' || session.status === 'aborted' || session.closedAt !== null
+      ? session.status
+      : 'active';
   const next: MatchSession = {
     ...session,
     actions: session.actions.slice(0, -1),
@@ -445,15 +448,25 @@ export function setFirstTeams(
   });
 }
 export function closeRoomSession(session: MatchSession, at: string): MatchSession {
-  // A finished match keeps its status. Closing the room afterwards must not
-  // turn it into an aborted match that could be resumed mid-way.
-  if (session.status === 'finished') return session;
+  // A finished match keeps its status so reopening it starts a fresh match
+  // instead of resuming mid-way, while closedAt marks the room itself closed.
+  if (session.status === 'finished') {
+    if (session.closedAt !== null) return session;
+    return MatchSessionSchema.parse({
+      ...session,
+      currentSlotLabel: null,
+      currentBeatmapId: null,
+      closedAt: at,
+      updatedAt: at,
+    });
+  }
   const next: MatchSession = {
     ...session,
     status: 'closed',
     phase: 'aborted',
     currentSlotLabel: null,
     currentBeatmapId: null,
+    closedAt: at,
     updatedAt: at,
   };
   return MatchSessionSchema.parse(next);
@@ -467,6 +480,7 @@ export function reopenRoomSession(session: MatchSession, at: string): MatchSessi
     status: 'active',
     phase:
       session.matchKind === 'lobby' ? 'lobby' : (session.queue[session.cursor]?.kind ?? 'pick'),
+    closedAt: null,
     updatedAt: at,
   });
 }
