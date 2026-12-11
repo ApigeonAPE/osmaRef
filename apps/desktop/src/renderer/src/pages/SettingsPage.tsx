@@ -13,6 +13,7 @@ import {
 } from '@osmaref/contracts';
 import harmonyLicenseRaw from '@assets/HarmonyOS_Sans_SC/LICENSE.txt?raw';
 import osmaRefLicense from '@assets/LICENSE?raw';
+import { ModBadge } from '../components/ModBadge';
 import { ModSelector } from '../components/ModSelector';
 import { useToast } from '../toast';
 import { useModel } from '../useOsmaRef';
@@ -364,14 +365,10 @@ export function SettingsPage() {
             ) : (
               <>
                 {settings.freemodMods.required.map((mod) => (
-                  <span className="mod-chip required" key={`required-${mod}`}>
-                    {mod}
-                  </span>
+                  <ModBadge key={`required-${mod}`} mod={mod} variant="required" />
                 ))}
                 {settings.freemodMods.allowed.map((mod) => (
-                  <span className="mod-chip allowed" key={`allowed-${mod}`}>
-                    {mod}
-                  </span>
+                  <ModBadge key={`allowed-${mod}`} mod={mod} variant="allowed" />
                 ))}
               </>
             )}

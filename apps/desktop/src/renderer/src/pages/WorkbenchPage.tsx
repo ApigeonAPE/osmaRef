@@ -27,6 +27,7 @@ import { FirstTeamsDialog } from '../components/FirstTeamsDialog';
 import { BindMatchDialog } from '../components/BindMatchDialog';
 import { PlaylistModsDialog } from '../components/PlaylistModsDialog';
 import { JoinRoomDialog } from '../components/JoinRoomDialog';
+import { ModBadge } from '../components/ModBadge';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
 import { IdInput } from '../components/IdInput';
@@ -1146,9 +1147,7 @@ export function WorkbenchPage({
                                   {player
                                     ? player.mods.length > 0
                                       ? player.mods.map((mod) => (
-                                          <span className="mod-chip allowed" key={mod}>
-                                            {mod}
-                                          </span>
+                                          <ModBadge key={mod} mod={mod} />
                                         ))
                                       : '—'
                                     : null}
