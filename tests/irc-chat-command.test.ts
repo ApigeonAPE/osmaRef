@@ -53,13 +53,43 @@ async function createHarness() {
     logger,
     emit: (event) => emitted.push(event),
   });
-  const chat = { send: vi.fn(async () => undefined) };
-  const internal = manager as unknown as { ircChat: unknown };
+  const internal = manager as unknown as {
+    ircChat: unknown;
+    setChannel: (sessionId: string, channel: string) => void;
+    onWireMessage: (message: {
+      at: string;
+      channel: string;
+      direction: 'in' | 'out';
+      command: 'PRIVMSG' | 'NOTICE';
+      nick: string;
+      target: string;
+      text: string;
+      action: boolean;
+    }) => void;
+  };
+  const chat = {
+    send: vi.fn(async (channel: string, text: string) => {
+      if (channel.startsWith('#')) {
+        internal.onWireMessage({
+          at: new Date().toISOString(),
+          channel,
+          direction: 'out',
+          command: 'PRIVMSG',
+          nick: 'Me',
+          target: channel,
+          text,
+          action: false,
+        });
+      }
+    }),
+    recordOutgoing: vi.fn(),
+  };
   internal.ircChat = chat;
   return {
     store,
     chat,
     manager,
+    internal,
     texts: () =>
       emitted.flatMap((event) => (event.type === 'chat_message' ? [event.message.text] : [])),
     dispose: () => {
@@ -85,14 +115,30 @@ describe('IRC slash commands', () => {
   });
 
   it('still sends plain chat lines', async () => {
-    const { store, chat, manager, texts, dispose } = await createHarness();
+    const { store, chat, manager, internal, texts, dispose } = await createHarness();
     try {
       store.saveSession(session('irc', 'session-1', '123'));
+      internal.setChannel('session-1', '#mp_123');
 
       await manager.sendChat('session-1', 'hello');
 
       expect(chat.send).toHaveBeenCalledWith('#mp_123', 'hello');
-      expect(texts()).toContain('hello');
+      expect(texts()).toEqual(['hello']);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('echoes direct messages locally since they bypass the channel wire observer', async () => {
+    const { store, chat, manager, internal, texts, dispose } = await createHarness();
+    try {
+      store.saveSession(session('irc', 'session-dm', 'BanchoBot'));
+      internal.setChannel('session-dm', 'BanchoBot');
+
+      await manager.sendChat('session-dm', 'hi');
+
+      expect(chat.send).toHaveBeenCalledWith('BanchoBot', 'hi');
+      expect(texts()).toEqual(['hi']);
     } finally {
       dispose();
     }

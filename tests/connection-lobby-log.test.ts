@@ -9,7 +9,7 @@ import {
   type DesktopEvent,
   type RoomSnapshot,
 } from '@osmaref/contracts';
-import type { ChatEnvelope } from '@osmaref/adapters';
+import { IrcChatTransport, IrcClient, type ChatEnvelope } from '@osmaref/adapters';
 import { ConnectionManager } from '../apps/desktop/src/main/connections';
 import { createAppStore } from '../apps/desktop/src/main/store';
 import type { SettingsStore } from '../apps/desktop/src/main/settings';
@@ -204,11 +204,11 @@ describe('ConnectionManager IRC wire messages', () => {
       }),
     );
     internal.onTransportEvent('irc', { type: 'room_joined', snapshot: snapshot() });
-    return { dir, store, internal, ircLog };
+    return { dir, store, manager, internal, ircLog, emitted };
   }
 
-  it('writes every outgoing PRIVMSG to the room log, including !mp commands', async () => {
-    const { dir, store, internal } = await setup(true);
+  it('writes every outgoing PRIVMSG to the room log and live chat, including !mp commands', async () => {
+    const { dir, store, internal, emitted } = await setup(true);
     try {
       internal.onWireMessage({
         at: '2026-01-01T00:02:00.000Z',
@@ -225,6 +225,18 @@ describe('ConnectionManager IRC wire messages', () => {
       expect(messages).toHaveLength(1);
       expect(messages[0]).toMatchObject({ category: 'message', summary: 'Me: !mp password secret' });
       expect(messages[0]?.payload).toMatchObject({ text: '!mp password secret', self: true });
+      const liveChat = emitted.filter((event) => event.type === 'chat_message');
+      expect(liveChat).toHaveLength(1);
+      expect(liveChat[0]).toMatchObject({
+        type: 'chat_message',
+        message: {
+          sessionId: 'session-1',
+          channelId: '#mp_123',
+          text: '!mp password secret',
+          self: true,
+          source: 'irc',
+        },
+      });
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -319,6 +331,49 @@ describe('ConnectionManager IRC wire messages', () => {
       const file = channelFilePath(join(dir, 'logs', 'irc'), '#mp_123');
       const records = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
       expect(records.map((record) => record.direction)).toEqual(['out', 'in']);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('caches outgoing IRC commands in chat history even before session channel binding', async () => {
+    const { dir, store, manager, internal } = await setup(false);
+    try {
+      const client = new IrcClient({
+        host: 'example',
+        port: 6667,
+        username: 'Me',
+        password: 'token',
+      });
+      const ircChat = new IrcChatTransport(client, 'Me');
+      (manager as unknown as { ircChat: IrcChatTransport }).ircChat = ircChat;
+
+      internal.onWireMessage({
+        at: '2026-01-01T00:01:00.000Z',
+        channel: '#mp_999',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_999',
+        text: '!mp set 2 3 10',
+        action: false,
+      });
+      internal.onWireMessage({
+        at: '2026-01-01T00:02:00.000Z',
+        channel: '#mp_123',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: '!mp map 12345 0',
+        action: false,
+      });
+
+      expect((await ircChat.history('#MP_999', 10)).map((m) => m.text)).toEqual(['!mp set 2 3 10']);
+      const history = await manager.chatHistory('session-1', 10);
+      expect(history.map((m) => m.text)).toEqual(['!mp map 12345 0']);
+      expect(history[0]?.id.startsWith('out:')).toBe(true);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

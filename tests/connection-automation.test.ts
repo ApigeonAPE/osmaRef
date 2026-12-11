@@ -23,7 +23,7 @@ describe('automatic messages in an IRC room', () => {
     const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-automation-'));
     const store = await createAppStore(dir);
     const emitted: DesktopEvent[] = [];
-    const send = vi.fn(async () => undefined);
+    const send = vi.fn(async (_channel: string, _text: string) => undefined);
     const logger = {
       runtime: vi.fn(),
       diagnostic: vi.fn(),
@@ -68,17 +68,42 @@ describe('automatic messages in an IRC room', () => {
         updatedAt: '2026-01-01T00:00:00.000Z',
       });
 
+      store.saveSession(session);
       const internal = manager as unknown as {
-        ircChat: { send: typeof send };
-        channels: Map<string, string>;
+        ircChat: { send: typeof send; recordOutgoing: ReturnType<typeof vi.fn> };
+        setChannel: (sessionId: string, channel: string) => void;
+        onWireMessage: (message: {
+          at: string;
+          channel: string;
+          direction: 'in' | 'out';
+          command: 'PRIVMSG' | 'NOTICE';
+          nick: string;
+          target: string;
+          text: string;
+          action: boolean;
+        }) => void;
         runAutomation: (
           tournament: Tournament,
           session: MatchSession,
           trigger: 'action_applied',
         ) => void;
       };
-      internal.ircChat = { send };
-      internal.channels.set(session.id, '#mp_123');
+      send.mockImplementation(async (channel: string, text: string) => {
+        if (channel.startsWith('#')) {
+          internal.onWireMessage({
+            at: new Date().toISOString(),
+            channel,
+            direction: 'out',
+            command: 'PRIVMSG',
+            nick: 'Me',
+            target: channel,
+            text,
+            action: false,
+          });
+        }
+      });
+      internal.ircChat = { send, recordOutgoing: vi.fn() };
+      internal.setChannel(session.id, '#mp_123');
 
       internal.runAutomation(tournament, session, 'action_applied');
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -98,7 +123,7 @@ describe('automatic messages in an IRC room', () => {
     const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-automation-'));
     const store = await createAppStore(dir);
     const emitted: DesktopEvent[] = [];
-    const send = vi.fn(async () => undefined);
+    const send = vi.fn(async (_channel: string, _text: string) => undefined);
     const logger = {
       runtime: vi.fn(),
       diagnostic: vi.fn(),
@@ -203,7 +228,7 @@ describe('automatic messages in an IRC room', () => {
     const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-webhook-'));
     const store = await createAppStore(dir);
     const emitted: DesktopEvent[] = [];
-    const send = vi.fn(async () => undefined);
+    const send = vi.fn(async (_channel: string, _text: string) => undefined);
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetchMock);
     const logger = {
@@ -257,17 +282,42 @@ describe('automatic messages in an IRC room', () => {
         updatedAt: '2026-01-01T00:00:00.000Z',
       });
 
+      store.saveSession(session);
       const internal = manager as unknown as {
-        ircChat: { send: typeof send };
-        channels: Map<string, string>;
+        ircChat: { send: typeof send; recordOutgoing: ReturnType<typeof vi.fn> };
+        setChannel: (sessionId: string, channel: string) => void;
+        onWireMessage: (message: {
+          at: string;
+          channel: string;
+          direction: 'in' | 'out';
+          command: 'PRIVMSG' | 'NOTICE';
+          nick: string;
+          target: string;
+          text: string;
+          action: boolean;
+        }) => void;
         runAutomation: (
           tournament: Tournament,
           session: MatchSession,
           trigger: 'action_applied',
         ) => void;
       };
-      internal.ircChat = { send };
-      internal.channels.set(session.id, '#mp_123');
+      send.mockImplementation(async (channel: string, text: string) => {
+        if (channel.startsWith('#')) {
+          internal.onWireMessage({
+            at: new Date().toISOString(),
+            channel,
+            direction: 'out',
+            command: 'PRIVMSG',
+            nick: 'Me',
+            target: channel,
+            text,
+            action: false,
+          });
+        }
+      });
+      internal.ircChat = { send, recordOutgoing: vi.fn() };
+      internal.setChannel(session.id, '#mp_123');
 
       internal.runAutomation(tournament, session, 'action_applied');
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -293,7 +343,7 @@ describe('automatic messages in an IRC room', () => {
     const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-webhook-only-'));
     const store = await createAppStore(dir);
     const emitted: DesktopEvent[] = [];
-    const send = vi.fn(async () => undefined);
+    const send = vi.fn(async (_channel: string, _text: string) => undefined);
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetchMock);
     const logger = {

@@ -1,6 +1,6 @@
 {
   "name": "osmaref",
-  "version": "0.6.0-preview.1",
+  "version": "0.6.0",
   "private": true,
   "description": "osu! referee client",
   "license": "MIT",
@@ -40,5 +40,9 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true
   }
 }
