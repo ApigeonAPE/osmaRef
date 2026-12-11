@@ -419,12 +419,10 @@ export class ConnectionManager {
     }
 
     this.irc = transport;
-    const client = transport.irc;
-    if (client) {
-      const chat = new IrcChatTransport(client, input.username);
-      this.ircChat = chat;
-      this.unsubscribers.push(chat.onMessage((message) => this.onChat(message, 'irc')));
-    }
+    const chat = new IrcChatTransport(transport.irc, input.username);
+    this.ircChat = chat;
+    this.unsubscribers.push(transport.onClientChange((next) => chat.attach(next)));
+    this.unsubscribers.push(chat.onMessage((message) => this.onChat(message, 'irc')));
     this.setStatus('irc', 'connected', input.username);
     await this.restoreRooms('irc');
     this.emitState();
