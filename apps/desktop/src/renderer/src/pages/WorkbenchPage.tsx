@@ -111,6 +111,8 @@ export function WorkbenchPage({
   const startConfirmRef = useRef<{ firstAt: number; timeout: ReturnType<typeof setTimeout> } | null>(
     null,
   );
+  const [kickTargetUserId, setKickTargetUserId] = useState<number | null>(null);
+  const kickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [randomOpen, setRandomOpen] = useState(false);
   const [randomScope, setRandomScope] = useState<RandomPickScope>('remaining');
   const [randomPrompt, setRandomPrompt] = useState(DEFAULT_RANDOM_PROMPT);
@@ -168,14 +170,21 @@ export function WorkbenchPage({
     return () => {
       if (startConfirmRef.current) clearTimeout(startConfirmRef.current.timeout);
       if (randomConfirmRef.current) clearTimeout(randomConfirmRef.current.timeout);
+      if (kickTimerRef.current) clearTimeout(kickTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
-    if (!startConfirmRef.current) return;
-    clearTimeout(startConfirmRef.current.timeout);
-    startConfirmRef.current = null;
-    setStartConfirming(false);
+    if (startConfirmRef.current) {
+      clearTimeout(startConfirmRef.current.timeout);
+      startConfirmRef.current = null;
+      setStartConfirming(false);
+    }
+    if (kickTimerRef.current) {
+      clearTimeout(kickTimerRef.current);
+      kickTimerRef.current = null;
+    }
+    setKickTargetUserId(null);
   }, [activeId]);
 
   useEffect(() => {
@@ -254,6 +263,33 @@ export function WorkbenchPage({
   const pending = session ? session.queue[session.cursor] ?? null : null;
   const lastAction = session?.actions.at(-1) ?? null;
   const room = session ? model.snapshots[session.id] ?? null : null;
+
+  const clearKickTarget = () => {
+    if (kickTimerRef.current) {
+      clearTimeout(kickTimerRef.current);
+      kickTimerRef.current = null;
+    }
+    setKickTargetUserId(null);
+  };
+
+  const armKickTarget = (userId: number) => {
+    if (kickTimerRef.current) clearTimeout(kickTimerRef.current);
+    setKickTargetUserId(userId);
+    kickTimerRef.current = setTimeout(() => {
+      kickTimerRef.current = null;
+      setKickTargetUserId(null);
+    }, 5000);
+  };
+
+  useEffect(() => {
+    if (kickTargetUserId === null) return;
+    if (
+      !roomOpen ||
+      !room?.players.some((entry) => entry.userId === kickTargetUserId)
+    ) {
+      clearKickTarget();
+    }
+  }, [kickTargetUserId, roomOpen, room?.players]);
   const [beatmaps, setBeatmaps] = useState<Record<number, BeatmapInfo>>({});
   const [beatmapFailures, setBeatmapFailures] = useState<Record<number, BeatmapLookupFailure>>({});
   const [lookupAttempt, setLookupAttempt] = useState(0);
@@ -586,7 +622,7 @@ export function WorkbenchPage({
       return;
     }
     const elapsed = now - pending.firstAt;
-    if (elapsed < 500) return;
+    if (elapsed < 100) return;
     if (elapsed >= 5000) {
       resetStartConfirm();
       return;
@@ -777,7 +813,7 @@ export function WorkbenchPage({
       return;
     }
     const elapsed = now - pending.firstAt;
-    if (elapsed < 500) return;
+    if (elapsed < 100) return;
     if (elapsed >= 5000) {
       resetRandomConfirm();
       return;
@@ -1066,60 +1102,76 @@ export function WorkbenchPage({
                     {room ? (
                       playerRows.length > 0 ? (
                         <div className="player-list">
-                          {playerRows.map(({ key, slot, player }) => (
-                            <div
-                              key={key}
-                              className={`player-row${showPlayerSlots ? ' slotted' : ''}${
-                                player
-                                  ? ` ${player.team ?? 'none'}${
-                                      player.status === 'ready'
-                                        ? ' ready'
-                                        : player.status === 'playing'
-                                          ? ' playing'
-                                          : ''
-                                    }`
-                                  : ' empty'
-                              }`}
-                            >
-                              <span className="player-remove">
-                                {player &&
-                                session.transport === 'referee_hub' &&
-                                roomOpen ? (
-                                  <button
-                                    type="button"
-                                    className="ghost playlist-remove-button"
-                                    title={t('Remove player')}
-                                    aria-label={t('Remove player')}
-                                    disabled={busy !== null}
-                                    onClick={() => void kickPlayer(player)}
-                                  >
-                                    <span className="playlist-remove-icon" aria-hidden="true" />
-                                  </button>
+                          {playerRows.map(({ key, slot, player }) => {
+                            const canKick = Boolean(player && roomOpen);
+                            const kickArmed = Boolean(
+                              canKick && player && kickTargetUserId === player.userId,
+                            );
+                            return (
+                              <div
+                                key={key}
+                                className={`player-row${showPlayerSlots ? ' slotted' : ''}${
+                                  canKick ? ' kickable' : ''
+                                }${
+                                  player
+                                    ? ` ${player.team ?? 'none'}${
+                                        player.status === 'ready'
+                                          ? ' ready'
+                                          : player.status === 'playing'
+                                            ? ' playing'
+                                            : ''
+                                      }`
+                                    : ' empty'
+                                }`}
+                                onClick={
+                                  canKick && player
+                                    ? () => {
+                                        if (kickArmed) clearKickTarget();
+                                        else armKickTarget(player.userId);
+                                      }
+                                    : undefined
+                                }
+                              >
+                                {showPlayerSlots ? (
+                                  <span className="player-slot">{slot !== null ? slot + 1 : '—'}</span>
                                 ) : null}
-                              </span>
-                              {showPlayerSlots ? (
-                                <span className="player-slot">{slot !== null ? slot + 1 : '—'}</span>
-                              ) : null}
-                              <span className="player-name">
-                                {player
-                                  ? (player.username ??
-                                    rosterName(player.userId) ??
-                                    `#${player.userId}`)
-                                  : '—'}
-                              </span>
-                              <span className="player-mods">
-                                {player
-                                  ? player.mods.length > 0
-                                    ? player.mods.map((mod) => (
-                                        <span className="mod-chip allowed" key={mod}>
-                                          {mod}
-                                        </span>
-                                      ))
-                                    : '—'
-                                  : null}
-                              </span>
-                            </div>
-                          ))}
+                                <span className="player-name">
+                                  {player
+                                    ? (player.username ??
+                                      rosterName(player.userId) ??
+                                      `#${player.userId}`)
+                                    : '—'}
+                                </span>
+                                <span className="player-mods">
+                                  {player
+                                    ? player.mods.length > 0
+                                      ? player.mods.map((mod) => (
+                                          <span className="mod-chip allowed" key={mod}>
+                                            {mod}
+                                          </span>
+                                        ))
+                                      : '—'
+                                    : null}
+                                </span>
+                                {kickArmed && player ? (
+                                  <div className="player-kick-overlay">
+                                    <button
+                                      type="button"
+                                      className="small player-kick-button"
+                                      disabled={busy !== null}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        clearKickTarget();
+                                        void kickPlayer(player);
+                                      }}
+                                    >
+                                      {t('Kick')}
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <p className="muted small">{t('No players in the room yet.')}</p>

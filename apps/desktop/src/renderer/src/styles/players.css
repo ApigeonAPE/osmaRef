@@ -9,10 +9,13 @@
 }
 
 .player-row {
+  position: relative;
+  overflow: hidden;
   display: grid;
-  grid-template-columns: var(--control-h-sm) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
+  min-height: calc(var(--control-h-sm) + 12px);
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
@@ -20,7 +23,16 @@
 }
 
 .player-row.slotted {
-  grid-template-columns: var(--control-h-sm) 20px minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+
+.player-row.kickable {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.player-row.kickable:hover {
+  background: var(--surface-control-hover);
 }
 
 .player-row.empty {
@@ -29,11 +41,23 @@
   border-color: var(--border-subtle);
 }
 
-.player-remove {
-  display: grid;
-  place-items: center;
-  width: var(--control-h-sm);
-  height: var(--control-h-sm);
+.player-kick-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim-modal);
+  backdrop-filter: blur(2px);
+}
+
+.player-kick-button {
+  --button-bg: var(--danger-solid);
+  --button-bg-hover: var(--danger-solid-hover);
+  border-color: transparent;
+  color: var(--text-on-danger);
+  font-weight: 700;
 }
 
 .player-invite {
@@ -62,7 +86,7 @@
 .player-slot {
   color: var(--text-muted);
   font-size: 11px;
-  text-align: right;
+  text-align: left;
   font-variant-numeric: tabular-nums;
 }
 

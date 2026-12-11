@@ -240,6 +240,7 @@ export const zhCN: Record<string, string> = {
   '+ Team': '+ 队伍',
   'user id': '用户 ID',
   Invite: '邀请',
+  Kick: '踢出',
   'Remove player': '移除玩家',
   '+ player': '+ 选手',
   '+ referee': '+ 裁判',
