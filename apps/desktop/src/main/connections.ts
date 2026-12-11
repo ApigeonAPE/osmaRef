@@ -6,6 +6,7 @@ import {
   findSlotByLabel,
   findStageForMatch,
   findTeam,
+  isRoomOpen,
   matchTeamIds,
   buildRoomName,
   matchSessionName,
@@ -239,11 +240,7 @@ export class ConnectionManager {
       },
       connections: [...this.statuses.values()],
       rooms: sessions
-        .filter(
-          (session) =>
-            (session.status === 'active' || session.status === 'finished') &&
-            session.roomId !== null,
-        )
+        .filter((session) => isRoomOpen(session) && session.roomId !== null)
         .map((session) => ({
           sessionId: session.id,
           roomId: session.roomId!,
@@ -512,11 +509,7 @@ export class ConnectionManager {
 
   private async rejoinChatChannels(): Promise<void> {
     for (const session of this.store.listSessions()) {
-      if (
-        (session.status !== 'active' && session.status !== 'finished') ||
-        session.transport !== 'referee_hub'
-      )
-        continue;
+      if (!isRoomOpen(session) || session.transport !== 'referee_hub') continue;
       if (!this.channels.has(session.id)) continue;
       await this.ensureChatChannel(session, this.snapshots.get(session.id));
     }
@@ -868,7 +861,7 @@ export class ConnectionManager {
       .listSessions()
       .find(
         (session) =>
-          (session.status === 'active' || session.status === 'finished') &&
+          isRoomOpen(session) &&
           session.transport === kind &&
           session.roomId === roomId,
       );
@@ -1048,8 +1041,7 @@ export class ConnectionManager {
     delta: number;
   }): Promise<MatchSession> {
     const session = this.requireSession(input.sessionId);
-    if (session.status !== 'active' && session.status !== 'finished')
-      throw new Error('the room is no longer active');
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
     const next = adjustWins(session, input.side, input.delta, new Date().toISOString());
     const projected = this.updateSnapshotResult(next);
     this.persistSession(projected);
@@ -1070,8 +1062,7 @@ export class ConnectionManager {
     assignments: { stepId: string; teamId: string }[];
   }): Promise<MatchSession> {
     const session = this.requireSession(input.sessionId);
-    if (session.status !== 'active' && session.status !== 'finished')
-      throw new Error('the room is no longer active');
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
     const next = setSessionFirstTeams(session, input.assignments);
     this.persistSession(next);
     this.appendEvent(next, 'manual_adjustment', 'first teams updated', {
@@ -1117,6 +1108,7 @@ export class ConnectionManager {
    */
   async selectBeatmap(input: { sessionId: string; slotLabel: string }): Promise<MatchSession> {
     const session = this.requireSession(input.sessionId);
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
     if (session.matchKind !== 'lobby' && session.status !== 'finished') {
       throw new Error('direct beatmap selection is only available for lobby fixtures or finished rooms');
     }
@@ -1162,8 +1154,7 @@ export class ConnectionManager {
 
   async startMatch(input: { sessionId: string; countdown: number | null }): Promise<void> {
     const session = this.requireSession(input.sessionId);
-    if (session.status !== 'active' && session.status !== 'finished')
-      throw new Error('the match is not active');
+    if (!isRoomOpen(session)) throw new Error('the match is not active');
     if (!session.roomId) throw new Error('the match has no room id yet');
     const transport = session.transport === 'irc' ? this.irc : this.hub;
     if (!transport) throw new Error('connect to the match platform first');
@@ -1322,7 +1313,7 @@ export class ConnectionManager {
 
   async removeSession(sessionId: string): Promise<void> {
     const session = this.requireSession(sessionId);
-    if (session.status === 'active' || session.status === 'finished') {
+    if (isRoomOpen(session)) {
       throw new Error('close the room before removing it');
     }
     this.snapshots.delete(sessionId);
@@ -1670,6 +1661,7 @@ export class ConnectionManager {
     rebound.createdAt = session.createdAt;
     rebound.chatOnly = session.chatOnly;
     if (session.status !== 'active') rebound.status = session.status;
+    rebound.closedAt = session.closedAt;
     const projected = this.updateSnapshotResult(rebound);
     this.persistSession(projected);
     this.linkRoomInTournament(projected);
@@ -1909,8 +1901,11 @@ export class ConnectionManager {
 
   async undo(sessionId: string): Promise<MatchSession> {
     const session = this.requireSession(sessionId);
-    if (session.status === 'closed' || session.status === 'aborted') {
-      throw new DomainError('SESSION_NOT_ACTIVE', `cannot undo a ${session.status} session`);
+    if (!isRoomOpen(session)) {
+      throw new DomainError(
+        'SESSION_NOT_ACTIVE',
+        `cannot undo a ${session.closedAt !== null ? 'closed' : session.status} session`,
+      );
     }
     const next = this.updateSnapshotResult(undoLast(session, new Date().toISOString()));
     this.persistSession(next);
@@ -2018,7 +2013,7 @@ export class ConnectionManager {
     if (outcome.ok && outcome.actions.includes('closeRoom')) {
       const latest = this.store.getSession(session.id);
       if (latest) {
-        if (latest.status !== 'closed') {
+        if (isRoomOpen(latest)) {
           const closed = closeRoomSession(latest, new Date().toISOString());
           this.persistSession(closed);
           this.snapshots.delete(session.id);
@@ -2077,7 +2072,7 @@ export class ConnectionManager {
       .listSessions()
       .filter(
         (session) =>
-          (session.status === 'active' || session.status === 'finished') &&
+          isRoomOpen(session) &&
           session.roomId !== null &&
           session.transport === kind,
       );
@@ -2156,7 +2151,7 @@ export class ConnectionManager {
 
   private async confirmRoomClosed(session: MatchSession): Promise<void> {
     if (
-      (session.status !== 'active' && session.status !== 'finished') ||
+      !isRoomOpen(session) ||
       this.closingSessions.has(session.id) ||
       this.verifyingRooms.has(session.id)
     ) {
@@ -2183,7 +2178,7 @@ export class ConnectionManager {
     }
     const current = this.store.getSession(session.id);
     if (!current) return;
-    if (current.status !== 'active' && current.status !== 'finished') return;
+    if (!isRoomOpen(current)) return;
     const closed = closeRoomSession(current, new Date().toISOString());
     this.persistSession(closed);
     this.snapshots.delete(session.id);
@@ -2875,7 +2870,7 @@ export class ConnectionManager {
       .listSessions()
       .filter((session) => session.transport === kind && session.roomId === roomId);
     return (
-      sessions.find((session) => session.status === 'active' || session.status === 'finished') ??
+      sessions.find((session) => isRoomOpen(session)) ??
       sessions.find((session) => session.status === 'closed' && session.matchKind === 'lobby') ??
       null
     );
@@ -3743,7 +3738,7 @@ export class ConnectionManager {
         .listSessions()
         .filter(
           (session) =>
-            (session.status === 'active' || session.status === 'finished') &&
+            isRoomOpen(session) &&
             session.transport === 'referee_hub' &&
             this.channels.has(session.id),
         );

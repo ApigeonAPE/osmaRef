@@ -3,6 +3,7 @@ import {
   findMatch,
   findSlotByLabel,
   findStageForMatch,
+  isRoomOpen,
   normalizeSlotLabel,
   type MappoolSlot,
   type PlaylistEntry,
@@ -88,7 +89,7 @@ export function WorkbenchPage({
   const busyRef = useRef<string | null>(null);
   const [skipOpen, setSkipOpen] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
-  const resultSeen = useRef<Set<string>>(new Set());
+  const prevSyncableRef = useRef<{ id: string; syncable: boolean } | null>(null);
   const [firstTeamsOpen, setFirstTeamsOpen] = useState(false);
   const [bindOpen, setBindOpen] = useState(false);
   const [playlistBeatmapId, setPlaylistBeatmapId] = useState('');
@@ -157,11 +158,7 @@ export function WorkbenchPage({
     if (valid) return;
     const preferred =
       channelSessions.find((session) => session.id === model.state?.activeSessionId) ??
-      channelSessions.find(
-        (session) =>
-          (session.status === 'active' || session.status === 'finished') &&
-          session.roomId !== null,
-      ) ??
+      channelSessions.find((session) => isRoomOpen(session) && session.roomId !== null) ??
       channelSessions[0] ??
       null;
     setActiveId(preferred?.id ?? null);
@@ -233,21 +230,29 @@ export function WorkbenchPage({
   }, [rollWait]);
 
   const session = model.sessions.find((entry) => entry.id === activeId) ?? null;
-  // A finished match does not close its room: keep every room operation
-  // available until the referee actually closes it.
-  const roomOpen = session?.status === 'active' || session?.status === 'finished';
+  // A finished match keeps its room open until closedAt is set.
+  const roomOpen = isRoomOpen(session);
   const isLobby = session?.matchKind === 'lobby';
 
   // The tournament is only overwritten once the referee confirms it.
+  // Only pop up when the viewed session transitions into a syncable state.
   useEffect(() => {
-    if (!session) return;
+    if (!session) {
+      prevSyncableRef.current = null;
+      setResultOpen(false);
+      return;
+    }
     const syncable =
-      session.status === 'finished' ||
-      (session.matchKind === 'lobby' && session.status === 'closed');
-    if (!syncable) return;
-    if (resultSeen.current.has(session.id)) return;
-    resultSeen.current.add(session.id);
-    setResultOpen(true);
+      session.committedAt === null &&
+      (session.status === 'finished' ||
+        (session.matchKind === 'lobby' && session.status === 'closed'));
+    const prev = prevSyncableRef.current;
+    prevSyncableRef.current = { id: session.id, syncable };
+    if (prev && prev.id === session.id && !prev.syncable && syncable) {
+      setResultOpen(true);
+    } else if (!prev || prev.id !== session.id) {
+      setResultOpen(false);
+    }
   }, [session]);
   const tournament = session
     ? session.configSnapshot ?? model.tournaments.find((entry) => entry.id === session.tournamentId) ?? null
@@ -555,7 +560,7 @@ export function WorkbenchPage({
   };
 
   const adjustScore = (side: 'team_one' | 'team_two', delta: number) => {
-    if (!session || (session.status !== 'active' && session.status !== 'finished')) return;
+    if (!session || !isRoomOpen(session)) return;
     void run('score', () =>
       window.osmaRef.sessions.adjustScore({ sessionId: session.id, side, delta }),
     );
@@ -643,7 +648,7 @@ export function WorkbenchPage({
   };
 
   const applySlot = (slot: MappoolSlot) => {
-    if (!session || busyRef.current !== null) return;
+    if (!session || !isRoomOpen(session) || busyRef.current !== null) return;
     if (isLobby || session.status === 'finished') {
       void run('select', () =>
         window.osmaRef.sessions.selectBeatmap({

@@ -146,10 +146,20 @@ export const MatchSessionSchema = z.object({
   needsReview: z.array(z.string()).default([]),
   /** Set once the snapshot has been committed to the stored tournament. */
   committedAt: z.string().min(1).nullable().default(null),
+  /** Set once the multiplayer room has been closed. */
+  closedAt: z.string().min(1).nullable().default(null),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
 export type MatchSession = z.infer<typeof MatchSessionSchema>;
+
+/** True while the session's multiplayer room is still open (including finished rooms before close). */
+export function isRoomOpen(
+  session: Pick<MatchSession, 'status' | 'closedAt'> | null | undefined,
+): boolean {
+  if (!session) return false;
+  return (session.status === 'active' || session.status === 'finished') && session.closedAt === null;
+}
 
 export const SessionEventCategorySchema = z.enum(['operation', 'message', 'chat', 'game']);
 export type SessionEventCategory = z.infer<typeof SessionEventCategorySchema>;
