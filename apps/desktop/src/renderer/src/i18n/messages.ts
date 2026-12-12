@@ -93,6 +93,10 @@ export const zhCN: Record<string, string> = {
   'Match finished': '比赛结束',
   'Lobby finished': 'Lobby 结束',
   'Sync to tournament': '同步到赛事',
+  'Tied score. Select the tiebreaker.': '比分持平，请选择决胜图。',
+  'Review the scores or select another beatmap.': '请复核比分或选择下一张图。',
+  'Tournament revision conflict: reload the latest tournament and reapply your edits.':
+    '赛事已更新，当前草稿已保留。请重新载入赛事后再应用你的修改。',
   'Active': '活跃',
   'flow complete': '流程完成',
   'Record the result before picking the next beatmap.': '请先录入成绩，再选择下一张图。',

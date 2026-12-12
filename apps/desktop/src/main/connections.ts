@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BUILTIN_WIN_BY_RULE,
+  canSelectBeatmapDirectly,
   findMatch,
   findSlotByLabel,
   findStageForMatch,
@@ -12,6 +13,7 @@ import {
   matchTeamIds,
   buildRoomName,
   matchSessionName,
+  normalizeSlotLabel,
   slotLabelSequence,
   winBySnapshot,
   type AppState,
@@ -55,6 +57,7 @@ import {
   captureMatchPlayers,
   checkCompletedBeatmap,
   closeRoomSession,
+  correctionConflictMessage,
   createSession,
   diffRoomSnapshots,
   evaluateWinBy,
@@ -138,6 +141,14 @@ export interface ConnectionManagerDeps {
   ircConnectSocket?: (target: IrcSocketTarget) => Promise<net.Socket | tls.TLSSocket>;
 }
 
+// Object identity distinguishes successive plays, even after undoing and
+// re-picking the same slot or restarting the same playlist item.
+interface ScoreRun {
+  id: string;
+  playlistItemId: string | null;
+  settled: boolean;
+}
+
 interface ChatTarget {
   transport: ChatTransport;
   channelId: string;
@@ -200,6 +211,7 @@ export class ConnectionManager {
   private activeSessionId: string | null = null;
   private serverUser: { userId: number; username: string } | null = null;
   private autoConnectAttempted = false;
+  private readonly scoreRuns = new Map<string, ScoreRun>();
   /** Per-session scores reported by Bancho for the current map. */
   private readonly ircScores = new Map<
     string,
@@ -1055,8 +1067,8 @@ export class ConnectionManager {
       `score ${input.side} ${input.delta > 0 ? '+' : ''}${input.delta}`,
       { wins: projected.wins },
     );
-    let current = projected;
-    if (current.committedAt !== null) current = this.commitSnapshot(current);
+    const current = this.recommitAfterEdit(projected);
+    this.notifyMatchFinished(session, current);
     this.emit({ type: 'session_updated', session: current });
     return current;
   }
@@ -1105,16 +1117,12 @@ export class ConnectionManager {
     this.appendEvent(session, 'manual_adjustment', 'playlist mods updated', input);
   }
 
-  /**
-   * Lobby rooms select mappool beatmaps directly. There is no pick/ban flow and
-   * no score to record, so only the room map and the session's current beatmap
-   * change.
-   */
+  /** Referees can select a map directly in lobbies and after the regulation flow. */
   async selectBeatmap(input: { sessionId: string; slotLabel: string }): Promise<MatchSession> {
-    const session = this.requireSession(input.sessionId);
+    let session = this.requireSession(input.sessionId);
     if (!isRoomOpen(session)) throw new Error('the room is no longer active');
-    if (session.matchKind !== 'lobby' && session.status !== 'finished') {
-      throw new Error('direct beatmap selection is only available for lobby fixtures or finished rooms');
+    if (!canSelectBeatmapDirectly(session)) {
+      throw new Error('direct beatmap selection is unavailable during regulation play');
     }
     const tournament = this.tournamentForSession(session);
     if (!tournament) throw new Error('tournament not found');
@@ -1133,6 +1141,13 @@ export class ConnectionManager {
         freestyle: slot.freestyle,
         freemod: slot.freemod,
       });
+      // A score correction can arrive while the room is changing beatmaps.
+      const current = this.requireSession(input.sessionId);
+      if (current.roomId !== session.roomId || current.phase !== session.phase ||
+          !canSelectBeatmapDirectly(current)) {
+        throw new Error('the match changed while selecting the beatmap');
+      }
+      session = current;
     }
 
     const next: MatchSession = {
@@ -1141,7 +1156,21 @@ export class ConnectionManager {
       currentBeatmapId: slot.beatmapId,
       updatedAt: new Date().toISOString(),
     };
+    if (session.matchKind === 'match' && session.status === 'active') {
+      next.phase = 'playing';
+      next.actions = [...session.actions, {
+        id: `${session.id}:action:${session.actions.length + 1}`,
+        kind: 'pick',
+        direct: true,
+        teamId: null,
+        slotLabel: slot.label,
+        beatmapId: slot.beatmapId,
+        byUserId: null,
+        at: next.updatedAt,
+      }];
+    }
     this.persistSession(next);
+    if (next.matchKind !== 'lobby') this.beginScoreRun(next.id);
     this.appendEvent(next, 'beatmap_changed', `selected ${slot.label}`, {
       slotLabel: slot.label,
       beatmapId: slot.beatmapId,
@@ -1314,6 +1343,7 @@ export class ConnectionManager {
     this.snapshots.delete(sessionId);
     this.clearChannel(sessionId);
     this.ircScores.delete(sessionId);
+    this.scoreRuns.delete(sessionId);
     if (this.activeSessionId === sessionId) this.activeSessionId = null;
     this.store.deleteSession(sessionId);
     this.emitState();
@@ -1373,6 +1403,7 @@ export class ConnectionManager {
     });
 
     this.persistSession(next);
+    if (input.kind === 'pick') this.beginScoreRun(next.id);
     this.appendEvent(next, 'action_applied', `${input.kind} ${input.slotLabel} by ${input.teamId}`, {
       kind: input.kind,
       teamId: input.teamId,
@@ -1400,6 +1431,49 @@ export class ConnectionManager {
       beatmap_id: String(beatmapId),
     });
     this.emit({ type: 'session_updated', session: next });
+    return next;
+  }
+
+  private beginScoreRun(sessionId: string, playlistItemId: string | null = null): ScoreRun {
+    const run = { id: randomUUID(), playlistItemId, settled: false };
+    this.scoreRuns.set(sessionId, run);
+    return run;
+  }
+
+  /** Check again after network I/O. A lobby can select its next map while scores load. */
+  private canRecordRun(session: MatchSession, run: ScoreRun): boolean {
+    if (run.settled || this.scoreRuns.get(session.id) !== run) return false;
+    const current = this.store.getSession(session.id);
+    return (
+      !!current &&
+      isRoomOpen(current) &&
+      current.roomId === session.roomId &&
+      current.matchId === session.matchId &&
+      current.results.length === session.results.length &&
+      (session.matchKind === 'lobby' ||
+        (current.currentSlotLabel === session.currentSlotLabel &&
+          current.currentBeatmapId === session.currentBeatmapId))
+    );
+  }
+
+  /** No await between checking the run, saving the result and consuming the run. */
+  private commitScore(session: MatchSession, result: BeatmapResult): MatchSession {
+    const run = this.scoreRuns.get(session.id);
+    if (run?.settled || !isRoomOpen(session)) throw new Error('the game is no longer active');
+    if (
+      session.matchKind !== 'lobby' &&
+      session.currentSlotLabel &&
+      normalizeSlotLabel(session.currentSlotLabel) !== normalizeSlotLabel(result.slotLabel)
+    ) {
+      throw new Error('the active pick has changed');
+    }
+    const next = this.updateSnapshotResult(recordSessionResult(session, result));
+    this.persistSession(next);
+    if (run) run.settled = true;
+    else if (session.currentSlotLabel && session.actions.at(-1)?.kind === 'pick') {
+      // A restored pick can be manually scored before any transport events arrive.
+      this.scoreRuns.set(session.id, { id: result.id, playlistItemId: null, settled: true });
+    }
     return next;
   }
 
@@ -1481,7 +1555,7 @@ export class ConnectionManager {
           });
     const needsReview = evaluation?.needsReview ?? false;
     const result: BeatmapResult = {
-      id: `${input.slotLabel}:${recordedAt}`,
+      id: this.scoreRuns.get(session.id)?.id ?? randomUUID(),
       slotLabel: input.slotLabel,
       beatmapId,
       scores,
@@ -1493,9 +1567,7 @@ export class ConnectionManager {
       needsReview,
     };
 
-    let next = recordSessionResult(session, result);
-    next = this.updateSnapshotResult(next);
-    this.persistSession(next);
+    const next = this.commitScore(session, result);
     this.appendEvent(
       next,
       needsReview ? 'result_needs_review' : 'result_recorded',
@@ -1511,9 +1583,7 @@ export class ConnectionManager {
       slot: input.slotLabel,
       beatmap_id: String(beatmapId),
     });
-    if (next.status === 'finished') {
-      this.runAutomation(tournament, next, 'match_finished');
-    }
+    this.notifyMatchFinished(session, next, tournament);
 
     this.emit({ type: 'session_updated', session: next });
     return next;
@@ -1542,7 +1612,7 @@ export class ConnectionManager {
 
     const recordedAt = new Date().toISOString();
     const result: BeatmapResult = {
-      id: `${input.slotLabel}:${recordedAt}`,
+      id: this.scoreRuns.get(session.id)?.id ?? randomUUID(),
       slotLabel: input.slotLabel,
       beatmapId: slot.beatmapId,
       scores: [],
@@ -1557,9 +1627,7 @@ export class ConnectionManager {
       needsReview: false,
     };
 
-    let next = recordSessionResult(session, result);
-    next = this.updateSnapshotResult(next);
-    this.persistSession(next);
+    const next = this.commitScore(session, result);
     this.appendEvent(
       next,
       'result_skipped',
@@ -1571,9 +1639,7 @@ export class ConnectionManager {
       slot: input.slotLabel,
       beatmap_id: String(slot.beatmapId),
     });
-    if (next.status === 'finished') {
-      this.runAutomation(tournament, next, 'match_finished');
-    }
+    this.notifyMatchFinished(session, next, tournament);
     this.emit({ type: 'session_updated', session: next });
     return next;
   }
@@ -1752,7 +1818,7 @@ export class ConnectionManager {
       match.result.scoreBlue === session.wins.team_two &&
       match.result.activeRoomId === activeRoomId &&
       match.result.roomIds.length === roomIds.length &&
-      match.result.beatmaps.length === beatmaps.length
+      isDeepStrictEqual(match.result.beatmaps, beatmaps)
     ) {
       return session;
     }
@@ -1785,11 +1851,6 @@ export class ConnectionManager {
     return { ...session, configSnapshot: nextSnapshot };
   }
 
-  /**
-   * Replaces this match's result in the stored tournament with the session's
-   * snapshot. Other matches and tournament edits made after the room opened
-   * are preserved.
-   */
   /**
    * Records the session's room in its tournament without touching the score or
    * the map list. Opening a room must not overwrite a stored result.
@@ -1834,21 +1895,29 @@ export class ConnectionManager {
   }
 
   private commitSnapshot(session: MatchSession): MatchSession {
+    if (this.isQuickSession(session)) return session;
     const snapshot = session.configSnapshot;
-    if (!snapshot) return session;
-    const stage = findStageForMatch(snapshot, session.matchId);
-    const match = stage?.matches.find((entry) => entry.id === session.matchId);
-    if (!stage || !match) return session;
+    const match = snapshot && findMatch(snapshot, session.matchId);
+    if (!match) throw new Error('match not found in the session snapshot');
     const target = this.store.getTournament(session.tournamentId);
-    if (!target) {
-      this.log('warn', 'tournament', `could not commit ${session.matchId}: tournament not found`);
-      return session;
-    }
+    if (!target) throw new Error('tournament not found');
     const targetStage = findStageForMatch(target, session.matchId);
     const targetMatch = targetStage?.matches.find((entry) => entry.id === session.matchId);
-    if (!targetStage || !targetMatch) {
-      this.log('warn', 'tournament', `could not commit ${session.matchId}: match not found`);
-      return session;
+    if (!targetStage || !targetMatch) throw new Error('match not found');
+
+    // Opening a room normally saves its link. Only backfill an unlinked room
+    // if the tournament is untouched, so later edits (even removing the last
+    // link) and the referee's active room selection always win.
+    const result: MatchResult = {
+      ...targetMatch.result,
+      scoreRed: match.result.scoreRed,
+      scoreBlue: match.result.scoreBlue,
+      beatmaps: match.result.beatmaps,
+    };
+    const roomId = mplinkRoomId(session.roomId);
+    if (roomId !== null && !result.roomIds.length && target.revision === session.tournamentRevision) {
+      result.roomIds = [roomId];
+      result.activeRoomId = roomId;
     }
     const next: Tournament = {
       ...target,
@@ -1858,32 +1927,40 @@ export class ConnectionManager {
           : {
               ...entry,
               matches: entry.matches.map((fixture) =>
-                fixture.id !== targetMatch.id ? fixture : { ...fixture, result: match.result },
+                fixture.id !== targetMatch.id ? fixture : { ...fixture, result },
               ),
             },
       ),
     };
-    try {
-      this.store.saveTournament(next);
-      this.log(
-        'info',
-        'tournament',
-        `committed ${match.result.scoreRed}-${match.result.scoreBlue} for match ${match.id}`,
-      );
-    } catch (error) {
-      this.log('warn', 'tournament', `could not commit the match result: ${errorMessage(error)}`, errorDetails(error));
-      return session;
-    }
+    this.store.saveTournament(next);
+    this.log(
+      'info',
+      'tournament',
+      `committed ${result.scoreRed}-${result.scoreBlue} for match ${match.id}`,
+    );
     const committed: MatchSession = { ...session, committedAt: new Date().toISOString() };
     this.persistSession(committed);
     this.appendEvent(
       committed,
       'result_committed',
-      `result ${match.result.scoreRed}-${match.result.scoreBlue}`,
-      match.result,
+      `result ${result.scoreRed}-${result.scoreBlue}`,
+      result,
     );
     this.emit({ type: 'tournaments_changed' });
     return committed;
+  }
+
+  /** Undo and adjustments already changed the session. Keep them retryable on failure. */
+  private recommitAfterEdit(session: MatchSession): MatchSession {
+    if (session.committedAt === null) return session;
+    try {
+      return this.commitSnapshot(session);
+    } catch (error) {
+      const pending = { ...session, committedAt: null };
+      this.persistSession(pending);
+      this.emitNotice('warn', `could not commit the match result: ${errorMessage(error)}`);
+      return pending;
+    }
   }
 
   /** Re-syncs a finished session's snapshot into its tournament. */
@@ -1904,8 +1981,10 @@ export class ConnectionManager {
     }
     const next = this.updateSnapshotResult(undoLast(session, new Date().toISOString()));
     this.persistSession(next);
+    const run = this.scoreRuns.get(session.id);
+    if (run) run.settled = true;
     this.appendEvent(next, 'manual_adjustment', 'undo of the last action');
-    const committed = next.committedAt !== null ? this.commitSnapshot(next) : next;
+    const committed = this.recommitAfterEdit(next);
     this.emit({ type: 'session_updated', session: committed });
     return committed;
   }
@@ -2128,6 +2207,7 @@ export class ConnectionManager {
       this.snapshots.delete(sessionId);
       this.clearChannel(sessionId);
       this.ircScores.delete(sessionId);
+      this.scoreRuns.delete(sessionId);
       this.closingSessions.delete(sessionId);
       this.verifyingRooms.delete(sessionId);
       this.discardedSessions.add(sessionId);
@@ -2240,6 +2320,7 @@ export class ConnectionManager {
       case 'match_started': {
         let session = this.findSessionByRoom(kind, event.roomId);
         if (!session) return;
+        this.beginScoreRun(session.id, event.playlistItemId);
         const startSnapshot = this.snapshots.get(session.id);
         if (startSnapshot) {
           session = captureMatchPlayers(session, startSnapshot.players, new Date().toISOString());
@@ -2290,6 +2371,9 @@ export class ConnectionManager {
       case 'match_aborted': {
         const session = this.findSessionByRoom(kind, event.roomId);
         if (session) {
+          const run = this.scoreRuns.get(session.id);
+          if (run) run.settled = true;
+          this.ircScores.delete(session.id);
           this.appendEvent(session, 'match_aborted', 'match aborted');
           this.emitLifecycleChat(session, 'match aborted');
         }
@@ -2383,6 +2467,8 @@ export class ConnectionManager {
       return;
     }
 
+    const run = this.scoreRuns.get(session.id) ?? this.beginScoreRun(session.id);
+    if (!this.canRecordRun(session, run)) return;
     const reported =
       this.ircScores.get(session.id) ?? new Map<string, { score: number; passed: boolean }>();
     const storedScores = this.ircScores.get(session.id);
@@ -2468,6 +2554,7 @@ export class ConnectionManager {
           );
 
     try {
+      if (!this.canRecordRun(session, run)) return;
       let finalScores = scores;
       if (!complete) {
         if (!this.settings.get().autoFetchMplinkScores) {
@@ -2479,7 +2566,8 @@ export class ConnectionManager {
             return;
           }
         } else {
-          const merged = await this.waitForMplinkScores(session, beatmapId, scores);
+          const merged = await this.waitForMplinkScores(session, beatmapId, scores, run);
+          if (!this.canRecordRun(session, run)) return;
           if (merged) {
             finalScores = merged;
           } else if (scores.length === 0) {
@@ -2577,9 +2665,10 @@ export class ConnectionManager {
     session: MatchSession,
     beatmapId: number,
     ircScores: readonly PlayerScore[],
+    run: ScoreRun,
   ): Promise<PlayerScore[] | null> {
     const deadline = Date.now() + 120_000;
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline && this.canRecordRun(session, run)) {
       try {
         const merged = await this.mplinkScores(session, beatmapId, ircScores);
         // A game that already exists on mplink is final: osu! does not rewrite
@@ -2705,12 +2794,14 @@ export class ConnectionManager {
           `Result for ${result.slotLabel} needs review: ${evaluation.reviewReason ?? 'unknown reason'}`,
         );
       }
-      if (current.status !== 'finished' && next.status === 'finished') {
-        this.runAutomation(tournament, next, 'match_finished');
-      }
+      const conflict = correctionConflictMessage(result.slotLabel);
+      if (next.needsReview.includes(conflict)) this.emiteSystemChat(next, conflict);
+      this.notifyMatchFinished(current, next, tournament);
       this.emit({ type: 'session_updated', session: next });
     } catch (error) {
       this.diagnose('warn', 'osu', `mplink correction failed: ${errorMessage(error)}`, errorDetails(error));
+    } finally {
+      this.mplinkCorrections.delete(resultId);
     }
   }
 
@@ -2764,8 +2855,18 @@ export class ConnectionManager {
       }
     }
 
+    // A reconnect may have missed MatchStarted. Use the playlist item as a
+    // fallback, but never assign a late completion to a different active run.
+    let run = this.scoreRuns.get(session.id);
+    if (!run || (run.settled && run.playlistItemId && run.playlistItemId !== playlistItemId)) {
+      run = this.beginScoreRun(session.id, playlistItemId);
+    }
+    run.playlistItemId ??= playlistItemId;
+    if (run.playlistItemId !== playlistItemId || !this.canRecordRun(session, run)) return;
+
     try {
       const scores = await this.fetchScoresWithRetry(roomId, playlistItemId);
+      if (!this.canRecordRun(session, run)) return;
       if (scores.scores.length === 0) {
         this.emiteSystemChat(session, 'no scores were returned yet; record the result manually or retry');
         return;
@@ -2799,6 +2900,7 @@ export class ConnectionManager {
         this.emiteSystemChat(session, 'score pages were truncated; verify the result before continuing');
       }
     } catch (error) {
+      if (!this.canRecordRun(session, run)) return;
       this.emiteSystemChat(session, `automatic result failed: ${errorMessage(error)}`);
       this.appendEvent(session, 'result_needs_review', 'automatic result fetch failed', {
         error: errorMessage(error),
@@ -2875,6 +2977,7 @@ export class ConnectionManager {
   private persistSession(session: MatchSession): void {
     if (this.discardedSessions.has(session.id)) return;
     this.store.saveSession(session);
+    if (!isRoomOpen(session)) this.scoreRuns.delete(session.id);
   }
 
   private appendEvent(
@@ -3518,6 +3621,12 @@ export class ConnectionManager {
       source: 'local',
     };
     this.emit({ type: 'chat_message', message });
+  }
+
+  private notifyMatchFinished(before: MatchSession, after: MatchSession, tournament?: Tournament): void {
+    if (before.status !== 'active' || after.status !== 'finished') return;
+    const config = tournament ?? this.tournamentForSession(after);
+    if (config) this.runAutomation(config, after, 'match_finished');
   }
 
   private runAutomation(

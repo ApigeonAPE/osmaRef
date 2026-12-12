@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
+  canSelectBeatmapDirectly,
   findMatch,
   findSlotByLabel,
   findStageForMatch,
@@ -248,6 +249,15 @@ export function WorkbenchPage({
   const setActivePlaylistHeight = compactMode ? setCompactPlaylistHeight : setPlaylistHeight;
   const playlistCollapsed = activePlaylistHeight <= 0;
 
+  const isQuickRoom = Boolean(
+    session && (session.tournamentId.startsWith('adhoc_') || session.configSnapshot?.id.startsWith('adhoc_')),
+  );
+  const syncable = Boolean(
+    session && !isQuickRoom && session.committedAt === null &&
+      (session.status === 'finished' || (isLobby && session.status === 'closed')),
+  );
+  const directSelection = session && canSelectBeatmapDirectly(session);
+
   // The tournament is only overwritten once the referee confirms it.
   // Only pop up when the viewed session transitions into a syncable state.
   useEffect(() => {
@@ -256,31 +266,24 @@ export function WorkbenchPage({
       setResultOpen(false);
       return;
     }
-    const syncable =
-      session.committedAt === null &&
-      (session.status === 'finished' ||
-        (session.matchKind === 'lobby' && session.status === 'closed'));
     const prev = prevSyncableRef.current;
     prevSyncableRef.current = { id: session.id, syncable };
     if (prev && prev.id === session.id && !prev.syncable && syncable) {
       setResultOpen(true);
-    } else if (!prev || prev.id !== session.id) {
+    } else if (!prev || prev.id !== session.id || !syncable) {
       setResultOpen(false);
     }
-  }, [session]);
+  }, [session, syncable]);
   const tournament = session
     ? session.configSnapshot ?? model.tournaments.find((entry) => entry.id === session.tournamentId) ?? null
     : null;
-  const isQuickRoom = Boolean(
-    session && (session.tournamentId.startsWith('adhoc_') || tournament?.id.startsWith('adhoc_')),
-  );
   const coverTournamentId = tournament && !isQuickRoom ? tournament.id : undefined;
   const match = session && tournament ? findMatch(tournament, session.matchId) ?? null : null;
   const round = session && tournament && match ? findStageForMatch(tournament, match.id) ?? null : null;
   const pool = useMemo(() => (round ? { slots: round.slots } : null), [round]);
   const platform: Platform =
     tournament?.platform ?? (session?.transport === 'referee_hub' ? 'lazer' : 'stable');
-  const pending = session ? session.queue[session.cursor] ?? null : null;
+  const pending = session && !directSelection ? session.queue[session.cursor] ?? null : null;
   const lastAction = session?.actions.at(-1) ?? null;
   const room = session ? model.snapshots[session.id] ?? null : null;
   const hasPlaylistHead = Boolean(session && !isChatOnly && room && roomOpen);
@@ -697,7 +700,7 @@ export function WorkbenchPage({
 
   const applySlot = (slot: MappoolSlot) => {
     if (!session || !isRoomOpen(session) || busyRef.current !== null) return;
-    if (isLobby || session.status === 'finished') {
+    if (directSelection) {
       void run('select', () =>
         window.osmaRef.sessions.selectBeatmap({
           sessionId: session.id,
@@ -1058,11 +1061,6 @@ export function WorkbenchPage({
     });
   }, [pool, poolSearch, resolvedBeatmaps]);
 
-  const actionLabel = pending
-    ? `${t(pending.kind)}`
-    : session?.status === 'finished'
-      ? t('match finished')
-      : t('flow complete');
   const channelLabel = channel === 'irc' ? 'stable' : 'lazer';
 
   return (
@@ -1333,7 +1331,7 @@ export function WorkbenchPage({
               <div className="flat-scoreboard">
                 <div className="score-side left">
                   {pending?.side === 'team_one' ? (
-                    <span className="score-action left">{actionLabel}</span>
+                    <span className="score-action left">{t(pending.kind)}</span>
                   ) : null}
                   <div
                     className={`flat-team red${pending?.side === 'team_one' ? ' active' : ''}`}
@@ -1365,7 +1363,7 @@ export function WorkbenchPage({
                     <strong>{teamName(session.teamTwoId)}</strong>
                   </div>
                   {pending?.side === 'team_two' ? (
-                    <span className="score-action right">{actionLabel}</span>
+                    <span className="score-action right">{t(pending.kind)}</span>
                   ) : null}
                   {session.phase === 'playing' && session.currentSlotLabel ? (
                     <button
@@ -1673,6 +1671,13 @@ export function WorkbenchPage({
                   ) : (
                     <>
                       <div className="panel-scroll">
+                        {session.phase === 'tiebreaker' || session.phase === 'review' ? (
+                          <p className="muted small" role="status">
+                            {session.phase === 'tiebreaker'
+                              ? t('Tied score. Select the tiebreaker.')
+                              : t('Review the scores or select another beatmap.')}
+                          </p>
+                        ) : null}
                 {!pool ? (
                   <p className="muted small">{t('This match has no mappool.')}</p>
                 ) : filteredSlots.length === 0 ? (
@@ -1692,8 +1697,7 @@ export function WorkbenchPage({
                       const actionable =
                         busy === null &&
                         roomOpen &&
-                        (isLobby ||
-                          session.status === 'finished' ||
+                        (directSelection ||
                           (!used &&
                             session.phase !== 'playing' &&
                             Boolean(pending) &&
@@ -1767,6 +1771,11 @@ export function WorkbenchPage({
                       >
                         {t('Teams')}
                       </button>
+                      {syncable ? (
+                        <button type="button" className="primary small" onClick={() => setResultOpen(true)}>
+                          {t('Sync to tournament')}
+                        </button>
+                      ) : null}
                     </div>
                   }
                 >
@@ -1980,10 +1989,7 @@ export function WorkbenchPage({
           }}
         />
       ) : null}
-      {resultOpen &&
-      session &&
-      (session.status === 'finished' ||
-        (session.matchKind === 'lobby' && session.status === 'closed')) ? (
+      {resultOpen && session && syncable ? (
         <MatchResultDialog
           session={session}
           teamOneName={teamName(session.teamOneId)}

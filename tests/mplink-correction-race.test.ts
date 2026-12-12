@@ -112,10 +112,14 @@ it('does not re-run match_finished automation when a match finished during mplin
   }) as { correctIrcResultWithMplink(sessionId: string, resultId: string): Promise<void> };
 
   const pending = manager.correctIrcResultWithMplink('s', 'first');
-  current = { ...current, status: 'finished' };
+  current = {
+    ...current, status: 'finished', phase: 'finished', committedAt: now,
+    wins: { team_one: 3, team_two: 0 },
+  };
   resolveLookup(first.scores.map((score) => ({ ...score, score: 250 })));
   await pending;
 
   expect(current.results[0]?.scores[0]?.score).toBe(250);
+  expect(current).toMatchObject({ status: 'finished', committedAt: null });
   expect(runAutomation).not.toHaveBeenCalled();
 });
