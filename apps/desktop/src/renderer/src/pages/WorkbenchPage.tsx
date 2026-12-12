@@ -1671,13 +1671,6 @@ export function WorkbenchPage({
                   ) : (
                     <>
                       <div className="panel-scroll">
-                        {session.phase === 'tiebreaker' || session.phase === 'review' ? (
-                          <p className="muted small" role="status">
-                            {session.phase === 'tiebreaker'
-                              ? t('Tied score. Select the tiebreaker.')
-                              : t('Review the scores or select another beatmap.')}
-                          </p>
-                        ) : null}
                 {!pool ? (
                   <p className="muted small">{t('This match has no mappool.')}</p>
                 ) : filteredSlots.length === 0 ? (
