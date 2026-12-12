@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { join } from 'node:path';
 import type {
   LobbyLogSession,
@@ -85,30 +86,47 @@ export async function createAppStore(
 ): Promise<AppStore> {
   mkdirSync(dataDir, { recursive: true });
   const maxRuntimeLogs = options.maxRuntimeLogs ?? MAX_RUNTIME_LOGS;
-  try {
-    const module = (await import('node:sqlite')) as unknown as { DatabaseSync: SqliteConstructor };
-    if (typeof module.DatabaseSync === 'function') {
-      const store = new SqliteStore(join(dataDir, 'osmaRef.db'), module.DatabaseSync, maxRuntimeLogs);
-      runMigrations(store);
-      return store;
+  const path = join(dataDir, 'osmaRef.db');
+  if (!isBuiltin('node:sqlite')) {
+    // Never hide an existing database behind a separate, empty snapshot.
+    if (lstatSync(path, { throwIfNoEntry: false })) {
+      throw new Error(`SQLite is unavailable. Open ${path} with a SQLite-enabled build of osmaRef.`);
     }
-  } catch {
-    // fall through to JSON
+    const store = new JsonStore(join(dataDir, 'osmaRef-store.json'), maxRuntimeLogs);
+    runMigrations(store);
+    return store;
   }
-  const store = new JsonStore(join(dataDir, 'osmaRef-store.json'), maxRuntimeLogs);
-  runMigrations(store);
-  return store;
+
+  let db: SqliteDatabase | undefined;
+  try {
+    const { DatabaseSync } = (await import('node:sqlite')) as unknown as { DatabaseSync: SqliteConstructor };
+    db = new DatabaseSync(path);
+    return new SqliteStore(db, maxRuntimeLogs);
+  } catch (error) {
+    // Closing rolls back any uncommitted schema changes and migrations.
+    db?.close();
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Could not open SQLite database ${path}: ${detail}. Back up the data directory before attempting recovery.`,
+      { cause: error },
+    );
+  }
+}
+
+function checkRevision(expected: number, current: number | undefined): void {
+  if (current !== undefined && current !== expected) {
+    throw new Error('Tournament revision conflict: reload the latest tournament and reapply your edits.');
+  }
 }
 
 class SqliteStore implements AppStore {
-  private readonly db: SqliteDatabase;
   private runtimeLogAppends = 0;
 
-  constructor(path: string, ctor: SqliteConstructor, private readonly maxRuntimeLogs: number) {
-    this.db = new ctor(path);
+  constructor(private readonly db: SqliteDatabase, private readonly maxRuntimeLogs: number) {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = OFF;
+      BEGIN IMMEDIATE;
       CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY,
         updated_at TEXT NOT NULL,
@@ -170,8 +188,9 @@ class SqliteStore implements AppStore {
     }
     ensureMatchSourceColumn(this.db);
     ensureTournamentTracingColumn(this.db);
-    this.db.exec('PRAGMA foreign_keys = ON;');
     this.pruneRuntimeLogs();
+    runMigrations(this);
+    this.db.exec('COMMIT; PRAGMA foreign_keys = ON;');
   }
 
   listTournaments(): Tournament[] {
@@ -204,6 +223,10 @@ class SqliteStore implements AppStore {
     }
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const current = this.db
+        .prepare('SELECT revision FROM tournaments WHERE id = ?')
+        .get(validated.data.id);
+      checkRevision(tournament.revision, current ? Number(current['revision']) : undefined);
       // The cascade removes every child row; configuration writes are rare, so
       // rewriting the whole document is cheaper than diffing each table.
       this.db.prepare('DELETE FROM tournaments WHERE id = ?').run(validated.data.id);
@@ -1361,11 +1384,11 @@ export class JsonStore implements AppStore {
   }
 
   listTournaments(): Tournament[] {
-    return [...this.state.tournaments].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return structuredClone(this.state.tournaments).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   getTournament(id: string): Tournament | null {
-    return this.state.tournaments.find((tournament) => tournament.id === id) ?? null;
+    return structuredClone(this.state.tournaments.find((tournament) => tournament.id === id) ?? null);
   }
 
   saveTournament(tournament: Tournament): Tournament {
@@ -1379,10 +1402,14 @@ export class JsonStore implements AppStore {
       throw new Error('tournament is invalid');
     }
     const index = this.state.tournaments.findIndex((entry) => entry.id === validated.data.id);
-    if (index === -1) this.state.tournaments.push(validated.data);
-    else this.state.tournaments[index] = validated.data;
-    this.scheduleSave();
-    return validated.data;
+    checkRevision(tournament.revision, this.state.tournaments[index]?.revision);
+    // Publish the new revision only after the atomic write succeeds.
+    const tournaments = [...this.state.tournaments];
+    if (index === -1) tournaments.push(validated.data);
+    else tournaments[index] = validated.data;
+    this.flush({ ...this.state, tournaments });
+    this.state.tournaments = tournaments;
+    return structuredClone(validated.data);
   }
 
   deleteTournament(id: string): void {
@@ -1576,9 +1603,9 @@ export class JsonStore implements AppStore {
     this.timer.unref?.();
   }
 
-  private flush(): void {
+  private flush(snapshot = this.state): void {
     const temporary = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(temporary, JSON.stringify(this.state), 'utf8');
+    writeFileSync(temporary, JSON.stringify(snapshot), 'utf8');
     renameSync(temporary, this.file);
   }
 }
