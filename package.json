@@ -1,10 +1,6 @@
 {
   "name": "osmaref",
-  "version": "0.6.1",
   "private": true,
-  "description": "osu! referee client",
-  "license": "MIT",
-  "author": "A-pigeon",
   "type": "commonjs",
   "workspaces": [
     "apps/desktop"
@@ -22,8 +18,9 @@
     "gen:palette": "tsx scripts/gen-palette.ts",
     "check:palette": "tsx scripts/gen-palette.ts --check",
     "lint:styles": "node scripts/check-theme-tokens.mjs",
-    "package": "npm run package -w @osmaref/desktop",
-    "package:mac": "npm run package:mac -w @osmaref/desktop --"
+    "package:zip": "npm run package:zip -w @osmaref/desktop --",
+    "package:nsis": "npm run package:nsis -w @osmaref/desktop --",
+    "package:dmg": "npm run package:dmg -w @osmaref/desktop --"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.11",

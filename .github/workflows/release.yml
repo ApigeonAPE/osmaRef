@@ -1,4 +1,5 @@
 name: Release
+run-name: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-') && 'Release:preview' || 'Release' }}
 
 on:
   push:
