@@ -285,7 +285,9 @@ export function TournamentsPage() {
       }
       toast.success(t('saved as revision {revision}', { revision: saved.revision }));
     } catch (cause) {
-      toast.error(errorText(cause));
+      toast.error(t(errorText(cause)));
+      // Keep the dirty draft, but make the latest revision available when reopened.
+      void model.refreshTournaments().catch(() => undefined);
     } finally {
       setBusy(false);
     }

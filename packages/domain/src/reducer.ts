@@ -1,5 +1,6 @@
 import {
   MatchSessionSchema,
+  isRoomOpen,
   normalizeSlotLabel,
   requiredWins,
   type BeatmapResult,
@@ -10,7 +11,7 @@ import {
   type PendingAction,
   type RoomPlayer,
 } from '@osmaref/contracts';
-import { buildActionQueue, oppositeSide, sideOfTeam } from './flow';
+import { buildActionQueue, oppositeSide, phaseFirstSide, sideOfTeam } from './flow';
 
 export type DomainErrorCode =
   | 'SESSION_NOT_ACTIVE'
@@ -181,6 +182,7 @@ export function recordResult(
     return MatchSessionSchema.parse({
       ...session,
       results: [...session.results, result],
+      committedAt: null,
       updatedAt: at,
       phase: keepsCurrent ? session.phase : session.phase === 'playing' ? 'lobby' : session.phase,
       currentSlotLabel: keepsCurrent ? session.currentSlotLabel : null,
@@ -194,6 +196,7 @@ export function recordResult(
   const next: MatchSession = {
     ...session,
     results: [...session.results, result],
+    committedAt: null,
     updatedAt: at,
     wins: {
       team_one: session.wins.team_one + (result.winner === 'team_one' ? 1 : 0),
@@ -206,37 +209,36 @@ export function recordResult(
       : session.needsReview,
   };
 
-  const target = requiredWins(session.bestOf);
+  return resolveOutcome(next, true);
+}
+
+const INCOMPLETE_FLOW = 'flow ended before a team reached the required wins';
+
+/** Decide the outcome from the score, even when the scheduled picks have run out. */
+function resolveOutcome(next: MatchSession, grantTriggers: boolean): MatchSession {
+  const target = requiredWins(next.bestOf);
+  next.needsReview = next.needsReview.filter((reason) => reason !== INCOMPLETE_FLOW);
   if (next.wins.team_one >= target || next.wins.team_two >= target) {
     next.status = 'finished';
     next.phase = 'finished';
-    return MatchSessionSchema.parse(next);
+  } else {
+    next.status = 'active';
+    if (grantTriggers) {
+      const triggered = applyScoreTriggers(next);
+      next.queue = triggered.queue;
+      next.triggerCounts = triggered.counts;
+    }
+    next.phase = next.currentSlotLabel ? 'playing' : nextPhase(next);
+    if (next.phase === 'review') next.needsReview.push(INCOMPLETE_FLOW);
   }
-
-  // Score-based triggers add extra actions before the remaining queue.
-  const triggered = applyScoreTriggers(next);
-  next.queue = triggered.queue;
-  next.triggerCounts = triggered.counts;
-
-  const pending = next.queue[next.cursor] ?? null;
-  if (!pending) {
-    next.status = 'finished';
-    next.phase = 'finished';
-    next.needsReview = [
-      ...new Set([...next.needsReview, 'flow ended before a team reached the required wins']),
-    ];
-    return MatchSessionSchema.parse(next);
-  }
-
-  next.phase = pending.kind;
   return MatchSessionSchema.parse(next);
 }
 
-/**
- * Replaces one already-recorded result (mplink correction) and recomputes the
- * totals. Queue, cursor and phase are left untouched: the correction must not
- * consume or grant actions a second time.
- */
+export function correctionConflictMessage(slotLabel: string): string {
+  return `${slotLabel}: winner changed after subsequent actions. Please review the match.`;
+}
+
+/** Amend a result without replaying actions the referee has already taken. */
 export function amendResult(
   session: MatchSession,
   resultId: string,
@@ -276,13 +278,26 @@ export function amendResult(
     ];
   }
 
-  return MatchSessionSchema.parse({
-    ...session,
-    results,
-    wins,
-    needsReview,
-    updatedAt: at,
-  });
+  // A correction can arrive after the referee synced the original result.
+  const next = { ...session, results, wins, needsReview, committedAt: null, updatedAt: at };
+  if (session.matchKind === 'lobby' || !isRoomOpen(session)) {
+    return MatchSessionSchema.parse(next);
+  }
+
+  const winnerChanged = previous.winner !== result.winner;
+  const lastAction = session.actions.at(-1);
+  const hasLaterPlay =
+    index < session.results.length - 1 ||
+    session.currentSlotLabel !== null ||
+    (lastAction && lastAction.kind !== 'pick');
+  if (winnerChanged && hasLaterPlay) {
+    next.needsReview.push(correctionConflictMessage(result.slotLabel));
+  } else if (winnerChanged) {
+    const revoked = revokeResultTriggers(next, previous.id);
+    next.queue = revoked.queue;
+    next.triggerCounts = revoked.counts;
+  }
+  return resolveOutcome(next, winnerChanged && !hasLaterPlay);
 }
 
 export function undoLast(session: MatchSession, at: string): MatchSession {
@@ -291,22 +306,20 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
     throw new DomainError('NO_ACTION_TO_UNDO', 'there is no action to undo');
   }
 
+  let removedResultId: string | undefined;
   let results = session.results;
-  let wins = { ...session.wins };
+  const wins = { ...session.wins };
   let needsReview = [...session.needsReview];
 
-  if (last.kind === 'pick') {
+  // A direct replay can have the same label as the previous, scored map.
+  if (last.kind === 'pick' && session.currentSlotLabel === null) {
     const result = results[results.length - 1];
     if (result && normalize(result.slotLabel) === normalize(last.slotLabel ?? '')) {
+      removedResultId = result.id;
       results = results.slice(0, -1);
       needsReview = needsReview.filter((entry) => !entry.startsWith(`${result.slotLabel}:`));
-      if (result.winner === 'team_one') wins.team_one -= 1;
-      if (result.winner === 'team_two') wins.team_two -= 1;
-      if (result.needsReview) {
-        needsReview = [
-          ...new Set([...needsReview, `${result.slotLabel}: score needs review`]),
-        ];
-      }
+      // A manual adjustment may already have removed this win.
+      if (result.winner) wins[result.winner] = Math.max(0, wins[result.winner] - 1);
     }
   }
 
@@ -317,7 +330,7 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
   const next: MatchSession = {
     ...session,
     actions: session.actions.slice(0, -1),
-    cursor: Math.max(0, session.cursor - 1),
+    cursor: last.direct ? session.cursor : Math.max(0, session.cursor - 1),
     results,
     wins,
     needsReview,
@@ -326,8 +339,13 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
     currentBeatmapId: null,
     updatedAt: at,
   };
+  if (removedResultId) {
+    const triggered = revokeResultTriggers(next, removedResultId);
+    next.queue = triggered.queue;
+    next.triggerCounts = triggered.counts;
+  }
+  if (status === 'active' && next.matchKind === 'match') return resolveOutcome(next, false);
   if (status === 'active') next.phase = nextPhase(next);
-  next.triggerCounts = recomputeTriggerCounts(next);
   return MatchSessionSchema.parse(next);
 }
 
@@ -361,6 +379,7 @@ function applyScoreTriggers(session: MatchSession): {
         granted.push({
           id: `${session.id}:trigger:${trigger.id}:${round}:${index}`,
           stepId: `trigger:${trigger.id}`,
+          grantedByResultId: session.results.at(-1)!.id,
           kind: trigger.action,
           side,
           index,
@@ -377,18 +396,30 @@ function applyScoreTriggers(session: MatchSession): {
   return { queue, counts };
 }
 
-/** Keeps undo consistent with trigger actions that still exist. */
-function recomputeTriggerCounts(session: MatchSession): Record<string, number> {
+/**
+ * The queue retains consumed actions, so only remove pending grants. For older
+ * sessions without result IDs, compare the grant round to the corrected score.
+ */
+function revokeResultTriggers(session: MatchSession, resultId: string) {
   const counts: Record<string, number> = {};
-  const all = [...session.actions.map((action) => action.id), ...session.queue.map((entry) => entry.id)];
-  for (const id of all) {
-    const match = /:trigger:([^:]+):(\d+):\d+$/.exec(id);
-    if (!match) continue;
-    const triggerId = match[1]!;
-    const round = Number(match[2]) + 1;
-    counts[triggerId] = Math.max(counts[triggerId] ?? 0, round);
-  }
-  return counts;
+  const queue = session.queue.filter((entry, position) => {
+    if (!entry.id.startsWith(`${session.id}:trigger:`)) return true;
+    const triggerId = entry.stepId.slice('trigger:'.length);
+    const round = Number(entry.id.split(':').at(-2));
+    if (position >= session.cursor) {
+      if (entry.grantedByResultId === resultId) return false;
+      if (!entry.grantedByResultId) {
+        const trigger = session.flowTriggers.find((item) => item.id === triggerId);
+        if (trigger) {
+          const threshold = trigger.threshold + round * (trigger.repeatEvery ?? 0);
+          if (session.wins[trigger.subject] < threshold) return false;
+        }
+      }
+    }
+    counts[triggerId] = Math.max(counts[triggerId] ?? 0, round + 1);
+    return true;
+  });
+  return { queue, counts };
 }
 
 /** Manual score correction from the scoreboard (arrow keys/buttons). */
@@ -400,17 +431,13 @@ export function adjustWins(
 ): MatchSession {
   const wins = { ...session.wins };
   wins[side] = Math.max(0, Math.min(31, wins[side] + delta));
-  return MatchSessionSchema.parse({
-    ...session,
-    wins,
-    updatedAt: at,
-  });
+  const next = { ...session, wins, updatedAt: at };
+  return session.matchKind === 'match' && isRoomOpen(session)
+    ? resolveOutcome(next, false)
+    : MatchSessionSchema.parse(next);
 }
 
-/**
- * Assigns the first team of each flow step. Actions inside a step alternate
- * between the two teams starting from the selected one.
- */
+/** Reassign remaining phase actions without changing history or score grants. */
 export function setFirstTeams(
   session: MatchSession,
   assignments: { stepId: string; teamId: string }[],
@@ -423,22 +450,20 @@ export function setFirstTeams(
     firstByStep.set(assignment.stepId, assignment.teamId);
   }
 
-  const positions = new Map<string, number>();
-  const queue = session.queue.map((action) => {
+  let complete = true;
+  const queue = session.queue.map((action, position) => {
+    if (position < session.cursor) return action;
+    const firstSide = phaseFirstSide(action, session);
+    if (!firstSide) return action;
     const first = firstByStep.get(action.stepId);
-    if (!first) return action;
-    const position = positions.get(action.stepId) ?? 0;
-    positions.set(action.stepId, position + 1);
-    const firstSide = first === session.teamOneId ? 'team_one' : 'team_two';
-    const otherSide = firstSide === 'team_one' ? 'team_two' : 'team_one';
-    return {
-      ...action,
-      side: position % 2 === 0 ? firstSide : otherSide,
-    };
+    if (!first) {
+      complete = false;
+      return action;
+    }
+    return first === sideOfTeam(firstSide, session.teamOneId, session.teamTwoId)
+      ? action
+      : { ...action, side: oppositeSide(action.side) };
   });
-
-  const stepIds = new Set(session.queue.map((action) => action.stepId));
-  const complete = [...stepIds].every((stepId) => firstByStep.has(stepId));
 
   return MatchSessionSchema.parse({
     ...session,
@@ -478,8 +503,7 @@ export function reopenRoomSession(session: MatchSession, at: string): MatchSessi
   return MatchSessionSchema.parse({
     ...session,
     status: 'active',
-    phase:
-      session.matchKind === 'lobby' ? 'lobby' : (session.queue[session.cursor]?.kind ?? 'pick'),
+    phase: session.matchKind === 'lobby' ? 'lobby' : nextPhase({ ...session, status: 'active' }),
     closedAt: null,
     updatedAt: at,
   });
@@ -541,10 +565,14 @@ export function nextPhase(session: MatchSession): MatchSession['phase'] {
   if (session.status === 'finished') return 'finished';
   if (session.status === 'aborted') return 'aborted';
   const pending: PendingAction | null = session.queue[session.cursor] ?? null;
-  if (!pending) {
-    return 'finished';
-  }
-  return pending.kind;
+  if (pending) return pending.kind;
+
+  const matchPoint = requiredWins(session.bestOf) - 1;
+  return session.wins.team_one === matchPoint &&
+    session.wins.team_two === matchPoint &&
+    !session.results.some((entry) => !entry.winner || entry.needsReview)
+    ? 'tiebreaker'
+    : 'review';
 }
 
 function normalize(value: string): string {

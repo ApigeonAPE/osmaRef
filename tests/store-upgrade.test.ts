@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,6 +20,37 @@ afterEach(() => {
 });
 
 describe('store data upgrade', () => {
+  it('reports an unreadable database without replacing it or creating a JSON store', async () => {
+    const dir = tempDir();
+    const path = join(dir, 'osmaRef.db');
+    writeFileSync(path, 'unreadable SQLite fixture');
+    await expect(createAppStore(dir)).rejects.toThrow(path);
+    expect(readFileSync(path, 'utf8')).toBe('unreadable SQLite fixture');
+    expect(existsSync(join(dir, 'osmaRef-store.json'))).toBe(false);
+  });
+
+  it('rolls back an upgrade if a migration fails', async () => {
+    const dir = tempDir();
+    const first = await createAppStore(dir);
+    first.saveTournament(createEmptyTournament('Preserved'));
+    first.close();
+
+    const path = join(dir, 'osmaRef.db');
+    const db = new DatabaseSync(path);
+    db.exec('PRAGMA user_version = 2; DROP TABLE migrations; CREATE TABLE migrations (invalid TEXT);');
+    db.close();
+
+    await expect(createAppStore(dir)).rejects.toThrow(path);
+    expect(existsSync(join(dir, 'osmaRef-store.json'))).toBe(false);
+    const check = new DatabaseSync(path);
+    try {
+      expect(check.prepare('PRAGMA user_version').get()?.['user_version']).toBe(2);
+      expect(check.prepare('SELECT name FROM tournaments').get()?.['name']).toBe('Preserved');
+    } finally {
+      check.close();
+    }
+  });
+
   it('clears old tournaments and sessions but keeps runtime logs', async () => {
     const dir = tempDir();
     const first = await createAppStore(dir);

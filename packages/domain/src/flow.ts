@@ -1,4 +1,4 @@
-import type { MatchFlow, PendingAction, TeamSide } from '@osmaref/contracts';
+import type { MatchFlow, MatchSession, PendingAction, TeamSide } from '@osmaref/contracts';
 
 /**
  * Expands a phase-based flow into a flat action queue.
@@ -62,4 +62,15 @@ export function sideOfTeam(side: TeamSide, teamOneId: string, teamTwoId: string)
 
 export function oppositeSide(side: TeamSide): TeamSide {
   return side === 'team_one' ? 'team_two' : 'team_one';
+}
+
+/** Queue IDs retain the original phase side even after first-team changes. */
+export function phaseFirstSide(
+  action: PendingAction,
+  session: MatchSession,
+): TeamSide | null {
+  if (action.grantedByResultId || action.id.startsWith(`${session.id}:trigger:`)) return null;
+  return action.id === `${action.stepId}:${session.teamTwoId}:${action.index}`
+    ? oppositeSide(action.side)
+    : action.side;
 }

@@ -264,6 +264,7 @@ export function registerIpc(ctx: IpcContext): void {
   );
   handle(IPC.sessionsSyncMatch, async (sessionId) => {
     const session = await ctx.connections.syncMatch(String(sessionId));
+    if (session.committedAt === null) return session;
     void ctx.mayumiSync
       .pushSession(session)
       .then((result) => {

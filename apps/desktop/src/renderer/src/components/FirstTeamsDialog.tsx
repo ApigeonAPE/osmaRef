@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { MatchSession } from '@osmaref/contracts';
+import { phaseFirstSide } from '@osmaref/domain';
 import { useI18n } from '../i18n';
 import { errorText } from '../errors';
 import { Modal } from '../ui';
@@ -16,17 +17,19 @@ export function FirstTeamsDialog({
   const { t } = useI18n();
   const steps = useMemo(() => {
     const rows: { stepId: string; kind: string; firstTeamId: string }[] = [];
-    for (const action of session.queue) {
+    for (const action of session.queue.slice(session.cursor)) {
+      const firstSide = phaseFirstSide(action, session);
+      if (!firstSide) continue;
       if (rows.some((row) => row.stepId === action.stepId)) continue;
       rows.push({
         stepId: action.stepId,
         kind: action.kind,
         firstTeamId:
-          action.side === 'team_two' ? session.teamTwoId : session.teamOneId,
+          firstSide === 'team_two' ? session.teamTwoId : session.teamOneId,
       });
     }
     return rows;
-  }, [session.queue, session.teamOneId, session.teamTwoId]);
+  }, [session]);
 
   const [selection, setSelection] = useState<Record<string, string>>(() =>
     Object.fromEntries(steps.map((step) => [step.stepId, step.firstTeamId])),

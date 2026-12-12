@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import {
   emptyAutomationMessages,
   type Tournament,
 } from '@osmaref/contracts';
-import { createAppStore, type AppStore } from '../apps/desktop/src/main/store';
+import { createAppStore, JsonStore, type AppStore } from '../apps/desktop/src/main/store';
 
 const dirs: string[] = [];
 const stores: AppStore[] = [];
@@ -191,6 +191,42 @@ function richTournament(): Tournament {
     ],
   };
 }
+
+describe('tournament revisions', () => {
+  it.each(['SQLite', 'JSON'])('rejects a stale %s draft without losing newer links', async (backend) => {
+    const instance = backend === 'SQLite'
+      ? await createAppStore(tempDir())
+      : new JsonStore(join(tempDir(), 'store.json'), 10);
+    stores.push(instance);
+    const draft = instance.saveTournament(richTournament());
+    const current = instance.getTournament(draft.id)!;
+    current.stages[0]!.matches[0]!.result.roomIds.push(7003);
+    expect(instance.getTournament(draft.id)).toEqual(draft);
+    const saved = instance.saveTournament(current);
+
+    draft.name = 'Stale edit';
+    expect(() => instance.saveTournament(draft)).toThrow(/revision conflict/i);
+    expect(instance.getTournament(draft.id)).toEqual(saved);
+    expect(saved.stages[0]!.matches[0]!.result.roomIds).toContain(7003);
+    expect(instance.saveTournament(saved).revision).toBe(saved.revision + 1);
+  });
+
+  it('keeps the previous JSON revision when a write fails and permits a retry', () => {
+    const file = join(tempDir(), 'store.json');
+    const instance = new JsonStore(file, 10);
+    stores.push(instance);
+    const draft = instance.saveTournament(richTournament());
+    const temporary = `${file}.${process.pid}.tmp`;
+    mkdirSync(temporary);
+    try {
+      expect(() => instance.saveTournament({ ...draft, name: 'Edit' })).toThrow();
+      expect(instance.getTournament(draft.id)).toEqual(draft);
+    } finally {
+      rmSync(temporary, { recursive: true });
+    }
+    expect(instance.saveTournament({ ...draft, name: 'Edit' }).name).toBe('Edit');
+  });
+});
 
 describe('structured tournament storage', () => {
   it('round-trips a complete tournament through relational tables', async () => {
