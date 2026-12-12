@@ -224,6 +224,41 @@ describe('match state machine', () => {
     expect(next.wins).toEqual({ team_one: 0, team_two: 1 });
   });
 
+  it('finishes and resumes a BO5 when the third result changes winner', () => {
+    const one = recordResult(session(5), result('team_one', 'NM1', 1));
+    const two = recordResult(one, result('team_one', 'NM2', 2));
+    const third = result('team_two', 'NM3', 3);
+    const active = recordResult(two, third);
+    const corrected = amendResult(active, third.id, result('team_one', 'NM3', 3));
+    expect(corrected).toMatchObject({
+      status: 'finished', phase: 'finished', wins: { team_one: 3, team_two: 0 },
+    });
+    expect(amendResult(corrected, third.id, third)).toEqual(active);
+
+    for (const state of [active, corrected]) {
+      const closed = closeRoomSession(state, at(4));
+      const changed = amendResult(closed, third.id, state === active ? corrected.results[2]! : third);
+      expect(changed).toMatchObject({
+        status: closed.status, phase: closed.phase, closedAt: at(4),
+      });
+    }
+  });
+
+  it('preserves subsequent picks and results and flags a changed winner for review', () => {
+    const first = result('team_one', 'NM1', 1);
+    const second = result('team_two', 'NM2', 2);
+    const state = recordResult(recordResult(session(5), first), second);
+    const playing = MatchSessionSchema.parse({
+      ...state, phase: 'playing', currentSlotLabel: 'NM3', currentBeatmapId: 103,
+    });
+    const changed = amendResult(playing, first.id, result('team_two', 'NM1', 1));
+    expect(changed.results[1]).toEqual(second);
+    expect(changed).toMatchObject({
+      phase: 'playing', currentSlotLabel: 'NM3', currentBeatmapId: 103, queue: state.queue,
+    });
+    expect(changed.needsReview.join(' ')).toMatch(/NM1: winner changed/);
+  });
+
   it('rejects amending a result that was never recorded', () => {
     expect(() => amendResult(session(), 'missing', result('team_one', 'NM1', 1))).toThrowError(
       DomainError,
@@ -394,7 +429,7 @@ describe('match state machine', () => {
     });
     state = recordResult(state, result('team_two', 'NM2', 6));
     expect(state.wins).toEqual({ team_one: 1, team_two: 1 });
-    expect(state.needsReview).toContain('flow ended before a team reached the required wins');
+    expect(state).toMatchObject({ status: 'active', phase: 'tiebreaker', needsReview: [] });
   });
 
   it('requires a result before the next action', () => {
@@ -546,6 +581,9 @@ describe('match state machine', () => {
     state = recordResult(state, result('team_one', 'NM1', 4));
     expect(state.wins.team_one).toBe(1);
 
+    const adjusted = adjustWins(state, 'team_one', -1, at(5));
+    expect(undoLast(adjusted, at(6)).wins.team_one).toBe(0);
+
     state = undoLast(state, at(5));
     expect(state.wins).toEqual({ team_one: 0, team_two: 0 });
     expect(state.results).toHaveLength(0);
@@ -634,8 +672,10 @@ describe('match state machine', () => {
       winner: null,
       teamMapScores: { team_one: 0, team_two: 0 },
     });
-    expect(state.status).toBe('finished');
+    expect(state).toMatchObject({ status: 'active', phase: 'review' });
     expect(state.needsReview.join(' ')).toMatch(/flow ended/);
+    state = recordResult(state, result('team_one', 'TB', 5));
+    expect(state).toMatchObject({ status: 'finished', phase: 'finished', needsReview: [] });
   });
 });
 

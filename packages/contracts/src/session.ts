@@ -22,6 +22,8 @@ export const MatchPhaseSchema = z.enum([
   'protect',
   'ban',
   'pick',
+  'tiebreaker',
+  'review',
   'playing',
   'finished',
   'aborted',
@@ -34,6 +36,8 @@ export type ActionKind = z.infer<typeof ActionKindSchema>;
 export const PendingActionSchema = z.object({
   id: z.string().min(1),
   stepId: z.string().min(1),
+  /** Result that granted this bonus action. Absent in older sessions. */
+  grantedByResultId: z.string().min(1).optional(),
   kind: z.enum(['protect', 'ban', 'pick']),
   side: TeamSideSchema,
   index: z.number().int().min(1),
@@ -87,6 +91,8 @@ export type BeatmapResult = z.infer<typeof BeatmapResultSchema>;
 export const MatchActionSchema = z.object({
   id: z.string().min(1),
   kind: ActionKindSchema,
+  /** Referee selection after regulation, without consuming a queue entry. */
+  direct: z.boolean().optional(),
   teamId: z.string().min(1).nullable().default(null),
   slotLabel: z.string().min(1).nullable().default(null),
   beatmapId: z.number().int().positive().nullable().default(null),
@@ -159,6 +165,15 @@ export function isRoomOpen(
 ): boolean {
   if (!session) return false;
   return (session.status === 'active' || session.status === 'finished') && session.closedAt === null;
+}
+
+export function canSelectBeatmapDirectly(session: MatchSession): boolean {
+  return isRoomOpen(session) && (
+    session.matchKind === 'lobby' ||
+    session.status === 'finished' ||
+    session.phase === 'tiebreaker' ||
+    session.phase === 'review'
+  );
 }
 
 export const SessionEventCategorySchema = z.enum(['operation', 'message', 'chat', 'game']);
