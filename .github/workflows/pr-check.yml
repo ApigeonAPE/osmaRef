@@ -1,0 +1,91 @@
+name: PR Check
+run-name: ${{ github.event.pull_request.title && 'PR Check:' || '' }}${{ github.event.pull_request.title }}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Typecheck & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+  secret-scan:
+    name: Secret & Sensitive File Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check for sensitive files
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          failed=0
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            base="${file##*/}"
+            case "$base" in
+              .env.example|.env.sample|.env.template)
+                continue
+                ;;
+              .env|.env.*|*.pem|*.key|*.p12|*.pfx|id_rsa|id_ed25519)
+                echo "::error file=${file}::Sensitive file must not be committed: ${file}"
+                failed=1
+                ;;
+            esac
+          done < <(git diff --name-only --diff-filter=ACMR "${BASE_SHA}...${HEAD_SHA}")
+          exit "$failed"
+
+      - name: Scan PR commits with Gitleaks
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          set -euo pipefail
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          checksums="gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          base_url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+
+          curl -fsSL -o "${tmpdir}/${archive}" "${base_url}/${archive}"
+          curl -fsSL -o "${tmpdir}/${checksums}" "${base_url}/${checksums}"
+          (cd "$tmpdir" && grep "${archive}" "${checksums}" | sha256sum --check)
+          tar -xzf "${tmpdir}/${archive}" -C "$tmpdir" gitleaks
+
+          "${tmpdir}/gitleaks" git \
+            --log-opts="${BASE_SHA}..${HEAD_SHA}" \
+            --redact \
+            --verbose \
+            --exit-code 1

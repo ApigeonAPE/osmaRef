@@ -184,8 +184,42 @@ describe('skipping a beatmap score', () => {
       expect(finished.status).toBe('finished');
       expect(finishes()).toHaveLength(1);
       await manager.selectBeatmap({ sessionId, slotLabel: 'NM1' });
-      await manager.skipScore({ sessionId, slotLabel: 'NM1', winner: 'team_two' });
+      await manager.selectBeatmap({ sessionId, slotLabel: 'NM2' });
+      const undoneSelection = await manager.undo(sessionId);
+      expect(undoneSelection).toMatchObject({
+        status: 'finished',
+        cursor: finished.cursor,
+        results: finished.results,
+        actions: finished.actions,
+        wins: finished.wins,
+        currentSlotLabel: null,
+      });
+
+      await manager.selectBeatmap({ sessionId, slotLabel: 'NM1' });
+      const extraScored = await manager.skipScore({ sessionId, slotLabel: 'NM1', winner: 'team_two' });
       expect(finishes()).toHaveLength(1);
+      expect(extraScored.results).toHaveLength(finished.results.length + 1);
+      const undoneExtra = await manager.undo(sessionId);
+      expect(undoneExtra).toMatchObject({
+        status: 'finished',
+        cursor: finished.cursor,
+        results: finished.results,
+        actions: finished.actions,
+        wins: finished.wins,
+      });
+
+      await manager.selectBeatmap({ sessionId, slotLabel: 'NM1' });
+      const reopened = await manager.adjustScore({ sessionId, side: 'team_two', delta: -1 });
+      expect(reopened).toMatchObject({ status: 'active', phase: 'playing', currentSlotLabel: 'NM1' });
+      const backToTiebreaker = await manager.undo(sessionId);
+      expect(backToTiebreaker).toMatchObject({
+        status: 'active',
+        phase: 'tiebreaker',
+        cursor: finished.cursor,
+        results: finished.results,
+        actions: finished.actions,
+        currentSlotLabel: null,
+      });
 
       store.saveSession(finished);
       const undone = await manager.undo(sessionId);

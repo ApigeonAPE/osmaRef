@@ -30,6 +30,7 @@ import {
   type LogLevel,
   type LogScope,
   type Match,
+  type MatchAction,
   type MatchFlow,
   type MatchResult,
   type MatchRoomLinkInput,
@@ -1156,9 +1157,8 @@ export class ConnectionManager {
       currentBeatmapId: slot.beatmapId,
       updatedAt: new Date().toISOString(),
     };
-    if (session.matchKind === 'match' && session.status === 'active') {
-      next.phase = 'playing';
-      next.actions = [...session.actions, {
+    if (session.matchKind === 'match') {
+      const action: MatchAction = {
         id: `${session.id}:action:${session.actions.length + 1}`,
         kind: 'pick',
         direct: true,
@@ -1167,7 +1167,19 @@ export class ConnectionManager {
         beatmapId: slot.beatmapId,
         byUserId: null,
         at: next.updatedAt,
-      }];
+      };
+      const last = session.actions.at(-1);
+      const replacingPendingDirect =
+        session.currentSlotLabel !== null &&
+        Boolean(last?.direct) &&
+        last?.kind === 'pick' &&
+        normalizeSlotLabel(last.slotLabel ?? '') === normalizeSlotLabel(session.currentSlotLabel);
+      next.actions = replacingPendingDirect
+        ? [...session.actions.slice(0, -1), { ...action, id: last!.id }]
+        : [...session.actions, action];
+      if (session.status === 'active') {
+        next.phase = 'playing';
+      }
     }
     this.persistSession(next);
     if (next.matchKind !== 'lobby') this.beginScoreRun(next.id);

@@ -291,7 +291,9 @@ export function amendResult(
     session.currentSlotLabel !== null ||
     (lastAction && lastAction.kind !== 'pick');
   if (winnerChanged && hasLaterPlay) {
-    next.needsReview.push(correctionConflictMessage(result.slotLabel));
+    next.needsReview = [
+      ...new Set([...next.needsReview, correctionConflictMessage(result.slotLabel)]),
+    ];
   } else if (winnerChanged) {
     const revoked = revokeResultTriggers(next, previous.id);
     next.queue = revoked.queue;
@@ -312,7 +314,10 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
   let needsReview = [...session.needsReview];
 
   // A direct replay can have the same label as the previous, scored map.
-  if (last.kind === 'pick' && session.currentSlotLabel === null) {
+  const isPendingPick =
+    session.currentSlotLabel !== null &&
+    normalize(session.currentSlotLabel) === normalize(last.slotLabel ?? '');
+  if (last.kind === 'pick' && !isPendingPick) {
     const result = results[results.length - 1];
     if (result && normalize(result.slotLabel) === normalize(last.slotLabel ?? '')) {
       removedResultId = result.id;

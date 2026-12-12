@@ -1,6 +1,6 @@
 {
   "name": "@osmaref/desktop",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "description": "osu! referee client",
   "author": "A-pigeon",
@@ -11,11 +11,9 @@
     "dev:install": "node scripts/dev-install.mjs",
     "build": "tsx ../../scripts/gen-palette.ts --check && electron-vite build && node scripts/bundle-electron.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "package": "npm run build && electron-builder --win zip --config electron-builder.yml --publish never",
-    "package:mac": "npm run build && electron-builder --mac --config electron-builder.yml --publish never",
-    "package:installer": "npm run build && electron-builder --win nsis --config electron-builder.yml --publish never",
-    "package:release": "npm run build && node scripts/gh-release.mjs ensure && electron-builder --win nsis --config electron-builder.yml --publish always && node scripts/gh-release.mjs publish",
-    "package:preview": "npm run build && node scripts/gh-release.mjs ensure && electron-builder --win nsis --config electron-builder.yml --publish always -c.publish.channel=preview -c.publish.releaseType=prerelease && node scripts/gh-release.mjs publish"
+    "package:zip": "npm run build && electron-builder --win zip --config electron-builder.yml --publish never",
+    "package:dmg": "npm run build && electron-builder --mac --config electron-builder.yml --publish never",
+    "package:nsis": "npm run build && electron-builder --win nsis --config electron-builder.yml --publish never"
   },
   "dependencies": {},
   "devDependencies": {
