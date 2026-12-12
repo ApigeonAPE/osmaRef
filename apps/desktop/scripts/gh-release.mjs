@@ -38,12 +38,21 @@ if (!owner || !repo) {
   throw new Error("cannot read publish owner/repo from electron-builder.yml");
 }
 
+const workflowRepo = process.env.GITHUB_REPOSITORY;
+const publishRepo = `${owner}/${repo}`;
+if (workflowRepo && workflowRepo.toLowerCase() !== publishRepo.toLowerCase()) {
+  throw new Error(
+    `Refusing to release ${publishRepo} from ${workflowRepo}. ` +
+      "To release from a fork, set the publish owner and repo in apps/desktop/electron-builder.yml to match the fork.",
+  );
+}
+
 const token = process.env.GITHUB_RELEASE_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
 if (!token) {
   throw new Error("no GitHub token in GITHUB_RELEASE_TOKEN, GH_TOKEN or GITHUB_TOKEN");
 }
 
-const api = `https://api.github.com/repos/${owner}/${repo}`;
+const api = `https://api.github.com/repos/${publishRepo}`;
 const headers = {
   authorization: `Bearer ${token}`,
   accept: "application/vnd.github+json",
