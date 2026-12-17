@@ -101,18 +101,32 @@ export function BeatmapRow({
         {label ? <span className="slot-tag">{label}</span> : null}
       </span>
       <div className="playlist-main">
-        <div className="beatmap-title">
-          {info ? `${info.title} - ${info.artist}` : `Beatmap #${beatmapId}`}
-          {!info && failure ? (
-            <span className={`beatmap-state${failure.notFound ? ' missing' : ' failed'}`}>
-              {failure.notFound ? t('not found') : t('lookup failed')}
+        <div className="beatmap-title slot-preview-title">
+          <span className="slot-preview-heading">
+            <span className="slot-preview-song">
+              {info ? info.title : `Beatmap #${beatmapId}`}
             </span>
+            {info?.artist ? (
+              <span className="slot-preview-artist">by {info.artist}</span>
+            ) : null}
+            {!info && failure ? (
+              <span className={`beatmap-state${failure.notFound ? ' missing' : ' failed'}`}>
+                {failure.notFound ? t('not found') : t('lookup failed')}
+              </span>
+            ) : null}
+          </span>
+          {info?.difficultyName ? (
+            <>
+              <span className="slot-preview-sep" aria-hidden="true">
+                |
+              </span>
+              <span className="slot-preview-diff">[{info.difficultyName}]</span>
+            </>
           ) : null}
         </div>
         <div className="beatmap-meta">
-          {info ? modeLabel(info.mode, rulesetId ?? 0) : (mode ?? rulesetName(rulesetId ?? 0))}{' '}
-          #{beatmapId}
-          {info?.difficultyName ? ` [${info.difficultyName}]` : ''} - {info?.mapper || '—'}
+          #{beatmapId}{' '}
+          {info ? modeLabel(info.mode, rulesetId ?? 0) : (mode ?? rulesetName(rulesetId ?? 0))}
         </div>
       </div>
       <div className="playlist-mods">
@@ -122,8 +136,16 @@ export function BeatmapRow({
             ...allowedMods.map((mod) => ({ mod, variant: 'allowed' as const })),
           ]}
         />
-        {freemod ? <span className="mod-chip allowed">Freemod</span> : null}
-        {freestyle ? <span className="mod-chip allowed">Freestyle</span> : null}
+        {freemod ? (
+          <span className="mod-chip allowed" title="Freemod">
+            FM
+          </span>
+        ) : null}
+        {freestyle ? (
+          <span className="mod-chip allowed" title="Freestyle">
+            FS
+          </span>
+        ) : null}
         {hasMods ? null : <span className="mod-chip">NM</span>}
         {trailing ?? null}
       </div>

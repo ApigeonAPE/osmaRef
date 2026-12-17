@@ -36,3 +36,14 @@
 * Some visual changes
 * IRC will reconnect when disconnected
 * Better taskbar
+
+:: v0.7.0
+
+## New Features
+
+* Edit mappool & player by pasting sheets by @ApigeonAPE
+* New match filter: Referee by me by @ApigeonAPE
+
+## Other changes
+
+* Some visual changes by @ApigeonAPE

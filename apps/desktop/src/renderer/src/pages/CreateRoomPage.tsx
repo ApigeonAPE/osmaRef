@@ -6,12 +6,13 @@ import { Field, Section } from '../ui';
 import { IdInput } from '../components/IdInput';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
+import { collectRefereeMatches, collectStageMatches, type MatchPickEntry } from '../match-pick';
 
 export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) => void }) {
   const model = useModel();
   const { t, language } = useI18n();
   const toast = useToast();
-  const [mode, setMode] = useState<'configured' | 'quick'>('configured');
+  const [mode, setMode] = useState<'referee' | 'configured' | 'quick'>('referee');
   const [tournamentId, setTournamentId] = useState('');
   const [stageId, setStageId] = useState('');
 
@@ -33,25 +34,22 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
     return () => window.clearInterval(timer);
   }, []);
 
+  const selfUserId = model.state?.user?.userId ?? model.serverStatus?.userId ?? null;
   const selectedTournament = model.tournaments.find((entry) => entry.id === tournamentId) ?? null;
   const selectedStage =
     selectedTournament?.stages.find((stage) => stage.id === stageId) ?? null;
-  const stageMatches = useMemo(() => {
-    if (!selectedStage) return [];
-    return selectedStage.matches
-      .map((match, index) => ({ match, index }))
-      .sort(
-        (left, right) =>
-          Date.parse(left.match.scheduledAt) - Date.parse(right.match.scheduledAt),
-      );
-  }, [selectedStage]);
+  const sourceMatches = useMemo(() => {
+    if (mode === 'referee') return collectRefereeMatches(model.tournaments, selfUserId);
+    if (mode === 'configured') return collectStageMatches(selectedTournament, selectedStage);
+    return [];
+  }, [mode, model.tournaments, selfUserId, selectedTournament, selectedStage]);
   const visibleMatches = useMemo(() => {
-    if (showAll) return stageMatches;
+    if (showAll) return sourceMatches;
     const cutoff = now.getTime() - 60 * 60 * 1000;
-    return stageMatches.filter((entry) => Date.parse(entry.match.scheduledAt) >= cutoff);
-  }, [stageMatches, showAll, now]);
+    return sourceMatches.filter((entry) => Date.parse(entry.match.scheduledAt) >= cutoff);
+  }, [sourceMatches, showAll, now]);
   const dayGroups = useMemo(() => {
-    const groups: { date: string; entries: (typeof stageMatches)[number][] }[] = [];
+    const groups: { date: string; entries: MatchPickEntry[] }[] = [];
     for (const entry of visibleMatches) {
       const date = formatUtc(entry.match.scheduledAt).slice(0, 10);
       const last = groups[groups.length - 1];
@@ -82,11 +80,11 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
     }
   };
 
-  const openRoom = async (targetMatchId: string) => {
-    if (!tournamentId || !targetMatchId) return;
+  const openRoom = async (targetTournamentId: string, targetMatchId: string) => {
+    if (!targetTournamentId || !targetMatchId) return;
     await run('open', async () => {
       const created = await window.osmaRef.sessions.open({
-        tournamentId,
+        tournamentId: targetTournamentId,
         matchId: targetMatchId,
       });
       await model.refreshSessions();
@@ -125,23 +123,30 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   };
 
   return (
-    <div className={mode === 'configured' ? 'page page-fill' : 'page'}>
+    <div className={mode !== 'quick' ? 'page page-fill' : 'page'}>
       <header className="page-head">
         <div>
           <h1>{t('Create room')}</h1>
         </div>
       </header>
 
-      
       <div className="card">
         <div className="segmented">
+          <button
+            type="button"
+            className={`segmented-item${mode === 'referee' ? ' active' : ''}`}
+            data-testid="mode-referee"
+            onClick={() => setMode('referee')}
+          >
+            {t('Refereed by me')}
+          </button>
           <button
             type="button"
             className={`segmented-item${mode === 'configured' ? ' active' : ''}`}
             data-testid="mode-configured"
             onClick={() => setMode('configured')}
           >
-            {t('Configured match')}
+            {t('Pick a match')}
           </button>
           <button
             type="button"
@@ -190,7 +195,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
               </Field>
             </div>
           </>
-        ) : (
+        ) : mode === 'quick' ? (
           <>
             <div className="open-row" data-testid="quick-form">
               <Field label={t('Room name')}>
@@ -248,9 +253,9 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
               </button>
             </div>
           </>
-        )}
+        ) : null}
       </div>
-      {mode === 'configured' ? (
+      {mode !== 'quick' ? (
         <Section
           title={
             <>
@@ -270,10 +275,16 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
             </label>
           }
         >
-          {model.tournaments.length === 0 ? (
+          {mode === 'referee' && selfUserId === null ? (
+            <p className="muted small">{t('sign in with osu! first')}</p>
+          ) : model.tournaments.length === 0 ? (
             <p className="muted small">{t('No tournaments configured.')}</p>
-          ) : stageMatches.length === 0 ? (
-            <p className="muted small">{t('No matches configured.')}</p>
+          ) : sourceMatches.length === 0 ? (
+            <p className="muted small">
+              {mode === 'referee'
+                ? t('No matches assigned to you.')
+                : t('No matches configured.')}
+            </p>
           ) : visibleMatches.length === 0 ? (
             <p className="muted small">{t('No upcoming matches')}</p>
           ) : (
@@ -282,20 +293,18 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                 <div key={group.date} className="match-pick-day">
                   <span className="match-pick-date">{group.date}</span>
                   <div className="match-pick-day-items">
-                    {group.entries.map(({ match: entry, index }) => {
+                    {group.entries.map(({ tournament, stage, match: entry, index }) => {
                       const red =
                         entry.type === 'match'
-                          ? selectedTournament?.teams.find((team) => team.id === entry.teamRedId)
-                              ?.name
+                          ? tournament.teams.find((team) => team.id === entry.teamRedId)?.name
                           : null;
                       const blue =
                         entry.type === 'match'
-                          ? selectedTournament?.teams.find((team) => team.id === entry.teamBlueId)
-                              ?.name
+                          ? tournament.teams.find((team) => team.id === entry.teamBlueId)?.name
                           : null;
                       const tone = timeTone(entry.scheduledAt);
                       return (
-                        <div key={entry.id} className="match-pick">
+                        <div key={`${tournament.id}:${stage.id}:${entry.id}`} className="match-pick">
                           <div className="match-pick-main">
                             <span className={`match-pick-clock${tone ? ` ${tone}` : ''}`}>
                               {formatUtc(entry.scheduledAt).slice(11)}
@@ -304,6 +313,11 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                               {formatRelative(entry.scheduledAt, language)}
                             </span>
                             <span className="match-pick-title">
+                              {mode === 'referee' ? (
+                                <span className="match-pick-context">
+                                  {tournament.abbreviation || tournament.name} / {stage.name}
+                                </span>
+                              ) : null}
                               <span className="slot-tag">#{index + 1}</span>
                               {entry.type === 'match' ? (
                                 <>
@@ -318,9 +332,8 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                                       <span className="match-pick-vs">vs</span>
                                     ) : null}
                                     <span className="match-pick-team">
-                                      {selectedTournament?.teams.find(
-                                        (team) => team.id === teamId,
-                                      )?.name ?? `Team ${teamId}`}
+                                      {tournament.teams.find((team) => team.id === teamId)?.name ??
+                                        `Team ${teamId}`}
                                     </span>
                                   </Fragment>
                                 ))
@@ -331,7 +344,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                             type="button"
                             className="ghost small"
                             disabled={busy !== null}
-                            onClick={() => void openRoom(entry.id)}
+                            onClick={() => void openRoom(tournament.id, entry.id)}
                           >
                             {busy === 'open' ? t('opening…') : t('Create')}
                           </button>

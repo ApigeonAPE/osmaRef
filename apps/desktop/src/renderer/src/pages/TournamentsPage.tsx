@@ -9,6 +9,7 @@ import {
   normalizeRoomMode,
   type AutomationAction,
   type AutomationTrigger,
+  type BeatmapInfo,
   type Platform,
   type RoomWinCondition,
   matchTeamIds,
@@ -31,15 +32,23 @@ import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { Field, Modal, Section, formatDateTime } from '../ui';
 import { IdInput } from '../components/IdInput';
+import { modeLabel as beatmapModeLabel, rulesetName } from '../components/BeatmapRow';
 import { ModStack } from '../components/ModBadge';
-import { ModSelector } from '../components/ModSelector';
+import { ModSelector, type ModSelection } from '../components/ModSelector';
+import { parseMappoolTable } from '../mappool-paste';
+import { parseTeamsTable } from '../team-paste';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
 
 const RULESET_LABELS = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
+const CONVERT_RULESETS: { id: RulesetId; label: string }[] = [
+  { id: 1, label: 'osu!taiko' },
+  { id: 2, label: 'osu!catch' },
+  { id: 3, label: 'osu!mania' },
+];
 
 type WorkspaceView = 'basics' | 'teams' | 'stages' | 'webhooks' | 'automation';
-type StageView = 'groups' | 'mappool' | 'flow' | 'winby' | 'matches';
+type StageView = 'matches' | 'groups' | 'mappool' | 'flow' | 'winby';
 
 const SLOT_CATEGORY_PATTERN = /^[A-Z0-9]{1,5}$/;
 function cleanSlotCategory(raw: string): string {
@@ -52,6 +61,35 @@ function parseMpRoomId(raw: string): number | null {
   if (!match) return null;
   const roomId = Number(match[1]);
   return Number.isInteger(roomId) && roomId > 0 ? roomId : null;
+}
+
+/** Resolves a user id, `#id`, user link (already normalised to `#id`), or username. */
+async function lookupOsuUserInput(raw: string): Promise<{ userId: number; username: string }> {
+  const stripped = raw.replace(/^#/, '');
+  const numeric = /^\d+$/.test(stripped) ? Number(stripped) : null;
+  const userId = numeric !== null && Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+  try {
+    return userId !== null
+      ? await window.osmaRef.osu.lookupUser(userId)
+      : await window.osmaRef.osu.lookupUserByName(raw);
+  } catch (cause) {
+    if (userId === null || raw.startsWith('#')) throw cause;
+    return await window.osmaRef.osu.lookupUserByName(raw);
+  }
+}
+
+function userLookupErrorMessage(
+  raw: string,
+  cause: unknown,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+  const stripped = raw.replace(/^#/, '');
+  const numeric = /^\d+$/.test(stripped) ? Number(stripped) : null;
+  const userId = numeric !== null && Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+  const message = t(errorText(cause));
+  return userId !== null
+    ? t('user lookup failed for #{id}: {message}', { id: userId, message })
+    : t('user lookup failed for {name}: {message}', { name: raw, message });
 }
 
 const WORKSPACE_VIEWS: { id: WorkspaceView; label: string }[] = [
@@ -97,67 +135,6 @@ function hasSlotMods(slot: Stage['slots'][number]): boolean {
     slot.allowedMods.length > 0 ||
     slot.freemod ||
     slot.freestyle
-  );
-}
-
-function BeatmapIdField({
-  beatmapId,
-  cached,
-  tournamentId,
-  onResolved,
-  onChange,
-}: {
-  beatmapId: number;
-  cached: MappoolBeatmapInfo | null;
-  tournamentId: string;
-  onResolved: (info: MappoolBeatmapInfo | null) => void;
-  onChange: (value: string) => void;
-}) {
-  const { t } = useI18n();
-  const [localInvalid, setLocalInvalid] = useState(false);
-  const resolvedRef = useRef(onResolved);
-  resolvedRef.current = onResolved;
-  const cachedId = cached?.id ?? null;
-
-  useEffect(() => {
-    if (beatmapId <= 0) {
-      setLocalInvalid(false);
-      return;
-    }
-    if (cachedId === beatmapId) {
-      setLocalInvalid(false);
-      return;
-    }
-    let cancelled = false;
-    setLocalInvalid(false);
-    const timer = window.setTimeout(() => {
-      void window.osmaRef.osu
-        .lookupBeatmaps({ ids: [beatmapId], tournamentId })
-        .then((result) => {
-          if (cancelled) return;
-          const info = result.beatmaps.find((beatmap) => beatmap.id === beatmapId) ?? null;
-          setLocalInvalid(info === null);
-          resolvedRef.current(info);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setLocalInvalid(true);
-        });
-    }, 400);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [beatmapId, cachedId, tournamentId]);
-
-  return (
-    <IdInput
-      kind="beatmap"
-      value={beatmapId > 0 ? String(beatmapId) : ''}
-      placeholder={t('Beatmap id')}
-      aria-invalid={beatmapId <= 0 || localInvalid}
-      onChange={onChange}
-    />
   );
 }
 
@@ -207,13 +184,17 @@ export function TournamentsPage() {
   const issues = useMemo(() => (draft ? validateTournamentReferences(draft) : []), [draft]);
   const visibleIssues = issues.filter((issue) => !isPoolPlaceholderIssue(issue));
 
-  const edit = (mutator: (tournament: Tournament) => void) => {
+  const hydrate = (mutator: (tournament: Tournament) => void) => {
     setDraft((previous) => {
       if (!previous) return previous;
       const next = structuredClone(previous);
       mutator(next);
       return next;
     });
+  };
+
+  const edit = (mutator: (tournament: Tournament) => void) => {
+    hydrate(mutator);
     setDirty(true);
   };
 
@@ -633,6 +614,7 @@ export function TournamentsPage() {
                       <StagesEditor
                         draft={draft}
                         edit={edit}
+                        hydrate={hydrate}
                         activeStage={activeStage}
                         onSelectStage={setActiveStageId}
                         mappoolRequest={mappoolRequest}
@@ -879,6 +861,64 @@ function TeamsEditor({
   const { t } = useI18n();
   const toast = useToast();
   const [pendingTeams, setPendingTeams] = useState<Set<number>>(new Set());
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteMode, setPasteMode] = useState<'append' | 'replace'>('append');
+
+  const parsedPasteTeams = useMemo(() => {
+    if (!pasteOpen || !pasteText.trim()) return [];
+    return parseTeamsTable(pasteText);
+  }, [pasteOpen, pasteText]);
+
+  const openPasteModal = () => {
+    setPasteText('');
+    setPasteMode('append');
+    setPasteOpen(true);
+  };
+
+  const applyPasteTeams = () => {
+    if (parsedPasteTeams.length === 0) return;
+    edit((next) => {
+      if (pasteMode === 'replace') {
+        next.teams = parsedPasteTeams.map((team, index) => ({
+          id: index,
+          name: team.name,
+          captainUserId: null,
+          members: team.members.map((member) => ({ ...member })),
+          seed: null,
+        }));
+        pruneTournamentReferences(next);
+        return;
+      }
+      let nextId = next.teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
+      for (const incoming of parsedPasteTeams) {
+        const existing = next.teams.find(
+          (entry) => entry.name.trim().toLowerCase() === incoming.name.trim().toLowerCase(),
+        );
+        if (existing) {
+          for (const member of incoming.members) {
+            const match = existing.members.find((entry) => entry.userId === member.userId);
+            if (!match) {
+              existing.members.push({ ...member });
+            } else if (!match.username && member.username) {
+              match.username = member.username;
+            }
+          }
+        } else {
+          next.teams.push({
+            id: nextId,
+            name: incoming.name,
+            captainUserId: null,
+            members: incoming.members.map((member) => ({ ...member })),
+            seed: null,
+          });
+          nextId += 1;
+        }
+      }
+    });
+    setPasteOpen(false);
+    setPasteText('');
+  };
 
   const addTeam = () => {
     const nextId = draft.teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
@@ -896,22 +936,9 @@ function TeamsEditor({
   const addMember = async (team: Team) => {
     const raw = (memberInput[team.id] ?? '').trim();
     if (!raw || pendingTeams.has(team.id)) return;
-    const numeric = /^\d+$/.test(raw.replace(/^#/, ''))
-      ? Number(raw.replace(/^#/, ''))
-      : null;
-    const userId = numeric !== null && Number.isInteger(numeric) && numeric > 0 ? numeric : null;
     setPendingTeams((previous) => new Set(previous).add(team.id));
     try {
-      let user;
-      try {
-        user =
-          userId !== null
-            ? await window.osmaRef.osu.lookupUser(userId)
-            : await window.osmaRef.osu.lookupUserByName(raw);
-      } catch (cause) {
-        if (userId === null || raw.startsWith('#')) throw cause;
-        user = await window.osmaRef.osu.lookupUserByName(raw);
-      }
+      const user = await lookupOsuUserInput(raw);
       edit((next) => {
         const target = next.teams.find((entry) => entry.id === team.id);
         if (!target || target.members.some((member) => member.userId === user.userId)) return;
@@ -919,18 +946,7 @@ function TeamsEditor({
       });
       setMemberInput((previous) => ({ ...previous, [team.id]: '' }));
     } catch (cause) {
-      const message = t(errorText(cause));
-      toast.error(
-        userId !== null
-          ? t('user lookup failed for #{id}: {message}', {
-              id: userId,
-              message,
-            })
-          : t('user lookup failed for {name}: {message}', {
-              name: raw,
-              message,
-            }),
-      );
+      toast.error(userLookupErrorMessage(raw, cause, t));
     } finally {
       setPendingTeams((previous) => {
         const next = new Set(previous);
@@ -956,9 +972,14 @@ function TeamsEditor({
     <Section
       title={t('Teams and roster')}
       actions={
-        <button type="button" className="ghost small" onClick={addTeam}>
-          {t('+ Team')}
-        </button>
+        <>
+          <button type="button" className="ghost small" onClick={openPasteModal}>
+            {t('Paste table')}
+          </button>
+          <button type="button" className="ghost small" onClick={addTeam}>
+            {t('+ Team')}
+          </button>
+        </>
       }
     >
       {draft.teams.length === 0 ? <p className="muted small">{t('No teams yet.')}</p> : null}
@@ -1084,6 +1105,71 @@ function TeamsEditor({
           </div>
         ))}
       </div>
+      {pasteOpen ? (
+        <Modal
+          title={t('Paste table')}
+          onClose={() => setPasteOpen(false)}
+          footer={
+            <>
+              {draft.teams.length > 0 ? (
+                <div className="segmented paste-table-mode">
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'append' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('append')}
+                  >
+                    {t('Append')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'replace' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('replace')}
+                  >
+                    {t('Replace')}
+                  </button>
+                </div>
+              ) : null}
+              <button type="button" className="ghost" onClick={() => setPasteOpen(false)}>
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={parsedPasteTeams.length === 0}
+                onClick={applyPasteTeams}
+              >
+                {parsedPasteTeams.length > 0
+                  ? `${t('Import')} (${parsedPasteTeams.length})`
+                  : t('Import')}
+              </button>
+            </>
+          }
+        >
+          <textarea
+            className="paste-table-input"
+            rows={7}
+            autoFocus
+            value={pasteText}
+            onChange={(event) => setPasteText(event.target.value)}
+          />
+          {parsedPasteTeams.length > 0 ? (
+            <div className="paste-table-preview">
+              {parsedPasteTeams.map((team, index) => (
+                <div key={`${team.name}-${index}`} className="paste-table-row paste-team-row">
+                  <strong className="paste-team-name">{team.name}</strong>
+                  <div className="member-chips">
+                    {team.members.map((member) => (
+                      <span className="member-chip" key={member.userId}>
+                        {member.username || `#${member.userId}`}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Modal>
+      ) : null}
     </Section>
   );
 }
@@ -1091,12 +1177,14 @@ function TeamsEditor({
 function StagesEditor({
   draft,
   edit,
+  hydrate,
   activeStage,
   onSelectStage,
   mappoolRequest,
 }: {
   draft: Tournament;
   edit: (mutator: (tournament: Tournament) => void) => void;
+  hydrate: (mutator: (tournament: Tournament) => void) => void;
   activeStage: Stage | null;
   onSelectStage: (id: string | null) => void;
   mappoolRequest: number;
@@ -1246,6 +1334,13 @@ function StagesEditor({
           </div>
 
           <div className="stage-view-tabs">
+            <button
+              type="button"
+              className={`tab${resolvedStageView === 'matches' ? ' active' : ''}`}
+              onClick={() => setStageView('matches')}
+            >
+              {t('Matches')}
+            </button>
             {activeStage.type === 'group' ? (
               <button
                 type="button"
@@ -1276,13 +1371,6 @@ function StagesEditor({
             >
               {t('Win-by')}
             </button>
-            <button
-              type="button"
-              className={`tab${resolvedStageView === 'matches' ? ' active' : ''}`}
-              onClick={() => setStageView('matches')}
-            >
-              {t('Matches')}
-            </button>
           </div>
 
           {resolvedStageView === 'groups' && activeStage.type === 'group' ? (
@@ -1292,6 +1380,7 @@ function StagesEditor({
             <PoolEditor
               draft={draft}
               edit={edit}
+              hydrate={hydrate}
               stage={activeStage}
               stageIndex={stageIndex}
             />
@@ -1398,17 +1487,235 @@ function GroupsEditor({
 function PoolEditor({
   draft,
   edit,
+  hydrate,
   stage,
   stageIndex,
 }: {
   draft: Tournament;
   edit: (mutator: (tournament: Tournament) => void) => void;
+  hydrate: (mutator: (tournament: Tournament) => void) => void;
   stage: Stage;
   stageIndex: number;
 }) {
   const { t } = useI18n();
   const [modSlotId, setModSlotId] = useState<string | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteMode, setPasteMode] = useState<'append' | 'replace'>('append');
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchScope, setBatchScope] = useState<string>('all');
+  const [batchMode, setBatchMode] = useState<'replace' | 'append'>('replace');
+  const [batchMods, setBatchMods] = useState<ModSelection>({
+    required: [],
+    allowed: [],
+    freemod: false,
+    freestyle: false,
+  });
+  const [failedIds, setFailedIds] = useState<Set<number>>(() => new Set());
+  const attemptedRef = useRef<Set<number>>(new Set());
+  const hydratedStageRef = useRef<string | null>(null);
+  const hydrateRef = useRef(hydrate);
+  hydrateRef.current = hydrate;
   const modSlot = stage.slots.find((slot) => slot.id === modSlotId) ?? null;
+
+  const pendingBeatmapIds = useMemo(() => {
+    const ids: number[] = [];
+    const seen = new Set<number>();
+    for (const slot of stage.slots) {
+      const id = slot.beatmapId;
+      if (id <= 0 || seen.has(id)) continue;
+      const info = slot.beatmap;
+      const complete =
+        info !== null &&
+        info.id === id &&
+        Boolean(info.coverUrl) &&
+        Boolean(info.title) &&
+        Boolean(info.mode);
+      if (!complete && !attemptedRef.current.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+    return ids;
+  }, [stage.slots]);
+
+  const pendingKey = pendingBeatmapIds.join(',');
+
+  useEffect(() => {
+    attemptedRef.current.clear();
+    setFailedIds(new Set());
+    hydratedStageRef.current = null;
+  }, [draft.id, stage.id]);
+
+  useEffect(() => {
+    if (!pendingKey) return;
+    const ids = pendingKey.split(',').map(Number);
+    const stageKey = `${draft.id}:${stage.id}`;
+    const immediate = hydratedStageRef.current !== stageKey;
+    hydratedStageRef.current = stageKey;
+    let cancelled = false;
+    const runLookup = async () => {
+      for (const id of ids) attemptedRef.current.add(id);
+      const found = new Map<number, BeatmapInfo>();
+      const newlyFailed = new Set<number>();
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        if (cancelled) return;
+        const chunk = ids.slice(offset, offset + 100);
+        try {
+          const result = await window.osmaRef.osu.lookupBeatmaps({
+            ids: chunk,
+            tournamentId: draft.id,
+          });
+          if (cancelled) return;
+          for (const beatmap of result.beatmaps) found.set(beatmap.id, beatmap);
+          for (const failure of result.failed) newlyFailed.add(failure.id);
+        } catch {
+          return;
+        }
+      }
+      if (cancelled) return;
+      if (found.size > 0) {
+        hydrateRef.current((next) => {
+          const targetStage = next.stages[stageIndex];
+          if (!targetStage) return;
+          for (const slot of targetStage.slots) {
+            const info = found.get(slot.beatmapId);
+            if (!info) continue;
+            slot.beatmap = {
+              id: info.id,
+              title: info.title,
+              artist: info.artist,
+              mapper: info.mapper,
+              difficultyName: info.difficultyName,
+              mode: info.mode,
+              beatmapsetId: info.beatmapsetId,
+              beatmapUrl: info.beatmapUrl,
+              coverUrl: info.coverUrl,
+            };
+          }
+        });
+      }
+      if (newlyFailed.size > 0 || found.size > 0) {
+        setFailedIds((previous) => {
+          const next = new Set(previous);
+          for (const id of found.keys()) next.delete(id);
+          for (const id of newlyFailed) next.add(id);
+          return next;
+        });
+      }
+    };
+    if (immediate) {
+      void runLookup();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setTimeout(() => void runLookup(), 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pendingKey, draft.id, stage.id, stageIndex]);
+
+  const categories = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const slot of stage.slots) {
+      if (slot.category && !seen.has(slot.category)) {
+        seen.add(slot.category);
+        list.push(slot.category);
+      }
+    }
+    return list;
+  }, [stage.slots]);
+
+  const parsedPasteRows = useMemo(() => {
+    if (!pasteOpen || !pasteText.trim()) return [];
+    const rows = parseMappoolTable(pasteText, draft.platform);
+    const previewSlots = rows.map((row, index) => ({
+      id: `preview_${index}`,
+      label: '',
+      category: row.category,
+      beatmapId: row.beatmapId,
+      beatmap: null,
+      rulesetId: null,
+      requiredMods: row.requiredMods,
+      allowedMods: row.allowedMods,
+      freemod: row.freemod,
+      freestyle: row.freestyle,
+    }));
+    assignSlotLabels(previewSlots);
+    return previewSlots;
+  }, [pasteOpen, pasteText, draft.platform]);
+
+  const openPasteModal = () => {
+    setPasteText('');
+    setPasteMode('append');
+    setPasteOpen(true);
+  };
+
+  const applyPasteRows = () => {
+    if (parsedPasteRows.length === 0) return;
+    const stamp = Date.now().toString(36);
+    const created: Stage['slots'] = parsedPasteRows.map((row, index) => ({
+      id: `slot_${stamp}_${index}`,
+      label: '',
+      category: row.category,
+      beatmapId: row.beatmapId,
+      beatmap: null,
+      rulesetId: null,
+      requiredMods: [...row.requiredMods],
+      allowedMods: [...row.allowedMods],
+      freemod: row.freemod,
+      freestyle: row.freestyle,
+    }));
+    for (const slot of created) attemptedRef.current.delete(slot.beatmapId);
+    edit((next) => {
+      const target = next.stages[stageIndex]!;
+      target.slots = pasteMode === 'replace' ? created : [...target.slots, ...created];
+      assignSlotLabels(target.slots);
+    });
+    setPasteOpen(false);
+    setPasteText('');
+  };
+
+  const openBatchModal = () => {
+    setBatchScope('all');
+    setBatchMode('replace');
+    setBatchMods({ required: [], allowed: [], freemod: false, freestyle: false });
+    setBatchOpen(true);
+  };
+
+  const applyBatchMods = () => {
+    edit((next) => {
+      for (const slot of next.stages[stageIndex]!.slots) {
+        if (batchScope !== 'all' && slot.category !== batchScope) continue;
+        if (batchMode === 'replace') {
+          slot.requiredMods = [...batchMods.required];
+          slot.allowedMods = [...batchMods.allowed];
+          slot.freemod = batchMods.freemod;
+          slot.freestyle = batchMods.freestyle;
+        } else if (batchMods.freestyle) {
+          slot.requiredMods = [];
+          slot.allowedMods = [];
+          slot.freemod = false;
+          slot.freestyle = true;
+        } else {
+          const nextRequired = [...new Set([...slot.requiredMods, ...batchMods.required])];
+          const nextAllowed = [
+            ...new Set([...slot.allowedMods, ...batchMods.allowed]),
+          ].filter((mod) => !nextRequired.includes(mod));
+          slot.requiredMods = nextRequired;
+          slot.allowedMods = nextAllowed;
+          slot.freemod = slot.freemod || batchMods.freemod;
+          if (batchMods.required.length > 0 || batchMods.allowed.length > 0 || batchMods.freemod) {
+            slot.freestyle = false;
+          }
+        }
+      }
+    });
+    setBatchOpen(false);
+  };
 
   const addSlot = () => {
     const id = `slot_${Date.now().toString(36)}`;
@@ -1471,9 +1778,27 @@ function PoolEditor({
     });
   };
 
+  const resolveSlotModeText = (slot: Stage['slots'][number]): string => {
+    if (slot.rulesetId !== null && slot.rulesetId > 0) return rulesetName(slot.rulesetId);
+    if (slot.beatmap?.mode) return beatmapModeLabel(slot.beatmap.mode, 0);
+    if (draft.mode !== 'multi') return beatmapModeLabel(draft.mode, 0);
+    return '';
+  };
+
   return (
     <div className="flow-card">
       <div className="panel-head">
+        <button type="button" className="ghost small" onClick={openPasteModal}>
+          {t('Paste table')}
+        </button>
+        <button
+          type="button"
+          className="ghost small"
+          disabled={stage.slots.length === 0}
+          onClick={openBatchModal}
+        >
+          {t('Batch mods')}
+        </button>
         <button
           type="button"
           className="ghost small"
@@ -1490,99 +1815,155 @@ function PoolEditor({
         <p className="muted small">{t('Create a mappool to add beatmaps.')}</p>
       ) : (
         <div className="slot-editor-list">
-          {stage.slots.map((slot, index) => (
-            <div className="slot-editor" key={slot.id}>
-              <span className="slot-tag">{slot.label}</span>
-              <input
-                value={slot.category}
-                maxLength={8}
-                placeholder={t('Type')}
-                aria-invalid={!SLOT_CATEGORY_PATTERN.test(slot.category)}
-                onChange={(event) => setSlotCategory(index, event.target.value)}
-              />
-              <BeatmapIdField
-                beatmapId={slot.beatmapId}
-                cached={slot.beatmap}
-                tournamentId={draft.id}
-                onResolved={(info) => {
-                  const current = slot.beatmap;
-                  const unchanged =
-                    current === info ||
-                    (current !== null &&
-                      info !== null &&
-                      current.id === info.id &&
-                      current.title === info.title &&
-                      current.artist === info.artist &&
-                      current.mapper === info.mapper &&
-                      current.difficultyName === info.difficultyName &&
-                      current.coverUrl === info.coverUrl &&
-                      current.beatmapUrl === info.beatmapUrl);
-                  if (unchanged) return;
-                  patchSlot(index, (target) => {
-                    target.beatmap = info;
-                  });
-                }}
-                onChange={(value) =>
-                  patchSlot(index, (target) => {
-                    target.beatmapId = Number(value) || 0;
-                    target.beatmap = null;
-                  })
-                }
-              />
-              <select
-                value={slot.rulesetId ?? ''}
-                onChange={(event) =>
-                  patchSlot(
-                    index,
-                    (target) =>
-                      (target.rulesetId = event.target.value
-                        ? (Number(event.target.value) as RulesetId)
-                        : null),
-                  )
-                }
-              >
-                <option value="">{t('Native')}</option>
-                {RULESET_LABELS.map((label, rulesetId) => (
-                  <option key={rulesetId} value={rulesetId}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="ghost small"
-                onClick={() => setModSlotId(slot.id)}
-              >
-                {hasSlotMods(slot) ? (
-                  <span className="slot-mod-list">
-                    <ModStack
-                      items={[
-                        ...slot.requiredMods.map((mod) => ({
-                          mod,
-                          variant: 'required' as const,
-                        })),
-                        ...slot.allowedMods.map((mod) => ({
-                          mod,
-                          variant: 'allowed' as const,
-                        })),
-                      ]}
+          {stage.slots.map((slot, index) => {
+            const modeText = resolveSlotModeText(slot);
+            const titleText = slot.beatmap?.title
+              ? `${slot.beatmap.title}${slot.beatmap.artist ? ` by ${slot.beatmap.artist}` : ''}${slot.beatmap.difficultyName ? ` [${slot.beatmap.difficultyName}]` : ''}`
+              : slot.beatmapId > 0
+                ? `#${slot.beatmapId}`
+                : '—';
+            return (
+              <div className="slot-editor" key={slot.id}>
+                <div className="slot-preview">
+                  {slot.beatmap?.coverUrl ? (
+                    <span
+                      className="pool-cover"
+                      aria-hidden="true"
+                      style={{ backgroundImage: `url("${slot.beatmap.coverUrl}")` }}
                     />
-                    {slot.freemod ? <span className="mod-chip allowed">Freemod</span> : null}
-                    {slot.freestyle ? <span className="mod-chip allowed">Freestyle</span> : null}
-                  </span>
-                ) : (
-                  t('Mods')
-                )}
-              </button>
-              <button
-                type="button"
-                className="ghost small danger"
-                onClick={() => removeSlot(index)}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+                  ) : null}
+                  <span className="slot-tag">{slot.label}</span>
+                  <div className="slot-preview-main">
+                    <div className="beatmap-title slot-preview-title" title={titleText}>
+                      <span className="slot-preview-heading">
+                        <span className="slot-preview-song">
+                          {slot.beatmap?.title
+                            ? slot.beatmap.title
+                            : slot.beatmapId > 0
+                              ? `#${slot.beatmapId}`
+                              : '—'}
+                        </span>
+                        {slot.beatmap?.title && slot.beatmap.artist ? (
+                          <span className="slot-preview-artist">by {slot.beatmap.artist}</span>
+                        ) : null}
+                      </span>
+                      {slot.beatmap?.title && slot.beatmap.difficultyName ? (
+                        <>
+                          <span className="slot-preview-sep" aria-hidden="true">
+                            |
+                          </span>
+                          <span className="slot-preview-diff">[{slot.beatmap.difficultyName}]</span>
+                        </>
+                      ) : null}
+                    </div>
+                    <div className="beatmap-meta">
+                      {slot.beatmapId > 0 ? `#${slot.beatmapId}` : '—'}
+                      {modeText ? ` ${modeText}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="slot-controls">
+                  <div className="slot-controls-row">
+                    <label className="slot-control-field slot-control-type">
+                      <span>{t('Type')}</span>
+                      <input
+                        value={slot.category}
+                        maxLength={8}
+                        placeholder="NM"
+                        aria-invalid={!SLOT_CATEGORY_PATTERN.test(slot.category)}
+                        onChange={(event) => setSlotCategory(index, event.target.value)}
+                      />
+                    </label>
+                    <label className="slot-control-field slot-control-id">
+                      <span>ID</span>
+                      <IdInput
+                        kind="beatmap"
+                        value={slot.beatmapId > 0 ? String(slot.beatmapId) : ''}
+                        placeholder={t('Beatmap id')}
+                        aria-invalid={slot.beatmapId <= 0 || failedIds.has(slot.beatmapId)}
+                        onChange={(value) => {
+                          const nextId = Number(value) || 0;
+                          if (nextId > 0) attemptedRef.current.delete(nextId);
+                          patchSlot(index, (target) => {
+                            target.beatmapId = nextId;
+                            target.beatmap = null;
+                          });
+                        }}
+                      />
+                    </label>
+                    <label className="slot-control-field slot-control-mode">
+                      <span>{t('Mode')}</span>
+                      <select
+                        value={slot.rulesetId !== null && slot.rulesetId > 0 ? slot.rulesetId : ''}
+                        onChange={(event) =>
+                          patchSlot(
+                            index,
+                            (target) =>
+                              (target.rulesetId = event.target.value
+                                ? (Number(event.target.value) as RulesetId)
+                                : null),
+                          )
+                        }
+                      >
+                        <option value="">{t('Keep')}</option>
+                        {CONVERT_RULESETS.map((ruleset) => (
+                          <option key={ruleset.id} value={ruleset.id}>
+                            {ruleset.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="slot-controls-mods">
+                    <span className="slot-control-label">{t('Mods')}</span>
+                    <button
+                      type="button"
+                      className="ghost small slot-mods-button"
+                      onClick={() => setModSlotId(slot.id)}
+                    >
+                      {hasSlotMods(slot) ? (
+                        <span className="slot-mod-list">
+                          <ModStack
+                            items={[
+                              ...slot.requiredMods.map((mod) => ({
+                                mod,
+                                variant: 'required' as const,
+                              })),
+                              ...slot.allowedMods.map((mod) => ({
+                                mod,
+                                variant: 'allowed' as const,
+                              })),
+                            ]}
+                          />
+                          {slot.freemod ? (
+                            <span className="mod-chip allowed" title="Freemod">
+                              FM
+                            </span>
+                          ) : null}
+                          {slot.freestyle ? (
+                            <span className="mod-chip allowed" title="Freestyle">
+                              FS
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : (
+                        t('Mods')
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost small danger slot-remove-button"
+                      onClick={() => removeSlot(index)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
       {modSlot ? (
@@ -1601,6 +1982,145 @@ function PoolEditor({
                 target.freestyle = mods.freestyle;
               })
             }
+          />
+        </Modal>
+      ) : null}
+      {pasteOpen ? (
+        <Modal
+          title={t('Paste table')}
+          onClose={() => setPasteOpen(false)}
+          footer={
+            <>
+              {stage.slots.length > 0 ? (
+                <div className="segmented paste-table-mode">
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'append' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('append')}
+                  >
+                    {t('Append')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'replace' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('replace')}
+                  >
+                    {t('Replace')}
+                  </button>
+                </div>
+              ) : null}
+              <button type="button" className="ghost" onClick={() => setPasteOpen(false)}>
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={parsedPasteRows.length === 0}
+                onClick={applyPasteRows}
+              >
+                {parsedPasteRows.length > 0
+                  ? `${t('Import')} (${parsedPasteRows.length})`
+                  : t('Import')}
+              </button>
+            </>
+          }
+        >
+          <textarea
+            className="paste-table-input"
+            rows={7}
+            autoFocus
+            value={pasteText}
+            onChange={(event) => setPasteText(event.target.value)}
+          />
+          {parsedPasteRows.length > 0 ? (
+            <div className="paste-table-preview">
+              {parsedPasteRows.map((slot) => (
+                <div key={slot.id} className="paste-table-row">
+                  <span className="slot-tag">{slot.label || '—'}</span>
+                  <span className="paste-table-id">#{slot.beatmapId}</span>
+                  <span className="slot-mod-list">
+                    <ModStack
+                      items={slot.requiredMods.map((mod) => ({
+                        mod,
+                        variant: 'required' as const,
+                      }))}
+                    />
+                    {slot.freemod ? (
+                      <span className="mod-chip allowed" title="Freemod">
+                        FM
+                      </span>
+                    ) : null}
+                    {slot.freestyle ? (
+                      <span className="mod-chip allowed" title="Freestyle">
+                        FS
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Modal>
+      ) : null}
+      {batchOpen ? (
+        <Modal
+          title={t('Batch mods')}
+          onClose={() => setBatchOpen(false)}
+          footer={
+            <>
+              <button type="button" className="ghost" onClick={() => setBatchOpen(false)}>
+                {t('Cancel')}
+              </button>
+              <button type="button" className="primary" onClick={applyBatchMods}>
+                {t('Apply')}
+              </button>
+            </>
+          }
+        >
+          <div className="batch-mod-bar">
+            <div className="batch-mod-scopes">
+              <button
+                type="button"
+                className={`team-toggle${batchScope === 'all' ? ' active' : ''}`}
+                onClick={() => setBatchScope('all')}
+              >
+                {t('All')}
+              </button>
+              {categories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className={`team-toggle${batchScope === category ? ' active' : ''}`}
+                  onClick={() => setBatchScope(category)}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+            <div className="segmented">
+              <button
+                type="button"
+                className={`segmented-item${batchMode === 'replace' ? ' active' : ''}`}
+                onClick={() => setBatchMode('replace')}
+              >
+                {t('Replace')}
+              </button>
+              <button
+                type="button"
+                className={`segmented-item${batchMode === 'append' ? ' active' : ''}`}
+                onClick={() => setBatchMode('append')}
+              >
+                {t('Append')}
+              </button>
+            </div>
+          </div>
+          <ModSelector
+            required={batchMods.required}
+            allowed={batchMods.allowed}
+            freemod={batchMods.freemod}
+            freestyle={batchMods.freestyle}
+            platform={draft.platform}
+            onChange={setBatchMods}
           />
         </Modal>
       ) : null}
@@ -1994,10 +2514,15 @@ function MatchesEditor({
   stage: Stage;
   stageIndex: number;
 }) {
+  const model = useModel();
   const { t } = useI18n();
+  const toast = useToast();
+  const selfUserId = model.state?.user?.userId ?? model.serverStatus?.userId ?? null;
+  const selfUsername = model.state?.user?.username ?? model.serverStatus?.username ?? null;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [mpLinks, setMpLinks] = useState<Record<string, string>>({});
   const [refereeInput, setRefereeInput] = useState<Record<string, string>>({});
+  const [pendingMatches, setPendingMatches] = useState<Set<string>>(new Set());
   const [resolvedReferees, setResolvedReferees] = useState<Record<number, string>>({});
   const refereeLookups = useRef<Set<number>>(new Set());
 
@@ -2022,23 +2547,37 @@ function MatchesEditor({
 
   const refereeNames = useMemo(() => {
     const map = new Map<number, string>();
+    if (selfUserId !== null && selfUsername) map.set(selfUserId, selfUsername);
     for (const team of draft.teams) {
       for (const member of team.members) {
         if (member.username) map.set(member.userId, member.username);
       }
     }
     return map;
-  }, [draft.teams]);
+  }, [draft.teams, selfUserId, selfUsername]);
 
-  const addReferee = (matchId: string) => {
-    const userId = Number((refereeInput[matchId] ?? '').trim().replace(/^#/, ''));
-    if (!Number.isInteger(userId) || userId <= 0) return;
-    edit((next) => {
-      const target = next.stages[stageIndex]!.matches.find((entry) => entry.id === matchId);
-      if (!target || target.refereeIds.includes(userId)) return;
-      target.refereeIds = [...target.refereeIds, userId];
-    });
-    setRefereeInput({ ...refereeInput, [matchId]: '' });
+  const addReferee = async (matchId: string) => {
+    const raw = (refereeInput[matchId] ?? '').trim();
+    if (!raw || pendingMatches.has(matchId)) return;
+    setPendingMatches((previous) => new Set(previous).add(matchId));
+    try {
+      const user = await lookupOsuUserInput(raw);
+      setResolvedReferees((previous) => ({ ...previous, [user.userId]: user.username }));
+      edit((next) => {
+        const target = next.stages[stageIndex]!.matches.find((entry) => entry.id === matchId);
+        if (!target || target.refereeIds.includes(user.userId)) return;
+        target.refereeIds = [...target.refereeIds, user.userId];
+      });
+      setRefereeInput((previous) => ({ ...previous, [matchId]: '' }));
+    } catch (cause) {
+      toast.error(userLookupErrorMessage(raw, cause, t));
+    } finally {
+      setPendingMatches((previous) => {
+        const next = new Set(previous);
+        next.delete(matchId);
+        return next;
+      });
+    }
   };
 
   const toggle = (id: string) => {
@@ -2323,25 +2862,44 @@ function MatchesEditor({
                         ))}
                         <IdInput
                           kind="user"
+                          allowUsername
                           className="compact-input"
                           value={refereeInput[match.id] ?? ''}
+                          disabled={pendingMatches.has(match.id)}
                           onChange={(value) =>
-                            setRefereeInput({ ...refereeInput, [match.id]: value })
+                            setRefereeInput((previous) => ({ ...previous, [match.id]: value }))
                           }
                           onKeyDown={(event) => {
                             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                             event.preventDefault();
-                            addReferee(match.id);
+                            void addReferee(match.id);
                           }}
                           placeholder={t('user id')}
                         />
                         <button
                           type="button"
                           className="ghost small"
-                          disabled={!(refereeInput[match.id] ?? '').trim()}
-                          onClick={() => addReferee(match.id)}
+                          disabled={
+                            pendingMatches.has(match.id) || !(refereeInput[match.id] ?? '').trim()
+                          }
+                          onClick={() => void addReferee(match.id)}
                         >
                           {t('+ referee')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost small"
+                          disabled={selfUserId === null || match.refereeIds.includes(selfUserId)}
+                          onClick={() => {
+                            if (selfUserId === null || match.refereeIds.includes(selfUserId)) return;
+                            patchMatch(index, (target) => {
+                              if (!target.refereeIds.includes(selfUserId)) {
+                                target.refereeIds = [...target.refereeIds, selfUserId];
+                              }
+                            });
+                          }}
+                        >
+                          {t('Join')}
                         </button>
                       </div>
                     </div>

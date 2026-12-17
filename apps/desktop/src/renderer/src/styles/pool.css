@@ -305,6 +305,49 @@
 .playlist-main {
   min-width: 0;
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  container-type: inline-size;
+}
+
+.pool-row .slot-preview-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pool-row .slot-preview-heading,
+.pool-row .slot-preview-diff {
+  display: inline;
+}
+
+.pool-row .slot-preview-sep {
+  display: inline;
+  margin: 0 6px;
+  font-weight: 400;
+}
+
+@container (max-width: 320px) {
+  .pool-row .slot-preview-title {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    white-space: normal;
+  }
+
+  .pool-row .slot-preview-heading,
+  .pool-row .slot-preview-diff {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pool-row .slot-preview-sep {
+    display: none;
+  }
 }
 
 .playlist-mods {
@@ -480,8 +523,10 @@
 .mod-chip {
   display: inline-block;
   padding: 1px 6px;
+  border: 1px solid transparent;
   border-radius: 999px;
   font-size: 0.68rem;
+  font-weight: 700;
   line-height: 1.5;
   color: var(--text-muted);
   background: var(--surface-control-hover);
@@ -489,12 +534,14 @@
 
 .mod-chip.required {
   color: var(--danger-text);
-  background: var(--danger-soft);
+  border-color: var(--border-danger);
+  background: color-mix(in srgb, var(--danger-solid) 24%, var(--surface-raised));
 }
 
 .mod-chip.allowed {
   color: var(--success-text);
-  background: var(--success-soft);
+  border-color: var(--border-success-strong);
+  background: color-mix(in srgb, var(--success-solid) 24%, var(--surface-raised));
 }
 
 .mod-badge {
