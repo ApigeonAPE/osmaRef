@@ -2240,7 +2240,10 @@ function MatchesEditor({
   stage: Stage;
   stageIndex: number;
 }) {
+  const model = useModel();
   const { t } = useI18n();
+  const selfUserId = model.state?.user?.userId ?? model.serverStatus?.userId ?? null;
+  const selfUsername = model.state?.user?.username ?? model.serverStatus?.username ?? null;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [mpLinks, setMpLinks] = useState<Record<string, string>>({});
   const [refereeInput, setRefereeInput] = useState<Record<string, string>>({});
@@ -2268,13 +2271,14 @@ function MatchesEditor({
 
   const refereeNames = useMemo(() => {
     const map = new Map<number, string>();
+    if (selfUserId !== null && selfUsername) map.set(selfUserId, selfUsername);
     for (const team of draft.teams) {
       for (const member of team.members) {
         if (member.username) map.set(member.userId, member.username);
       }
     }
     return map;
-  }, [draft.teams]);
+  }, [draft.teams, selfUserId, selfUsername]);
 
   const addReferee = (matchId: string) => {
     const userId = Number((refereeInput[matchId] ?? '').trim().replace(/^#/, ''));
@@ -2588,6 +2592,21 @@ function MatchesEditor({
                           onClick={() => addReferee(match.id)}
                         >
                           {t('+ referee')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost small"
+                          disabled={selfUserId === null || match.refereeIds.includes(selfUserId)}
+                          onClick={() => {
+                            if (selfUserId === null || match.refereeIds.includes(selfUserId)) return;
+                            patchMatch(index, (target) => {
+                              if (!target.refereeIds.includes(selfUserId)) {
+                                target.refereeIds = [...target.refereeIds, selfUserId];
+                              }
+                            });
+                          }}
+                        >
+                          {t('Join')}
                         </button>
                       </div>
                     </div>
