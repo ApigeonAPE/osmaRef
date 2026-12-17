@@ -35,6 +35,7 @@ import { IdInput } from '../components/IdInput';
 import { modeLabel as beatmapModeLabel, rulesetName } from '../components/BeatmapRow';
 import { ModStack } from '../components/ModBadge';
 import { ModSelector, type ModSelection } from '../components/ModSelector';
+import { parseMappoolTable } from '../mappool-paste';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
 
@@ -1364,6 +1365,9 @@ function PoolEditor({
 }) {
   const { t } = useI18n();
   const [modSlotId, setModSlotId] = useState<string | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteMode, setPasteMode] = useState<'append' | 'replace'>('append');
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchScope, setBatchScope] = useState<string>('all');
   const [batchMode, setBatchMode] = useState<'replace' | 'append'>('replace');
@@ -1491,6 +1495,56 @@ function PoolEditor({
     return list;
   }, [stage.slots]);
 
+  const parsedPasteRows = useMemo(() => {
+    if (!pasteOpen || !pasteText.trim()) return [];
+    const rows = parseMappoolTable(pasteText, draft.platform);
+    const previewSlots = rows.map((row, index) => ({
+      id: `preview_${index}`,
+      label: '',
+      category: row.category,
+      beatmapId: row.beatmapId,
+      beatmap: null,
+      rulesetId: null,
+      requiredMods: row.requiredMods,
+      allowedMods: row.allowedMods,
+      freemod: row.freemod,
+      freestyle: row.freestyle,
+    }));
+    assignSlotLabels(previewSlots);
+    return previewSlots;
+  }, [pasteOpen, pasteText, draft.platform]);
+
+  const openPasteModal = () => {
+    setPasteText('');
+    setPasteMode('append');
+    setPasteOpen(true);
+  };
+
+  const applyPasteRows = () => {
+    if (parsedPasteRows.length === 0) return;
+    const stamp = Date.now().toString(36);
+    const created: Stage['slots'] = parsedPasteRows.map((row, index) => ({
+      id: `slot_${stamp}_${index}`,
+      label: '',
+      category: row.category,
+      beatmapId: row.beatmapId,
+      beatmap: null,
+      rulesetId: null,
+      requiredMods: [...row.requiredMods],
+      allowedMods: [...row.allowedMods],
+      freemod: row.freemod,
+      freestyle: row.freestyle,
+    }));
+    for (const slot of created) attemptedRef.current.delete(slot.beatmapId);
+    edit((next) => {
+      const target = next.stages[stageIndex]!;
+      target.slots = pasteMode === 'replace' ? created : [...target.slots, ...created];
+      assignSlotLabels(target.slots);
+    });
+    setPasteOpen(false);
+    setPasteText('');
+  };
+
   const openBatchModal = () => {
     setBatchScope('all');
     setBatchMode('replace');
@@ -1600,6 +1654,9 @@ function PoolEditor({
   return (
     <div className="flow-card">
       <div className="panel-head">
+        <button type="button" className="ghost small" onClick={openPasteModal}>
+          {t('Paste table')}
+        </button>
         <button
           type="button"
           className="ghost small"
@@ -1786,6 +1843,75 @@ function PoolEditor({
               })
             }
           />
+        </Modal>
+      ) : null}
+      {pasteOpen ? (
+        <Modal
+          title={t('Paste table')}
+          onClose={() => setPasteOpen(false)}
+          footer={
+            <>
+              {stage.slots.length > 0 ? (
+                <div className="segmented paste-table-mode">
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'append' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('append')}
+                  >
+                    {t('Append')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'replace' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('replace')}
+                  >
+                    {t('Replace')}
+                  </button>
+                </div>
+              ) : null}
+              <button type="button" className="ghost" onClick={() => setPasteOpen(false)}>
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={parsedPasteRows.length === 0}
+                onClick={applyPasteRows}
+              >
+                {parsedPasteRows.length > 0
+                  ? `${t('Import')} (${parsedPasteRows.length})`
+                  : t('Import')}
+              </button>
+            </>
+          }
+        >
+          <textarea
+            className="paste-table-input"
+            rows={7}
+            autoFocus
+            value={pasteText}
+            onChange={(event) => setPasteText(event.target.value)}
+          />
+          {parsedPasteRows.length > 0 ? (
+            <div className="paste-table-preview">
+              {parsedPasteRows.map((slot) => (
+                <div key={slot.id} className="paste-table-row">
+                  <span className="slot-tag">{slot.label || '—'}</span>
+                  <span className="paste-table-id">#{slot.beatmapId}</span>
+                  <span className="slot-mod-list">
+                    <ModStack
+                      items={slot.requiredMods.map((mod) => ({
+                        mod,
+                        variant: 'required' as const,
+                      }))}
+                    />
+                    {slot.freemod ? <span className="mod-chip allowed">Freemod</span> : null}
+                    {slot.freestyle ? <span className="mod-chip allowed">Freestyle</span> : null}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </Modal>
       ) : null}
       {batchOpen ? (

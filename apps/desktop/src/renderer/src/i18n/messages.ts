@@ -273,6 +273,7 @@ export const zhCN: Record<string, string> = {
   Seed: '种子',
   Captain: '队长',
   'Create a mappool to add beatmaps.': '创建图池以添加谱面。',
+  'Paste table': '粘贴表格',
   'Batch mods': '批量模组',
   'Force NF': '强制 NF',
   'Clears Freemod and Freestyle on all beatmaps. Continue?':
