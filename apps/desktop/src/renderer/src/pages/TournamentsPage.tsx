@@ -1937,9 +1937,15 @@ function PoolEditor({
                               })),
                             ]}
                           />
-                          {slot.freemod ? <span className="mod-chip allowed">Freemod</span> : null}
+                          {slot.freemod ? (
+                            <span className="mod-chip allowed" title="Freemod">
+                              FM
+                            </span>
+                          ) : null}
                           {slot.freestyle ? (
-                            <span className="mod-chip allowed">Freestyle</span>
+                            <span className="mod-chip allowed" title="Freestyle">
+                              FS
+                            </span>
                           ) : null}
                         </span>
                       ) : (
@@ -2039,8 +2045,16 @@ function PoolEditor({
                         variant: 'required' as const,
                       }))}
                     />
-                    {slot.freemod ? <span className="mod-chip allowed">Freemod</span> : null}
-                    {slot.freestyle ? <span className="mod-chip allowed">Freestyle</span> : null}
+                    {slot.freemod ? (
+                      <span className="mod-chip allowed" title="Freemod">
+                        FM
+                      </span>
+                    ) : null}
+                    {slot.freestyle ? (
+                      <span className="mod-chip allowed" title="Freestyle">
+                        FS
+                      </span>
+                    ) : null}
                   </span>
                 </div>
               ))}

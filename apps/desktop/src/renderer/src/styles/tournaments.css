@@ -30,9 +30,22 @@
   background: var(--surface-subtle);
 }
 
+.team-editor,
 .group-editor,
 .match-editor {
   background: var(--surface-raised);
+}
+
+.workspace-body.view-teams > .card {
+  background: var(--surface-subtle);
+}
+
+.workspace-body.view-teams > .card > .card-head button.ghost {
+  --button-bg: var(--surface-raised);
+}
+
+.team-editor button.ghost {
+  --button-bg: var(--surface-subtle);
 }
 
 .flow-card {
