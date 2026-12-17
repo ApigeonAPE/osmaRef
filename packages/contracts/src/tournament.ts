@@ -192,6 +192,7 @@ export const MappoolBeatmapInfoSchema = z.object({
   artist: z.string().default(''),
   mapper: z.string().default(''),
   difficultyName: z.string().default(''),
+  mode: z.string().optional(),
   beatmapsetId: z.number().int().positive().nullable().default(null),
   beatmapUrl: z.string().max(500).default(''),
   coverUrl: z.string().max(500).default(''),

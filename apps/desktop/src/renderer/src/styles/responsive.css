@@ -48,10 +48,31 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .slot-editor-list {
-    grid-template-columns:
-      max-content minmax(64px, 84px) minmax(84px, 110px) minmax(84px, 110px) minmax(0, 1fr)
-      var(--control-h);
+  .slot-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .slot-preview-title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .slot-preview-heading,
+  .slot-preview-diff {
+    display: inline;
+  }
+
+  .slot-preview-sep {
+    display: inline;
+    margin: 0 6px;
+    font-weight: 400;
+  }
+
+  .slot-controls {
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
   }
 
   .match-editor > .row:first-child {
