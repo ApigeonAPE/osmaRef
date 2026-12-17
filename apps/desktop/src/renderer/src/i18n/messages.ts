@@ -78,7 +78,8 @@ export const zhCN: Record<string, string> = {
   'Create': '创建房间',
   'opening…': '创建中…',
   'Quick room': '快速房间',
-  'Configured match': '已配置比赛',
+  'Pick a match': '选择比赛',
+  'Refereed by me': '裁判为自己',
   'Room name': '房间名',
   'Beatmap id': '谱面 ID',
   'Best of': '赛制（BO）',
@@ -440,6 +441,7 @@ export const zhCN: Record<string, string> = {
   Message: '消息',
   'No tournaments configured.': '尚未配置赛事。',
   'No matches configured.': '尚未配置比赛。',
+  'No matches assigned to you.': '没有裁判为自己的比赛。',
   'No upcoming matches': '没有待进行的比赛',
 
   // --- match results -------------------------------------------------------

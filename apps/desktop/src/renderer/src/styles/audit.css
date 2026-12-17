@@ -303,6 +303,13 @@
   margin-right: 0;
 }
 
+.match-pick-context {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .match-pick-team {
   padding: 4px 10px;
   border: 1px solid var(--border-subtle);
