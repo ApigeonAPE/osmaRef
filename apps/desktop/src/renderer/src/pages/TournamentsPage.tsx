@@ -36,6 +36,7 @@ import { modeLabel as beatmapModeLabel, rulesetName } from '../components/Beatma
 import { ModStack } from '../components/ModBadge';
 import { ModSelector, type ModSelection } from '../components/ModSelector';
 import { parseMappoolTable } from '../mappool-paste';
+import { parseTeamsTable } from '../team-paste';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
 
@@ -60,6 +61,35 @@ function parseMpRoomId(raw: string): number | null {
   if (!match) return null;
   const roomId = Number(match[1]);
   return Number.isInteger(roomId) && roomId > 0 ? roomId : null;
+}
+
+/** Resolves a user id, `#id`, user link (already normalised to `#id`), or username. */
+async function lookupOsuUserInput(raw: string): Promise<{ userId: number; username: string }> {
+  const stripped = raw.replace(/^#/, '');
+  const numeric = /^\d+$/.test(stripped) ? Number(stripped) : null;
+  const userId = numeric !== null && Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+  try {
+    return userId !== null
+      ? await window.osmaRef.osu.lookupUser(userId)
+      : await window.osmaRef.osu.lookupUserByName(raw);
+  } catch (cause) {
+    if (userId === null || raw.startsWith('#')) throw cause;
+    return await window.osmaRef.osu.lookupUserByName(raw);
+  }
+}
+
+function userLookupErrorMessage(
+  raw: string,
+  cause: unknown,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
+  const stripped = raw.replace(/^#/, '');
+  const numeric = /^\d+$/.test(stripped) ? Number(stripped) : null;
+  const userId = numeric !== null && Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+  const message = t(errorText(cause));
+  return userId !== null
+    ? t('user lookup failed for #{id}: {message}', { id: userId, message })
+    : t('user lookup failed for {name}: {message}', { name: raw, message });
 }
 
 const WORKSPACE_VIEWS: { id: WorkspaceView; label: string }[] = [
@@ -831,6 +861,64 @@ function TeamsEditor({
   const { t } = useI18n();
   const toast = useToast();
   const [pendingTeams, setPendingTeams] = useState<Set<number>>(new Set());
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteMode, setPasteMode] = useState<'append' | 'replace'>('append');
+
+  const parsedPasteTeams = useMemo(() => {
+    if (!pasteOpen || !pasteText.trim()) return [];
+    return parseTeamsTable(pasteText);
+  }, [pasteOpen, pasteText]);
+
+  const openPasteModal = () => {
+    setPasteText('');
+    setPasteMode('append');
+    setPasteOpen(true);
+  };
+
+  const applyPasteTeams = () => {
+    if (parsedPasteTeams.length === 0) return;
+    edit((next) => {
+      if (pasteMode === 'replace') {
+        next.teams = parsedPasteTeams.map((team, index) => ({
+          id: index,
+          name: team.name,
+          captainUserId: null,
+          members: team.members.map((member) => ({ ...member })),
+          seed: null,
+        }));
+        pruneTournamentReferences(next);
+        return;
+      }
+      let nextId = next.teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
+      for (const incoming of parsedPasteTeams) {
+        const existing = next.teams.find(
+          (entry) => entry.name.trim().toLowerCase() === incoming.name.trim().toLowerCase(),
+        );
+        if (existing) {
+          for (const member of incoming.members) {
+            const match = existing.members.find((entry) => entry.userId === member.userId);
+            if (!match) {
+              existing.members.push({ ...member });
+            } else if (!match.username && member.username) {
+              match.username = member.username;
+            }
+          }
+        } else {
+          next.teams.push({
+            id: nextId,
+            name: incoming.name,
+            captainUserId: null,
+            members: incoming.members.map((member) => ({ ...member })),
+            seed: null,
+          });
+          nextId += 1;
+        }
+      }
+    });
+    setPasteOpen(false);
+    setPasteText('');
+  };
 
   const addTeam = () => {
     const nextId = draft.teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
@@ -848,22 +936,9 @@ function TeamsEditor({
   const addMember = async (team: Team) => {
     const raw = (memberInput[team.id] ?? '').trim();
     if (!raw || pendingTeams.has(team.id)) return;
-    const numeric = /^\d+$/.test(raw.replace(/^#/, ''))
-      ? Number(raw.replace(/^#/, ''))
-      : null;
-    const userId = numeric !== null && Number.isInteger(numeric) && numeric > 0 ? numeric : null;
     setPendingTeams((previous) => new Set(previous).add(team.id));
     try {
-      let user;
-      try {
-        user =
-          userId !== null
-            ? await window.osmaRef.osu.lookupUser(userId)
-            : await window.osmaRef.osu.lookupUserByName(raw);
-      } catch (cause) {
-        if (userId === null || raw.startsWith('#')) throw cause;
-        user = await window.osmaRef.osu.lookupUserByName(raw);
-      }
+      const user = await lookupOsuUserInput(raw);
       edit((next) => {
         const target = next.teams.find((entry) => entry.id === team.id);
         if (!target || target.members.some((member) => member.userId === user.userId)) return;
@@ -871,18 +946,7 @@ function TeamsEditor({
       });
       setMemberInput((previous) => ({ ...previous, [team.id]: '' }));
     } catch (cause) {
-      const message = t(errorText(cause));
-      toast.error(
-        userId !== null
-          ? t('user lookup failed for #{id}: {message}', {
-              id: userId,
-              message,
-            })
-          : t('user lookup failed for {name}: {message}', {
-              name: raw,
-              message,
-            }),
-      );
+      toast.error(userLookupErrorMessage(raw, cause, t));
     } finally {
       setPendingTeams((previous) => {
         const next = new Set(previous);
@@ -908,9 +972,14 @@ function TeamsEditor({
     <Section
       title={t('Teams and roster')}
       actions={
-        <button type="button" className="ghost small" onClick={addTeam}>
-          {t('+ Team')}
-        </button>
+        <>
+          <button type="button" className="ghost small" onClick={openPasteModal}>
+            {t('Paste table')}
+          </button>
+          <button type="button" className="ghost small" onClick={addTeam}>
+            {t('+ Team')}
+          </button>
+        </>
       }
     >
       {draft.teams.length === 0 ? <p className="muted small">{t('No teams yet.')}</p> : null}
@@ -1036,6 +1105,71 @@ function TeamsEditor({
           </div>
         ))}
       </div>
+      {pasteOpen ? (
+        <Modal
+          title={t('Paste table')}
+          onClose={() => setPasteOpen(false)}
+          footer={
+            <>
+              {draft.teams.length > 0 ? (
+                <div className="segmented paste-table-mode">
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'append' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('append')}
+                  >
+                    {t('Append')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-item${pasteMode === 'replace' ? ' active' : ''}`}
+                    onClick={() => setPasteMode('replace')}
+                  >
+                    {t('Replace')}
+                  </button>
+                </div>
+              ) : null}
+              <button type="button" className="ghost" onClick={() => setPasteOpen(false)}>
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={parsedPasteTeams.length === 0}
+                onClick={applyPasteTeams}
+              >
+                {parsedPasteTeams.length > 0
+                  ? `${t('Import')} (${parsedPasteTeams.length})`
+                  : t('Import')}
+              </button>
+            </>
+          }
+        >
+          <textarea
+            className="paste-table-input"
+            rows={7}
+            autoFocus
+            value={pasteText}
+            onChange={(event) => setPasteText(event.target.value)}
+          />
+          {parsedPasteTeams.length > 0 ? (
+            <div className="paste-table-preview">
+              {parsedPasteTeams.map((team, index) => (
+                <div key={`${team.name}-${index}`} className="paste-table-row paste-team-row">
+                  <strong className="paste-team-name">{team.name}</strong>
+                  <div className="member-chips">
+                    {team.members.map((member) => (
+                      <span className="member-chip" key={member.userId}>
+                        {member.username || `#${member.userId}`}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Modal>
+      ) : null}
     </Section>
   );
 }
@@ -2368,11 +2502,13 @@ function MatchesEditor({
 }) {
   const model = useModel();
   const { t } = useI18n();
+  const toast = useToast();
   const selfUserId = model.state?.user?.userId ?? model.serverStatus?.userId ?? null;
   const selfUsername = model.state?.user?.username ?? model.serverStatus?.username ?? null;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [mpLinks, setMpLinks] = useState<Record<string, string>>({});
   const [refereeInput, setRefereeInput] = useState<Record<string, string>>({});
+  const [pendingMatches, setPendingMatches] = useState<Set<string>>(new Set());
   const [resolvedReferees, setResolvedReferees] = useState<Record<number, string>>({});
   const refereeLookups = useRef<Set<number>>(new Set());
 
@@ -2406,15 +2542,28 @@ function MatchesEditor({
     return map;
   }, [draft.teams, selfUserId, selfUsername]);
 
-  const addReferee = (matchId: string) => {
-    const userId = Number((refereeInput[matchId] ?? '').trim().replace(/^#/, ''));
-    if (!Number.isInteger(userId) || userId <= 0) return;
-    edit((next) => {
-      const target = next.stages[stageIndex]!.matches.find((entry) => entry.id === matchId);
-      if (!target || target.refereeIds.includes(userId)) return;
-      target.refereeIds = [...target.refereeIds, userId];
-    });
-    setRefereeInput({ ...refereeInput, [matchId]: '' });
+  const addReferee = async (matchId: string) => {
+    const raw = (refereeInput[matchId] ?? '').trim();
+    if (!raw || pendingMatches.has(matchId)) return;
+    setPendingMatches((previous) => new Set(previous).add(matchId));
+    try {
+      const user = await lookupOsuUserInput(raw);
+      setResolvedReferees((previous) => ({ ...previous, [user.userId]: user.username }));
+      edit((next) => {
+        const target = next.stages[stageIndex]!.matches.find((entry) => entry.id === matchId);
+        if (!target || target.refereeIds.includes(user.userId)) return;
+        target.refereeIds = [...target.refereeIds, user.userId];
+      });
+      setRefereeInput((previous) => ({ ...previous, [matchId]: '' }));
+    } catch (cause) {
+      toast.error(userLookupErrorMessage(raw, cause, t));
+    } finally {
+      setPendingMatches((previous) => {
+        const next = new Set(previous);
+        next.delete(matchId);
+        return next;
+      });
+    }
   };
 
   const toggle = (id: string) => {
@@ -2699,23 +2848,27 @@ function MatchesEditor({
                         ))}
                         <IdInput
                           kind="user"
+                          allowUsername
                           className="compact-input"
                           value={refereeInput[match.id] ?? ''}
+                          disabled={pendingMatches.has(match.id)}
                           onChange={(value) =>
-                            setRefereeInput({ ...refereeInput, [match.id]: value })
+                            setRefereeInput((previous) => ({ ...previous, [match.id]: value }))
                           }
                           onKeyDown={(event) => {
                             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                             event.preventDefault();
-                            addReferee(match.id);
+                            void addReferee(match.id);
                           }}
                           placeholder={t('user id')}
                         />
                         <button
                           type="button"
                           className="ghost small"
-                          disabled={!(refereeInput[match.id] ?? '').trim()}
-                          onClick={() => addReferee(match.id)}
+                          disabled={
+                            pendingMatches.has(match.id) || !(refereeInput[match.id] ?? '').trim()
+                          }
+                          onClick={() => void addReferee(match.id)}
                         >
                           {t('+ referee')}
                         </button>

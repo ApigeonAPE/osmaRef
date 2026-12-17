@@ -817,6 +817,16 @@
   margin-right: auto;
 }
 
+.paste-team-row {
+  flex-wrap: wrap;
+  padding: 6px 8px;
+}
+
+.paste-team-name {
+  flex: none;
+  margin-right: 4px;
+}
+
 .team-editor-head input,
 .team-editor-head select,
 .group-editor > .row:first-child > input,
