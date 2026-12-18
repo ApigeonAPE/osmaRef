@@ -61,6 +61,7 @@ import {
   correctionConflictMessage,
   createSession,
   diffRoomSnapshots,
+  diffSessionConfig,
   evaluateWinBy,
   automationActionsFor,
   expandAutomationMessages,
@@ -71,6 +72,7 @@ import {
   recordResult as recordSessionResult,
   reopenRoomSession,
   setFirstTeams as setSessionFirstTeams,
+  syncSessionConfig as syncRoomSessionConfig,
   undoLast,
 } from '@osmaref/domain';
 import {
@@ -1981,6 +1983,46 @@ export class ConnectionManager {
     const committed = this.commitSnapshot(this.updateSnapshotResult(session));
     this.emit({ type: 'session_updated', session: committed });
     return committed;
+  }
+
+  /** Pulls the latest stored tournament configuration into an open session. */
+  async syncSessionConfig(sessionId: string): Promise<MatchSession> {
+    const session = this.requireSession(sessionId);
+    if (this.isQuickSession(session) || session.chatOnly) {
+      throw new Error('quick rooms and chat channels cannot sync tournament configuration');
+    }
+    if (!isRoomOpen(session)) {
+      throw new DomainError(
+        'SESSION_NOT_ACTIVE',
+        `cannot sync configuration for a ${session.closedAt !== null ? 'closed' : session.status} session`,
+      );
+    }
+    const tournament = this.store.getTournament(session.tournamentId);
+    if (!tournament) throw new Error('tournament not found');
+    const stage = findStageForMatch(tournament, session.matchId);
+    const match = stage?.matches.find((entry) => entry.id === session.matchId);
+    if (!stage || !match) throw new Error('match not found');
+
+    const diff = diffSessionConfig(session, tournament);
+    const winByRule = this.winby.get(stage.winByRuleId);
+    const winBy = winByRule ? winBySnapshot(winByRule) : null;
+    const now = new Date().toISOString();
+    const synced = syncRoomSessionConfig(session, this.snapshotFor(tournament), winBy, now);
+    const projected = this.updateSnapshotResult(synced);
+
+    this.persistSession(projected);
+    this.appendEvent(projected, 'room_settings_changed', 'synced tournament configuration', {
+      revision: tournament.revision,
+      changes: diff.changedSections,
+    });
+    this.emit({ type: 'session_updated', session: projected });
+    this.emitState();
+    this.log(
+      'info',
+      'room',
+      `synced tournament configuration for match ${projected.matchId} (revision ${tournament.revision})`,
+    );
+    return projected;
   }
 
   async undo(sessionId: string): Promise<MatchSession> {

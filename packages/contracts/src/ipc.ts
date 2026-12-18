@@ -656,6 +656,8 @@ export interface DesktopApi {
     undo(sessionId: string): Promise<MatchSession>;
     /** Re-syncs a finished session's snapshot into its tournament. */
     syncMatch(sessionId: string): Promise<MatchSession>;
+    /** Pulls the latest stored tournament configuration into an open session. */
+    syncConfig(sessionId: string): Promise<MatchSession>;
     /** Binds an ad-hoc room to a stored match; only allowed once per room. */
     bindMatch(input: {
       sessionId: string;
@@ -787,6 +789,7 @@ export const IPC = {
   sessionsSkipScore: 'sessions:skip-score',
   sessionsUndo: 'sessions:undo',
   sessionsSyncMatch: 'sessions:sync-match',
+  sessionsSyncConfig: 'sessions:sync-config',
   sessionsAdjustScore: 'sessions:adjust-score',
   sessionsSetFirstTeams: 'sessions:set-first-teams',
   sessionsBindMatch: 'sessions:bind-match',

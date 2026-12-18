@@ -9,4 +9,5 @@ export * from './log-export';
 export * from './log-filter';
 export * from './random-pick';
 export * from './slot-mods';
+export * from './sync-config';
 export * from './version';

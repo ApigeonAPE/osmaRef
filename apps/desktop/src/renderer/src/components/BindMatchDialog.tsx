@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import type { MatchSession, Tournament } from '@osmaref/contracts';
+import { isRoomOpen, type MatchSession, type Tournament } from '@osmaref/contracts';
+import { diffSessionConfig } from '@osmaref/domain';
 import { useI18n } from '../i18n';
 import { errorText } from '../errors';
 import { Field, Modal } from '../ui';
@@ -9,24 +10,41 @@ export function BindMatchDialog({
   tournaments,
   onClose,
   onSave,
+  onSync,
 }: {
   session: MatchSession;
   tournaments: Tournament[];
   onClose: () => void;
   onSave: (input: { tournamentId: string; matchId: string }) => Promise<void>;
+  onSync: () => Promise<void>;
 }) {
   const { t } = useI18n();
 
-  const alreadyBound = useMemo(
+  const boundTournament = useMemo(
     () =>
-      tournaments.some(
+      tournaments.find(
         (tournament) =>
           tournament.id === session.tournamentId &&
           tournament.stages.some((stage) =>
             stage.matches.some((match) => match.id === session.matchId),
           ),
-      ),
+      ) ?? null,
     [tournaments, session.tournamentId, session.matchId],
+  );
+  const alreadyBound = boundTournament !== null;
+
+  const syncDiff = useMemo(
+    () => (boundTournament ? diffSessionConfig(session, boundTournament) : null),
+    [session, boundTournament],
+  );
+  const blockingReason = syncDiff?.blockingReasons[0] ?? null;
+  const canSync = Boolean(
+    alreadyBound &&
+      isRoomOpen(session) &&
+      !session.chatOnly &&
+      syncDiff &&
+      syncDiff.hasChanges &&
+      syncDiff.blockingReasons.length === 0,
   );
 
   const initial = useMemo(() => {
@@ -79,7 +97,26 @@ export function BindMatchDialog({
     try {
       await onSave({ tournamentId, matchId });
     } catch (cause) {
-      setError(errorText(cause));
+      setError(t(errorText(cause)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sync = async () => {
+    if (!canSync) return;
+    if (
+      syncDiff?.changedSections.includes('flow') &&
+      !window.confirm(t('Sync tournament configuration? The match flow will be updated.'))
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSync();
+    } catch (cause) {
+      setError(t(errorText(cause)));
     } finally {
       setBusy(false);
     }
@@ -94,22 +131,34 @@ export function BindMatchDialog({
           <button type="button" className="ghost" onClick={onClose} disabled={busy}>
             {t('Cancel')}
           </button>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => void save()}
-            disabled={busy || alreadyBound || !selected || hasMplink}
-          >
-            {busy ? t('saving…') : t('Save')}
-          </button>
+          {alreadyBound ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void sync()}
+              disabled={busy || !canSync}
+            >
+              {busy ? t('Syncing…') : t('Sync')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void save()}
+              disabled={busy || !selected || hasMplink}
+            >
+              {busy ? t('saving…') : t('Save')}
+            </button>
+          )}
         </>
       }
     >
       {alreadyBound ? (
         <div className="banner error">{t('This room is already bound to a match.')}</div>
       ) : null}
+      {blockingReason ? <div className="banner error">{t(blockingReason)}</div> : null}
       {error ? <div className="banner error">{error}</div> : null}
-      {hasMplink ? (
+      {!alreadyBound && hasMplink ? (
         <div className="banner error">{t('That match already has an MP link.')}</div>
       ) : null}
       <div className="form-grid">

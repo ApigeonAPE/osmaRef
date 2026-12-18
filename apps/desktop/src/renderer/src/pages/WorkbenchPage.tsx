@@ -2028,6 +2028,12 @@ export function WorkbenchPage({
             await model.refreshSessions();
             await model.refreshTournaments();
           }}
+          onSync={async () => {
+            await window.osmaRef.sessions.syncConfig(session.id);
+            setBindOpen(false);
+            await model.refreshSessions();
+            toast.success(t('Synced tournament config'));
+          }}
         />
       ) : null}
       {randomOpen && pool ? (

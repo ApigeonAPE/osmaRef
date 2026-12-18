@@ -94,6 +94,10 @@ export const zhCN: Record<string, string> = {
   'Match finished': '比赛结束',
   'Lobby finished': 'Lobby 结束',
   'Sync to tournament': '同步到赛事',
+  Sync: '同步',
+  'Syncing…': '同步中…',
+  'Synced tournament config': '已同步赛事配置',
+  'Sync tournament configuration? The match flow will be updated.': '同步赛事配置？比赛流程将随之更新。',
   'Tied score. Select the tiebreaker.': '比分持平，请选择决胜图。',
   'Review the scores or select another beatmap.': '请复核比分或选择下一张图。',
   'Tournament revision conflict: reload the latest tournament and reapply your edits.':
@@ -502,6 +506,11 @@ export const zhCN: Record<string, string> = {
   'that match already has an open room': '该比赛已有打开的房间。',
   'that match already has a room session': '该比赛已有房间记录。',
   'this room is already bound to a match': '当前房间已绑定比赛。',
+  'quick rooms and chat channels cannot sync tournament configuration':
+    '快速房间和聊天频道无法同步赛事配置。',
+  'platform cannot be changed for an open room': '已打开的房间不能更改比赛平台。',
+  'match type cannot be changed for an open room': '已打开的房间不能更改比赛类型。',
+  'teams cannot be changed after the match has started': '比赛开始后不能更改参赛队伍。',
   'this session has no chat channel yet': '该房间还没有聊天频道。',
   'enter an IRC channel or username': '请输入 IRC 频道或用户名。',
   'enter a lazer room id': '请输入 lazer 房间 ID。',
