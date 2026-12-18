@@ -499,3 +499,12 @@ export function normalizeMatchType(value: string): import('@osmaref/contracts').
 export function displayNameFromNick(nick: string): string {
   return nick.replace(/_/g, ' ');
 }
+
+const CTCP_ACTION_RE = /^(?:\u0001)?ACTION\s+([\s\S]*?)(?:\u0001)?$/i;
+
+/** Strips a CTCP ACTION (`/me`) wrapper and returns its inner text. */
+export function unwrapCtcpAction(text: string): { text: string; action: true } | null {
+  const match = CTCP_ACTION_RE.exec(text.trim());
+  if (!match) return null;
+  return { text: match[1]!, action: true };
+}

@@ -62,6 +62,30 @@
   white-space: pre-wrap;
 }
 
+.chat-history-divider {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  margin: 8px 0;
+  padding: 0 8px;
+  flex: none;
+}
+
+.chat-history-divider::before,
+.chat-history-divider::after {
+  content: '';
+  flex: 1;
+  border-bottom: 3px solid var(--accent-solid);
+}
+
+.chat-history-divider span {
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 13px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
 .chat-input {
   display: grid;
   grid-template-columns: 1fr auto;

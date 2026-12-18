@@ -4,6 +4,7 @@ import {
   createBanchoRoomState,
   parseBanchoLine,
   displayNameFromNick,
+  unwrapCtcpAction,
   MATCH_URL,
   type BanchoRoomState,
 } from './bancho';
@@ -599,21 +600,19 @@ export class IrcChatTransport implements ChatTransport {
   private readonly historyByChannel = new Map<string, ChatEnvelope[]>();
   private readonly handlePrivmsg = (message: Privmsg): void => {
     const channelId = message.target.startsWith('#') ? message.target : message.from;
-    const actionMatch = /^(?:\u0001)?ACTION\s+([\s\S]*?)(?:\u0001)?$/i.exec(
-      message.text.trim(),
-    );
+    const unwrapped = unwrapCtcpAction(message.text);
     const envelope: ChatEnvelope = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       channelId,
       userId: null,
       username: displayNameFromNick(message.from),
-      text: actionMatch ? actionMatch[1]! : message.text,
+      text: unwrapped ? unwrapped.text : message.text,
       at: new Date().toISOString(),
       self:
         message.from.replace(/ /g, '_').toLowerCase() ===
         this.selfUsername.replace(/ /g, '_').toLowerCase(),
       system: false,
-      action: Boolean(actionMatch),
+      action: unwrapped !== null,
     };
     this.record(envelope);
     for (const listener of this.listeners) listener(envelope);

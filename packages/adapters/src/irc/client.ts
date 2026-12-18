@@ -8,6 +8,7 @@ import {
   type IrcMessage,
   type Privmsg,
 } from './parser';
+import { unwrapCtcpAction } from './bancho';
 import type { IrcWireMessage } from '@osmaref/contracts';
 
 export interface IrcSocketTarget {
@@ -202,7 +203,7 @@ export class IrcClient extends EventEmitter {
         nick: this.options.username,
         target,
         text: line,
-        action: isAction(line),
+        action: unwrapCtcpAction(line) !== null,
       });
       this.send(`PRIVMSG ${target} :${line}`);
     }
@@ -340,7 +341,7 @@ export class IrcClient extends EventEmitter {
           nick: privmsg.from,
           target: privmsg.target,
           text: privmsg.text,
-          action: isAction(privmsg.text),
+          action: unwrapCtcpAction(privmsg.text) !== null,
         });
       }
       this.emit('privmsg', privmsg);
@@ -417,9 +418,4 @@ export function formatIrcLoginFailure(
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Mirrors the ACTION unwrapping used by the chat transport. */
-function isAction(text: string): boolean {
-  return /^(?:\u0001)?ACTION\s+([\s\S]*?)(?:\u0001)?$/i.test(text.trim());
 }
