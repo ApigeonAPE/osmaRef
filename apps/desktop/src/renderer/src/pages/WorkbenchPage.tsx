@@ -1714,13 +1714,16 @@ export function WorkbenchPage({
                           slot={slot}
                           info={info}
                           failure={failure}
-                                          action={action}
+                          action={action}
+                          protectedBy={protectedSlot ? (protector ?? null) : undefined}
                           current={Boolean(current)}
                           actionable={actionable}
                           teamOneId={session.teamOneId}
                           teamTwoId={session.teamTwoId}
                           title={`beatmap ${slot.beatmapId}${
                             action ? `, ${action.kind} by ${teamName(action.teamId)}` : ''
+                          }${
+                            used && protectedSlot ? `, protect by ${teamName(protector)}` : ''
                           }${failure ? `, ${failure.message}` : ''}`}
                           onActivate={() => applySlot(slot)}
                           onContextMenu={(event) => {

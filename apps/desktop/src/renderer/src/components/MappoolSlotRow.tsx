@@ -14,6 +14,7 @@ export function MappoolSlotRow({
   failure,
   index,
   action,
+  protectedBy,
   current = false,
   actionable = false,
   teamOneId,
@@ -27,6 +28,7 @@ export function MappoolSlotRow({
   failure?: BeatmapLookupFailure;
   index?: number;
   action?: MappoolRowAction | null;
+  protectedBy?: string | null;
   current?: boolean;
   actionable?: boolean;
   teamOneId?: string;
@@ -48,6 +50,7 @@ export function MappoolSlotRow({
       info={info}
       failure={failure}
       action={action}
+      protectedBy={protectedBy}
       current={current}
       actionable={actionable}
       teamOneId={teamOneId}
