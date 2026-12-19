@@ -17,8 +17,12 @@ import {
   MatchExternalSchema,
   MatchSessionSchema,
   TournamentAccessSchema,
+  isV7TournamentInput,
+  migrateV7SessionToV10,
+  migrateV7TournamentToV10,
   parseTournament as parseTournamentInput,
   toLobbyLogSession,
+  type V7TournamentMigrationContext,
 } from '@osmaref/contracts';
 import {
   MIGRATION_TEAM_MAP_SCORES,
@@ -181,6 +185,26 @@ function inspectPendingSqliteMigrations(
       return { dbPath: path, items: [] };
     }
 
+    if (dataVersion === 6) {
+      return {
+        dbPath: path,
+        items: [
+          {
+            id: 'store-schema-upgrade-v6-to-v7',
+            destructive: false,
+            summary: {
+              en: 'Upgrade database schema from v6 to v7 (tournament format v10).',
+              zh: '将数据库结构从 v6 升级到 v7（赛事格式 v10）。',
+            },
+            impact: {
+              en: 'Existing tournaments, room sessions, and logs will be migrated and preserved.',
+              zh: '现有赛事配置、房间会话和日志将自动迁移并保留。',
+            },
+          },
+        ],
+      };
+    }
+
     if (dataVersion < STORE_DATA_VERSION) {
       return {
         dbPath: path,
@@ -234,9 +258,41 @@ function inspectPendingJsonMigrations(path: string): PendingStoreMigration {
   const items: StoreMigrationItem[] = [];
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
+      dataVersion?: unknown;
       migrations?: unknown;
       sessions?: unknown;
     };
+    const dataVersion = typeof parsed.dataVersion === 'number' ? parsed.dataVersion : 0;
+    if (dataVersion === 6) {
+      items.push({
+        id: 'store-schema-upgrade-v6-to-v7',
+        destructive: false,
+        summary: {
+          en: 'Upgrade database schema from v6 to v7 (tournament format v10).',
+          zh: '将数据库结构从 v6 升级到 v7（赛事格式 v10）。',
+        },
+        impact: {
+          en: 'Existing tournaments, room sessions, and logs will be migrated and preserved.',
+          zh: '现有赛事配置、房间会话和日志将自动迁移并保留。',
+        },
+      });
+      return { dbPath: path, items };
+    }
+    if (dataVersion > 0 && dataVersion < STORE_DATA_VERSION) {
+      items.push({
+        id: 'store-schema-upgrade',
+        destructive: true,
+        summary: {
+          en: `Upgrade database schema from v${dataVersion} to v${STORE_DATA_VERSION} and rebuild tournament tables.`,
+          zh: `将数据库结构从 v${dataVersion} 升级到 v${STORE_DATA_VERSION} 并重建赛事表。`,
+        },
+        impact: {
+          en: 'Older tournaments and room sessions will be discarded. Runtime logs are kept.',
+          zh: '此前的赛事配置和房间会话将被清空，运行日志会保留。',
+        },
+      });
+      return { dbPath: path, items };
+    }
     const applied =
       Array.isArray(parsed.migrations) &&
       parsed.migrations.includes(MIGRATION_TEAM_MAP_SCORES);
@@ -364,10 +420,76 @@ class SqliteStore implements AppStore {
 
     const row = this.db.prepare('PRAGMA user_version').get();
     const dataVersion = Number(row?.['user_version'] ?? 0);
-    if (dataVersion < STORE_DATA_VERSION) {
-      // The tournament document is now split into relational tables. There is
-      // no released v5 store, so any older database is discarded rather than
-      // migrated field by field.
+    if (dataVersion === 6) {
+      const rawTournaments = readRawV6Tournaments(this.db);
+      const migratedTournaments: Tournament[] = [];
+      const tournamentContexts = new Map<string, V7TournamentMigrationContext>();
+      const warnings: string[] = [];
+
+      for (const rawTournament of rawTournaments) {
+        const rawId = String(rawTournament['id'] ?? '(unknown)');
+        try {
+          const migrated = migrateV7TournamentToV10(rawTournament, {
+            preserveLocalCoverUrls: true,
+          });
+          migratedTournaments.push(migrated.tournament);
+          tournamentContexts.set(migrated.tournament.id, migrated.context);
+          for (const note of migrated.notes) {
+            warnings.push(`tournament ${rawId}: ${note}`);
+          }
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          warnings.push(`skipped unreadable v6 tournament ${rawId}: ${detail}`);
+        }
+      }
+
+      dropTournamentTables(this.db);
+      createTournamentTables(this.db);
+      for (const tournament of migratedTournaments) {
+        insertTournament(this.db, tournament);
+      }
+
+      const sessionRows = this.db.prepare('SELECT id, data FROM sessions').all();
+      const updateSessionStmt = this.db.prepare('UPDATE sessions SET data = ? WHERE id = ?');
+      let migratedSessions = 0;
+      for (const sessionRow of sessionRows) {
+        const sessionId = String(sessionRow['id']);
+        try {
+          const parsed = JSON.parse(String(sessionRow['data'])) as unknown;
+          const step1 = migrateSessionRecord(parsed);
+          const step2 = migrateV7SessionToV10(step1.data, tournamentContexts);
+          if (step1.changed || step2.changed) {
+            updateSessionStmt.run(JSON.stringify(step2.data), sessionId);
+          }
+          migratedSessions += 1;
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          warnings.push(`could not migrate v6 session ${sessionId}: ${detail}`);
+        }
+      }
+
+      this.db.exec(`PRAGMA user_version = ${STORE_DATA_VERSION};`);
+      const now = new Date().toISOString();
+      this.appendRuntimeLog({
+        id: `upgrade_${Date.now()}`,
+        at: now,
+        level: 'info',
+        scope: 'store',
+        message: `upgraded store data from v6 to v${STORE_DATA_VERSION}; migrated ${migratedTournaments.length} tournament(s) and ${migratedSessions} session(s)`,
+        details: null,
+      });
+      warnings.forEach((warning, index) => {
+        this.appendRuntimeLog({
+          id: `upgrade_warn_${Date.now()}_${index}`,
+          at: now,
+          level: 'warn',
+          scope: 'store',
+          message: warning,
+          details: null,
+        });
+      });
+    } else if (dataVersion < STORE_DATA_VERSION) {
+      // Databases older than v6 cannot be reliably migrated field by field.
       const upgraded = dataVersion > 0;
       dropTournamentTables(this.db);
       createTournamentTables(this.db);
@@ -1501,6 +1623,371 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
   return parsed.success ? parsed.data : null;
 }
 
+function readRawV6Tournaments(db: SqliteDatabase): Record<string, unknown>[] {
+  const tables = new Set(
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => String(row['name'])),
+  );
+  if (!tables.has('tournaments')) return [];
+
+  const tournamentCols = tableColumns(db, 'tournaments');
+  const hasSourceTracing = tournamentCols.has('source_tracing');
+  const matchCols = tables.has('matches') ? tableColumns(db, 'matches') : new Set<string>();
+  const hasMatchSource = matchCols.has('source');
+  const beatmapCols = tables.has('mappool_slot_beatmaps')
+    ? tableColumns(db, 'mappool_slot_beatmaps')
+    : new Set<string>();
+  const hasBeatmapMode = beatmapCols.has('mode');
+
+  const queryAll = (table: string, sql: string, ...params: (string | number)[]) =>
+    tables.has(table) ? db.prepare(sql).all(...params) : [];
+
+  const tournamentRows = db.prepare('SELECT * FROM tournaments ORDER BY updated_at DESC').all();
+  return tournamentRows.map((row) => {
+    const id = String(row['id']);
+    const teamRows = queryAll(
+      'teams',
+      'SELECT * FROM teams WHERE tournament_id = ? ORDER BY position',
+      id,
+    );
+    const memberRows = queryAll(
+      'team_members',
+      'SELECT * FROM team_members WHERE tournament_id = ? ORDER BY team_id, position',
+      id,
+    );
+    const membersByTeam = new Map<number, unknown[]>();
+    for (const member of memberRows) {
+      const teamId = Number(member['team_id']);
+      const list = membersByTeam.get(teamId) ?? [];
+      list.push({ userId: Number(member['user_id']), username: String(member['username']) });
+      membersByTeam.set(teamId, list);
+    }
+    const teams = teamRows.map((team) => ({
+      id: Number(team['id']),
+      name: String(team['name']),
+      captainUserId: team['captain_user_id'] === null ? null : Number(team['captain_user_id']),
+      seed: team['seed'] === null ? null : Number(team['seed']),
+      members: membersByTeam.get(Number(team['id'])) ?? [],
+    }));
+
+    const stageRows = queryAll(
+      'stages',
+      'SELECT * FROM stages WHERE tournament_id = ? ORDER BY position',
+      id,
+    );
+    const groupRows = queryAll(
+      'stage_groups',
+      'SELECT * FROM stage_groups WHERE tournament_id = ? ORDER BY stage_id, position',
+      id,
+    );
+    const groupTeamRows = queryAll(
+      'stage_group_teams',
+      'SELECT * FROM stage_group_teams WHERE tournament_id = ? ORDER BY stage_id, group_id, position',
+      id,
+    );
+    const slotRows = queryAll(
+      'mappool_slots',
+      'SELECT * FROM mappool_slots WHERE tournament_id = ? ORDER BY stage_id, position',
+      id,
+    );
+    const beatmapRows = queryAll(
+      'mappool_slot_beatmaps',
+      'SELECT * FROM mappool_slot_beatmaps WHERE tournament_id = ?',
+      id,
+    );
+    const flowRows = queryAll('flows', 'SELECT * FROM flows WHERE tournament_id = ?', id);
+    const phaseRows = queryAll(
+      'flow_phases',
+      'SELECT * FROM flow_phases WHERE tournament_id = ? ORDER BY stage_id, position',
+      id,
+    );
+    const triggerRows = queryAll(
+      'flow_triggers',
+      'SELECT * FROM flow_triggers WHERE tournament_id = ? ORDER BY stage_id, position',
+      id,
+    );
+    const matchRows = queryAll(
+      'matches',
+      'SELECT * FROM matches WHERE tournament_id = ? ORDER BY stage_id, position',
+      id,
+    );
+    const matchTeamRows = queryAll(
+      'match_teams',
+      'SELECT * FROM match_teams WHERE tournament_id = ? ORDER BY stage_id, match_id, position',
+      id,
+    );
+    const refereeRows = queryAll(
+      'match_referees',
+      'SELECT * FROM match_referees WHERE tournament_id = ? ORDER BY stage_id, match_id, position',
+      id,
+    );
+    const matchBeatmapRows = queryAll(
+      'match_beatmaps',
+      'SELECT * FROM match_beatmaps WHERE tournament_id = ? ORDER BY stage_id, match_id, position',
+      id,
+    );
+    const scoreRows = queryAll(
+      'match_beatmap_scores',
+      'SELECT * FROM match_beatmap_scores WHERE tournament_id = ? ORDER BY stage_id, match_id, beatmap_position, position',
+      id,
+    );
+
+    const stages = stageRows.map((stage) => {
+      const stageId = String(stage['id']);
+      const groups = groupRows
+        .filter((group) => String(group['stage_id']) === stageId)
+        .map((group) => ({
+          id: String(group['id']),
+          name: String(group['name']),
+          teamIds: groupTeamRows
+            .filter(
+              (link) =>
+                String(link['stage_id']) === stageId &&
+                String(link['group_id']) === String(group['id']),
+            )
+            .map((link) => Number(link['team_id'])),
+        }));
+
+      const slots = slotRows
+        .filter((slot) => String(slot['stage_id']) === stageId)
+        .map((slot) => {
+          const beatmap = beatmapRows.find(
+            (entry) =>
+              String(entry['stage_id']) === stageId &&
+              String(entry['slot_id']) === String(slot['id']),
+          );
+          const parsedSlot: Record<string, unknown> = {
+            id: String(slot['id']),
+            label: String(slot['label']),
+            category: String(slot['category']),
+            beatmapId: Number(slot['beatmap_id']),
+            beatmap: beatmap
+              ? {
+                  id: Number(beatmap['id']),
+                  title: String(beatmap['title']),
+                  artist: String(beatmap['artist']),
+                  mapper: String(beatmap['mapper']),
+                  difficultyName: String(beatmap['difficulty_name']),
+                  ...(hasBeatmapMode &&
+                  typeof beatmap['mode'] === 'string' &&
+                  beatmap['mode'].length > 0
+                    ? { mode: beatmap['mode'] }
+                    : {}),
+                  beatmapsetId:
+                    beatmap['beatmapset_id'] === null ? null : Number(beatmap['beatmapset_id']),
+                  beatmapUrl: String(beatmap['beatmap_url']),
+                  coverUrl: String(beatmap['cover_url']),
+                }
+              : null,
+            rulesetId: slot['ruleset_id'] === null ? null : Number(slot['ruleset_id']),
+            requiredMods: parseStringArray(slot['required_mods']),
+            allowedMods: parseStringArray(slot['allowed_mods']),
+            freestyle: Number(slot['freestyle']) === 1,
+            freemod: Number(slot['freemod']) === 1,
+          };
+          if (slot['note'] !== null && slot['note'] !== undefined) {
+            parsedSlot['note'] = String(slot['note']);
+          }
+          return parsedSlot;
+        });
+
+      const flowRow = flowRows.find((entry) => String(entry['stage_id']) === stageId);
+      const flow = {
+        id: flowRow ? String(flowRow['id']) : `flow_${stageId}`,
+        name: flowRow ? String(flowRow['name']) : 'Match Flow',
+        phases: phaseRows
+          .filter((phase) => String(phase['stage_id']) === stageId)
+          .map((phase) => ({
+            id: String(phase['id']),
+            action: String(phase['action']),
+            countPerTeam: Number(phase['count_per_team']),
+            phaseOrder: String(phase['phase_order']),
+          })),
+        triggers: triggerRows
+          .filter((trigger) => String(trigger['stage_id']) === stageId)
+          .map((trigger) => ({
+            id: String(trigger['id']),
+            subject: String(trigger['subject']),
+            threshold: Number(trigger['threshold']),
+            repeatEvery:
+              trigger['repeat_every'] === null ? null : Number(trigger['repeat_every']),
+            grantTo: String(trigger['grant_to']),
+            action: String(trigger['action']),
+            count: Number(trigger['count']),
+          })),
+      };
+
+      const matches = matchRows
+        .filter((match) => String(match['stage_id']) === stageId)
+        .map((match) => {
+          const matchId = String(match['id']);
+          const beatmaps = matchBeatmapRows
+            .filter(
+              (entry) =>
+                String(entry['stage_id']) === stageId && String(entry['match_id']) === matchId,
+            )
+            .map((entry) => ({
+              slotLabel: String(entry['slot_label']),
+              beatmapId: entry['beatmap_id'] === null ? null : Number(entry['beatmap_id']),
+              winner: entry['winner'] === null ? null : String(entry['winner']),
+              scores: scoreRows
+                .filter(
+                  (score) =>
+                    String(score['stage_id']) === stageId &&
+                    String(score['match_id']) === matchId &&
+                    Number(score['beatmap_position']) === Number(entry['position']),
+                )
+                .map((score) => ({
+                  userId: score['user_id'] === null ? null : Number(score['user_id']),
+                  username: String(score['username']),
+                  score: Number(score['score']),
+                  passed: Number(score['passed']) === 1,
+                })),
+            }));
+          const base: Record<string, unknown> = {
+            id: matchId,
+            groupId: match['group_id'] === null ? null : String(match['group_id']),
+            refereeIds: refereeRows
+              .filter(
+                (referee) =>
+                  String(referee['stage_id']) === stageId &&
+                  String(referee['match_id']) === matchId,
+              )
+              .map((referee) => Number(referee['user_id'])),
+            scheduledAt: String(match['scheduled_at']),
+            result: {
+              scoreRed: Number(match['result_score_red'] ?? 0),
+              scoreBlue: Number(match['result_score_blue'] ?? 0),
+              roomIds: parseNumberArray(match['result_room_ids']),
+              activeRoomId:
+                match['result_active_room_id'] === null
+                  ? null
+                  : Number(match['result_active_room_id']),
+              beatmaps,
+            },
+          };
+          if (hasMatchSource && typeof match['source'] === 'string' && match['source'].length > 0) {
+            try {
+              base['source'] = JSON.parse(match['source']);
+            } catch {
+              // ignore malformed legacy source JSON
+            }
+          }
+          if (match['notes'] !== null && match['notes'] !== undefined) {
+            base['notes'] = String(match['notes']);
+          }
+          if (match['type'] === 'lobby') {
+            return {
+              ...base,
+              type: 'lobby',
+              teamIds: matchTeamRows
+                .filter(
+                  (link) =>
+                    String(link['stage_id']) === stageId && String(link['match_id']) === matchId,
+                )
+                .map((link) => Number(link['team_id'])),
+              roomMode: String(match['room_mode']),
+            };
+          }
+          return {
+            ...base,
+            type: 'match',
+            teamRedId: Number(match['team_red_id']),
+            teamBlueId: Number(match['team_blue_id']),
+            roomMode: String(match['room_mode']),
+          };
+        });
+
+      return {
+        id: stageId,
+        name: String(stage['name']),
+        order: Number(stage['order_index']),
+        type: String(stage['type']),
+        groups,
+        bestOf: Number(stage['best_of']),
+        winCondition: String(stage['win_condition']),
+        winByRuleId: String(stage['win_by_rule_id']),
+        slots,
+        flow,
+        matches,
+      };
+    });
+
+    const automationRows = queryAll(
+      'automation_messages',
+      'SELECT * FROM automation_messages WHERE tournament_id = ? ORDER BY trigger, position',
+      id,
+    );
+    const automation: Record<string, unknown[]> = {};
+    for (const trigger of AUTOMATION_TRIGGERS) automation[trigger] = [];
+    for (const entry of automationRows) {
+      const trigger = String(entry['trigger']);
+      const messages = automation[trigger] ?? [];
+      const type = String(entry['action_type']);
+      if (type === 'chat') {
+        messages.push({ type: 'chat', template: String(entry['template']) });
+      } else if (type === 'result') {
+        messages.push({ type: 'result' });
+      } else {
+        continue;
+      }
+      automation[trigger] = messages;
+    }
+
+    const webhookRows = queryAll(
+      'webhooks',
+      'SELECT * FROM webhooks WHERE tournament_id = ? ORDER BY position',
+      id,
+    );
+    const webhookTriggerRows = queryAll(
+      'webhook_triggers',
+      'SELECT * FROM webhook_triggers WHERE tournament_id = ? ORDER BY webhook_position, position',
+      id,
+    );
+    const webhooks = webhookRows.map((webhook) => ({
+      kind: String(webhook['kind']),
+      name: String(webhook['name']),
+      url: String(webhook['url']),
+      triggers: webhookTriggerRows
+        .filter((entry) => Number(entry['webhook_position']) === Number(webhook['position']))
+        .map((entry) => String(entry['trigger'])),
+    }));
+
+    const source =
+      row['source_provider'] === null || row['source_provider'] === undefined
+        ? null
+        : {
+            provider: String(row['source_provider']),
+            remoteId: String(row['source_remote_id'] ?? ''),
+            remoteRevision:
+              row['source_remote_revision'] === null ? null : String(row['source_remote_revision']),
+            etag: row['source_etag'] === null ? null : String(row['source_etag']),
+            importedAt: String(row['source_imported_at'] ?? ''),
+            tracing: hasSourceTracing ? Number(row['source_tracing'] ?? 0) === 1 : false,
+          };
+
+    return {
+      schemaVersion: Number(row['schema_version']),
+      id,
+      name: String(row['name']),
+      abbreviation: String(row['abbreviation']),
+      platform: String(row['platform']),
+      mode: String(row['mode']),
+      teamSize: Number(row['team_size']),
+      teams,
+      stages,
+      automation,
+      webhooks,
+      revision: Number(row['revision']),
+      createdAt: String(row['created_at']),
+      updatedAt: String(row['updated_at']),
+      source,
+    };
+  });
+}
+
 function parseStringArray(value: unknown): string[] {
   try {
     const parsed = JSON.parse(String(value ?? '[]')) as unknown;
@@ -1556,10 +2043,72 @@ export class JsonStore implements AppStore {
         this.state.runtimeLogs = parsed.runtimeLogs ?? [];
         this.state.lobbyLogSessions = parsed.lobbyLogSessions ?? [];
         this.state.migrations = parsed.migrations ?? [];
-        if ((parsed.dataVersion ?? 0) < STORE_DATA_VERSION) {
-          // Match the SQLite upgrade: tournaments and sessions from older
-          // versions are discarded, both log collections survive.
-          const upgraded = (parsed.dataVersion ?? 0) > 0;
+        const dataVersion = parsed.dataVersion ?? 0;
+        if (dataVersion === 6) {
+          const contexts = new Map<string, V7TournamentMigrationContext>();
+          const tournaments: Tournament[] = [];
+          const warnings: string[] = [];
+          for (const rawTournament of parsed.tournaments ?? []) {
+            if (isV7TournamentInput(rawTournament)) {
+              try {
+                const migrated = migrateV7TournamentToV10(rawTournament, {
+                  preserveLocalCoverUrls: true,
+                });
+                tournaments.push(migrated.tournament);
+                contexts.set(migrated.tournament.id, migrated.context);
+                for (const note of migrated.notes) {
+                  warnings.push(`tournament ${migrated.tournament.id}: ${note}`);
+                }
+              } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error);
+                warnings.push(`skipped unreadable v6 tournament: ${detail}`);
+              }
+            } else {
+              const checked = parseTournamentInput(rawTournament);
+              if (checked.success) tournaments.push(checked.data);
+            }
+          }
+          const sessions: MatchSession[] = [];
+          for (const rawSession of parsed.sessions ?? []) {
+            try {
+              const step1 = migrateSessionRecord(rawSession);
+              const step2 = migrateV7SessionToV10(step1.data, contexts);
+              const checked = MatchSessionSchema.safeParse(step2.data);
+              if (checked.success) {
+                sessions.push(checked.data);
+              } else {
+                warnings.push('skipped unreadable v6 session during JsonStore upgrade');
+              }
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : String(error);
+              warnings.push(`could not migrate v6 session: ${detail}`);
+            }
+          }
+          this.state.tournaments = tournaments;
+          this.state.sessions = sessions;
+          const now = new Date().toISOString();
+          this.state.runtimeLogs.push({
+            id: `upgrade_${Date.now()}`,
+            at: now,
+            level: 'info',
+            scope: 'store',
+            message: `upgraded store data from v6 to v${STORE_DATA_VERSION}; migrated ${tournaments.length} tournament(s) and ${sessions.length} session(s)`,
+            details: null,
+          });
+          warnings.forEach((warning, index) => {
+            this.state.runtimeLogs.push({
+              id: `upgrade_warn_${Date.now()}_${index}`,
+              at: now,
+              level: 'warn',
+              scope: 'store',
+              message: warning,
+              details: null,
+            });
+          });
+          this.scheduleSave();
+        } else if (dataVersion < STORE_DATA_VERSION) {
+          // Databases older than v6 are discarded; both log collections survive.
+          const upgraded = dataVersion > 0;
           this.state.tournaments = [];
           this.state.sessions = [];
           if (upgraded) {

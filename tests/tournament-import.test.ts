@@ -201,12 +201,149 @@ describe('tournament imports and exports (v10)', () => {
     expect(winby!.get(newId)?.name).toBe('Different');
   });
 
-  it('rejects importing a legacy v7 file', async () => {
-    const { importer } = makeImporter();
+  it('auto-migrates a legacy v7 file to v10, keeping installed rules and resetting missing ones', async () => {
+    const { importer, winby } = makeImporter(true);
+    const installed = winby!.add('// @name Kept\n// @scoreboard enable\nexport default () => "red";');
+    const v7Raw = {
+      schemaVersion: 7,
+      id: 'old123',
+      name: 'Legacy v7 Cup',
+      abbreviation: 'L7',
+      platform: 'stable',
+      mode: 'osu',
+      teamSize: 2,
+      teams: [
+        { id: 0, name: 'Red', captainUserId: 1, members: [{ userId: 1, username: 'R' }], seed: 1 },
+        { id: 1, name: 'Blue', captainUserId: 2, members: [{ userId: 2, username: 'B' }], seed: 2 },
+      ],
+      stages: [
+        {
+          id: 's1',
+          name: 'Kept Rule Stage',
+          order: 0,
+          type: 'knockout',
+          groups: [],
+          bestOf: 3,
+          winCondition: 'score_v2',
+          winByRuleId: installed.id,
+          slots: [
+            {
+              id: 'sl1',
+              label: 'NM1',
+              category: 'NM',
+              beatmapId: 1001,
+              beatmap: {
+                id: 1001,
+                title: 'Song',
+                artist: 'Artist',
+                mapper: 'Mapper',
+                difficultyName: 'Hard',
+                beatmapsetId: 10,
+                beatmapUrl: 'https://osu.ppy.sh/b/1001',
+                coverUrl: 'osmaref-cover://cover/old123/1001.jpg',
+              },
+              rulesetId: null,
+              requiredMods: [],
+              allowedMods: ['HD'],
+              freestyle: false,
+              freemod: true,
+            },
+          ],
+          flow: {
+            id: 'f1',
+            name: 'Flow',
+            phases: [{ id: 'p1', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' }],
+            triggers: [],
+          },
+          matches: [
+            {
+              id: 'legacy_m1',
+              type: 'match',
+              groupId: null,
+              teamRedId: 0,
+              teamBlueId: 1,
+              refereeIds: [],
+              scheduledAt: '2026-05-01T12:00:00.000Z',
+              roomMode: 'team_versus',
+              result: { scoreRed: 2, scoreBlue: 1, roomIds: [42], activeRoomId: 42, beatmaps: [] },
+            },
+          ],
+        },
+        {
+          id: 's2',
+          name: 'Missing Rule Stage',
+          order: 1,
+          type: 'knockout',
+          groups: [],
+          bestOf: 3,
+          winCondition: 'score_v2',
+          winByRuleId: 'missing_rule_xyz',
+          slots: [],
+          flow: {
+            id: 'f2',
+            name: 'Flow',
+            phases: [{ id: 'p2', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' }],
+            triggers: [],
+          },
+          matches: [],
+        },
+      ],
+      automation: {
+        match_created: [],
+        beatmap_started: [],
+        beatmap_completed: [],
+        match_finished: [],
+        action_applied: [],
+      },
+      webhooks: [
+        {
+          kind: 'discord',
+          name: 'Hook',
+          url: 'https://discord.com/api/webhooks/1/tok',
+          triggers: ['match_finished'],
+        },
+      ],
+      revision: 3,
+      createdAt: '2026-04-01T00:00:00.000Z',
+      updatedAt: '2026-04-02T00:00:00.000Z',
+      source: {
+        provider: 'mayumi',
+        remoteId: 'mayumi:L7',
+        remoteRevision: null,
+        etag: null,
+        importedAt: '2026-04-01T00:00:00.000Z',
+        tracing: true,
+      },
+    };
     const legacyPath = join(tempDir(), 'v7.json');
-    writeFileSync(legacyPath, JSON.stringify({ schemaVersion: 7, name: 'Old' }), 'utf8');
+    writeFileSync(legacyPath, JSON.stringify(v7Raw), 'utf8');
     mockOpen.mockResolvedValueOnce({ canceled: false, filePaths: [legacyPath] });
-    await expect(importer.importFromFile()).rejects.toThrow(/older version \(v7\)/);
+
+    const prev = await importer.importFromFile();
+    expect(prev).not.toBeNull();
+    expect(prev!.notes.some((n) => n.includes('Converted legacy v7'))).toBe(true);
+    expect(prev!.notes.some((n) => n.includes('missing_rule_xyz'))).toBe(true);
+    expect(prev!.winByRules.map((r) => r.id)).toEqual([installed.id]);
+    expect(prev!.tournament.stages[0]!.winByRuleId).toBe(installed.id);
+    expect(prev!.tournament.stages[1]!.winByRuleId).toBe(BUILTIN_WIN_BY_RULE_ID);
+    expect(prev!.tournament.stages[0]!.slots[0]!.beatmap?.coverUrl).toBeUndefined();
+    expect(prev!.tournament.webhooks[0]?.name).toBe('Hook');
+    expect(prev!.tournament.sync).toEqual({
+      status: 'tracing',
+      remote: { provider: 'mayumi', id: 'L7' },
+    });
+
+    const saved = importer.apply(prev!);
+    expect(saved.version).toBe(10);
+    expect(saved.stages[0]!.matches[0]!.result).toMatchObject({ scoreRed: 2, scoreBlue: 1, roomIds: [42] });
+  });
+
+  it('rejects importing files older than v7', async () => {
+    const { importer } = makeImporter();
+    const legacyPath = join(tempDir(), 'v6.json');
+    writeFileSync(legacyPath, JSON.stringify({ schemaVersion: 6, name: 'Very Old' }), 'utf8');
+    mockOpen.mockResolvedValueOnce({ canceled: false, filePaths: [legacyPath] });
+    await expect(importer.importFromFile()).rejects.toThrow(/older version \(v6\)/);
   });
 
   it('keeps sync field when importing a valid v10 document file', async () => {

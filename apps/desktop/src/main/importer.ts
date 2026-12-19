@@ -9,6 +9,8 @@ import {
   createEmptyTournament,
   createTournamentId,
   fromTournamentDocument,
+  isV7TournamentInput,
+  migrateV7TournamentToV10,
   parseTournamentDocument,
   toTournamentDocument,
   validateTournamentReferences,
@@ -55,9 +57,9 @@ export class TournamentImporter {
     const file = result.filePaths[0];
     if (result.canceled || !file) return null;
     const raw = this.readJson(file);
-    const { tournament, winByRules } = this.readDocument(raw, file);
+    const { tournament, winByRules, notes } = this.readDocument(raw, file);
     this.logger.runtime('info', 'tournament', `imported "${tournament.name}" from ${file}`);
-    return this.buildPreview('file', basename(file, '.json'), tournament, winByRules);
+    return this.buildPreview('file', basename(file, '.json'), tournament, winByRules, notes);
   }
 
   /**
@@ -220,9 +222,9 @@ export class TournamentImporter {
   private readDocument(
     raw: unknown,
     file: string,
-  ): { tournament: Tournament; winByRules: EmbeddedWinByRule[] } {
+  ): { tournament: Tournament; winByRules: EmbeddedWinByRule[]; notes: string[] } {
     try {
-      return parseDocument(raw);
+      return parseDocument(raw, this.winby);
     } catch (error) {
       this.logger.runtime('warn', 'tournament', `import failed for ${file}: ${errorMessage(error)}`);
       throw new Error(summaryMessage(error));
@@ -252,10 +254,43 @@ export class TournamentImporter {
   }
 }
 
-function parseDocument(raw: unknown): {
+function parseDocument(
+  raw: unknown,
+  winby: WinByStore | null,
+): {
   tournament: Tournament;
   winByRules: EmbeddedWinByRule[];
+  notes: string[];
 } {
+  if (isV7TournamentInput(raw)) {
+    const migrated = migrateV7TournamentToV10(raw, {
+      preserveLocalCoverUrls: false,
+      resolveWinByRule: (ruleId) => {
+        const rule = winby?.get(ruleId);
+        if (!rule) return null;
+        return {
+          id: rule.id,
+          name: rule.name,
+          scoreboard: rule.scoreboard,
+          source: rule.source,
+        };
+      },
+    });
+    const document = toTournamentDocument(migrated.tournament, migrated.winByRules);
+    const checked = parseTournamentDocument(document);
+    if (!checked.success) {
+      const details = checked.error.issues
+        .slice(0, 8)
+        .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+        .join('\n');
+      throw new Error(`migrated v7 tournament is invalid:\n${details}`);
+    }
+    return {
+      tournament: fromTournamentDocument(checked.data),
+      winByRules: checked.data.winByRules,
+      notes: ['Converted legacy v7 tournament file to v10.', ...migrated.notes],
+    };
+  }
   if (typeof raw === 'object' && raw !== null) {
     const record = raw as { schemaVersion?: unknown; version?: unknown };
     const version =
@@ -286,6 +321,7 @@ function parseDocument(raw: unknown): {
   return {
     tournament: fromTournamentDocument(parsed.data),
     winByRules: parsed.data.winByRules,
+    notes: [],
   };
 }
 

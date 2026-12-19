@@ -1,4 +1,5 @@
 export * from './tournament';
+export * from './migrate-v7';
 export * from './winby';
 export * from './bracket';
 export * from './mayumi';
