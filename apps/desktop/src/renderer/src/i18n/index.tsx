@@ -17,7 +17,6 @@ type Params = Record<string, string | number>;
 export interface I18n {
   language: ResolvedLanguage;
   setting: LanguageSetting;
-  setLanguage: (setting: LanguageSetting) => Promise<void>;
   t: (source: string, params?: Params) => string;
 }
 
@@ -30,7 +29,7 @@ export function useI18n(): I18n {
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const { settings, save } = useSettings();
+  const { settings } = useSettings();
   const setting = settings.language;
 
   const language = useMemo<ResolvedLanguage>(() => resolveLanguage(setting), [setting]);
@@ -40,31 +39,26 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.language = language;
   }, [language]);
 
-  const setLanguage = useCallback(
-    async (next: LanguageSetting) => {
-      try {
-        await save({ language: next });
-      } catch {
-        // Keep the in-memory choice even if the write fails.
-      }
-    },
-    [save],
-  );
-
   const t = useCallback(
-    (source: string, params?: Params) => {
-      const template = language === 'zh-CN' ? zhCN[source] ?? source : source;
-      return interpolate(template, params);
-    },
+    (source: string, params?: Params) => translate(language, source, params),
     [language],
   );
 
   const value = useMemo<I18n>(
-    () => ({ language, setting, setLanguage, t }),
-    [language, setting, setLanguage, t],
+    () => ({ language, setting, t }),
+    [language, setting, t],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+export function translate(
+  language: ResolvedLanguage,
+  source: string,
+  params?: Params,
+): string {
+  const template = language === 'zh-CN' ? zhCN[source] ?? source : source;
+  return interpolate(template, params);
 }
 
 export function resolveLanguage(setting: LanguageSetting): ResolvedLanguage {
