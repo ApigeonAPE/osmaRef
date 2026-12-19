@@ -328,7 +328,7 @@ export function SettingsPage() {
         </div>
       </Section>
 
-      <Section title={t('Chat appearance')}>
+      <Section title={t('Chat panel')}>
         <div className="form-grid">
           <Field label={t('Font family')}>
             <input
@@ -360,6 +360,15 @@ export function SettingsPage() {
               }
             />
           </Field>
+          <label className="switch wide">
+            <input
+              type="checkbox"
+              checked={settings.showIncorrectSlotWarning}
+              onChange={(event) => patch('showIncorrectSlotWarning', event.target.checked)}
+            />
+            <span className="switch-track" />
+            {t('Show incorrect slot warning')}
+          </label>
         </div>
       </Section>
 

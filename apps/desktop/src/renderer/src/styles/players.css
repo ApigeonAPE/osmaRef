@@ -100,6 +100,21 @@
   box-shadow: inset 0 0 0 1px var(--warning-soft);
 }
 
+.player-row.slot-issue {
+  background: var(--danger-soft);
+  border-color: var(--border-danger);
+  box-shadow: none;
+}
+
+.player-row.slot-issue.kickable:hover {
+  background: var(--danger-soft);
+}
+
+.player-row.slot-issue .player-slot {
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
 .player-name {
   color: var(--text-primary);
   font-weight: 700;

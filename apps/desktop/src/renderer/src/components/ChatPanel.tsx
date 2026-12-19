@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatMessage, MappoolSlot } from '@osmaref/contracts';
+import { checkBanchoSlotMessage, type SlotCheckContext } from '@osmaref/domain';
 import { buildSlotMatcher } from '../chat-slots';
+import { formatSlotIssue } from '../slot-warning';
 import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { useSettings } from '../settings';
@@ -13,12 +15,14 @@ export function ChatPanel({
   slots,
   onSelectSlot,
   slotHint,
+  slotCheckContext,
 }: {
   sessionId: string;
   transport: 'irc' | 'referee_hub';
   slots?: MappoolSlot[];
   onSelectSlot?: (slot: MappoolSlot) => void;
   slotHint?: (slot: MappoolSlot) => string;
+  slotCheckContext?: SlotCheckContext | null;
 }) {
   const model = useModel();
   const { t } = useI18n();
@@ -174,7 +178,16 @@ export function ChatPanel({
         }}
       >
         {messages.length === 0 ? <p className="muted small pad">{t('No messages yet.')}</p> : null}
-        {messages.map((message, index) => (
+        {messages.map((message, index) => {
+          const slotResult =
+            slotCheckContext &&
+            !message.action &&
+            !message.system &&
+            message.username === 'BanchoBot'
+              ? checkBanchoSlotMessage(message.text, slotCheckContext)
+              : null;
+          const slotWarning = slotResult ? formatSlotIssue(slotResult, t) : null;
+          return (
           <Fragment key={message.id}>
             <div
               className={`chat-line${message.system ? ' system' : ''}${
@@ -213,6 +226,12 @@ export function ChatPanel({
                       ),
                     )
                   )}
+                  {slotWarning ? (
+                    <>
+                      {' '}
+                      <span className="chat-slot-warning">{slotWarning}</span>
+                    </>
+                  ) : null}
                 </span>
               </span>
             </div>
@@ -222,7 +241,8 @@ export function ChatPanel({
               </div>
             ) : null}
           </Fragment>
-        ))}
+          );
+        })}
       </div>
 
       {error ? <div className="banner error small">{error}</div> : null}

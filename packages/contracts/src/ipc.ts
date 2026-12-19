@@ -308,6 +308,7 @@ export interface Settings {
   chatFontFamily: string;
   chatFontSize: number;
   chatLineHeight: number;
+  showIncorrectSlotWarning: boolean;
   storeIrcPassword: boolean;
   /** Appends incoming/outgoing channel messages to `logs/irc/<channel>.ndjson`. */
   storeIrcMessageHistory: boolean;
@@ -342,6 +343,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatFontFamily: 'Cascadia Mono, Consolas, monospace',
   chatFontSize: 13,
   chatLineHeight: 1.35,
+  showIncorrectSlotWarning: true,
   storeIrcPassword: true,
   storeIrcMessageHistory: false,
   autoFetchMplinkScores: true,
@@ -417,6 +419,7 @@ export const SettingsPatchSchema = z.object({
   chatFontFamily: z.string().min(1).max(120).optional(),
   chatFontSize: z.number().min(9).max(28).optional(),
   chatLineHeight: z.number().min(1).max(2.4).optional(),
+  showIncorrectSlotWarning: z.boolean().optional(),
   storeIrcPassword: z.boolean().optional(),
   storeIrcMessageHistory: z.boolean().optional(),
   autoFetchMplinkScores: z.boolean().optional(),

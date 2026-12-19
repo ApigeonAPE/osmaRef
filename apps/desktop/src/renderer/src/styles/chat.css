@@ -118,6 +118,21 @@
   vertical-align: baseline;
 }
 
+.chat-slot-warning {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--border-danger);
+  border-radius: var(--radius-xs);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 0.88em;
+  font-weight: 700;
+  line-height: inherit;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+
 .chat-send {
   width: var(--control-h);
   height: var(--control-h);
