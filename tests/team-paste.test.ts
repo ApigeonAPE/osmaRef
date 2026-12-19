@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTeamsTable } from '../apps/desktop/src/renderer/src/team-paste';
+import { applyParsedTeams, parseTeamsTable } from '../apps/desktop/src/renderer/src/team-paste';
 
 const PLAYER_DOC_SAMPLE = `UserID  Username    Team (optional)
 20126778\tadzuki\t插奈特幼儿园
@@ -72,5 +72,96 @@ describe('parseTeamsTable', () => {
         members: [{ userId: 1003, username: '' }],
       },
     ]);
+  });
+
+  it('preserves per-cell quotes in standard quoted CSV and TSV tables', () => {
+    const csv = ['"1001","Alice","Alpha"', '"1002","Bob","Beta"'].join('\n');
+    expect(parseTeamsTable(csv)).toEqual([
+      { name: 'Alpha', members: [{ userId: 1001, username: 'Alice' }] },
+      { name: 'Beta', members: [{ userId: 1002, username: 'Bob' }] },
+    ]);
+
+    const tsv = ['"1001"\t"Alice"\t"Alpha"', '"1002"\t"Bob"\t"Beta"'].join('\n');
+    expect(parseTeamsTable(tsv)).toEqual([
+      { name: 'Alpha', members: [{ userId: 1001, username: 'Alice' }] },
+      { name: 'Beta', members: [{ userId: 1002, username: 'Bob' }] },
+    ]);
+
+    const singleLine = '"1001","Alice","Alpha"';
+    expect(parseTeamsTable(singleLine)).toEqual([
+      { name: 'Alpha', members: [{ userId: 1001, username: 'Alice' }] },
+    ]);
+  });
+});
+
+describe('applyParsedTeams', () => {
+  it('assigns ids starting at 0 when replacing an empty roster', () => {
+    const result = applyParsedTeams(
+      [],
+      [
+        { name: 'Alpha', members: [{ userId: 1, username: 'A' }] },
+        { name: 'Beta', members: [{ userId: 2, username: 'B' }] },
+      ],
+      'replace',
+    );
+    expect(result.map((team) => team.id)).toEqual([0, 1]);
+  });
+
+  it('never reuses removed team ids when replacing an existing roster', () => {
+    const existing = [
+      { id: 0, name: 'OldA', captainUserId: 1, members: [{ userId: 1, username: 'A' }], seed: 1 },
+      { id: 2, name: 'OldB', captainUserId: 2, members: [{ userId: 2, username: 'B' }], seed: 2 },
+    ];
+    const result = applyParsedTeams(
+      existing,
+      [
+        { name: 'NewA', members: [{ userId: 10, username: 'X' }] },
+        { name: 'NewB', members: [{ userId: 20, username: 'Y' }] },
+      ],
+      'replace',
+    );
+    expect(result.map((team) => ({ id: team.id, name: team.name }))).toEqual([
+      { id: 3, name: 'NewA' },
+      { id: 4, name: 'NewB' },
+    ]);
+  });
+
+  it('merges case-insensitively, fills missing usernames and allocates ids after maxId on append', () => {
+    const existing = [
+      {
+        id: 0,
+        name: 'Alpha',
+        captainUserId: 1,
+        members: [
+          { userId: 1, username: 'Alice' },
+          { userId: 2, username: '' },
+        ],
+        seed: 1,
+      },
+      { id: 4, name: 'Gamma', captainUserId: null, members: [], seed: null },
+    ];
+    const result = applyParsedTeams(
+      existing,
+      [
+        {
+          name: 'alpha',
+          members: [
+            { userId: 1, username: 'Ignored' },
+            { userId: 2, username: 'Bob' },
+            { userId: 3, username: 'Cara' },
+          ],
+        },
+        { name: 'Beta', members: [{ userId: 4, username: 'Dan' }] },
+      ],
+      'append',
+    );
+    expect(result).toHaveLength(3);
+    expect(result[0]!.members).toEqual([
+      { userId: 1, username: 'Alice' },
+      { userId: 2, username: 'Bob' },
+      { userId: 3, username: 'Cara' },
+    ]);
+    expect(result[1]!.id).toBe(4);
+    expect(result[2]).toMatchObject({ id: 5, name: 'Beta' });
   });
 });

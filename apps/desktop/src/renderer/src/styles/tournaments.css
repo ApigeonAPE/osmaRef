@@ -44,7 +44,9 @@
   --button-bg: var(--surface-raised);
 }
 
-.team-editor button.ghost {
+.team-editor button.ghost,
+.group-editor button.ghost,
+.match-editor button.ghost {
   --button-bg: var(--surface-subtle);
 }
 
@@ -52,7 +54,7 @@
   gap: 8px;
 }
 
-.flow-card > :not(.modal-backdrop) button.ghost {
+.flow-card > :not(.modal-backdrop):not(.match-editor-list):not(.group-editor):not(.slot-editor-list) button.ghost {
   --button-bg: var(--surface-raised);
 }
 

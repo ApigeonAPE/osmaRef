@@ -383,7 +383,7 @@ export function WorkbenchPage({
     const map: Record<number, BeatmapInfo> = {};
     pool?.slots.forEach((slot) => {
       if (!slot.beatmap) return;
-      map[slot.beatmapId] = { ...slot.beatmap, mode: 'osu' };
+      map[slot.beatmapId] = { ...slot.beatmap, mode: slot.beatmap.mode ?? 'osu' };
     });
     return map;
   }, [pool]);

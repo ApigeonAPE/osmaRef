@@ -2,7 +2,11 @@ import { app, BrowserWindow, dialog, nativeTheme, net, protocol, session, shell 
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { IPC, resolveTheme, type ResolvedTheme } from '@osmaref/contracts';
-import { createAppStore } from './store';
+import {
+  StoreMigrationDeclinedError,
+  createAppStore,
+  formatMigrationDialog,
+} from './store';
 import { SettingsStore } from './settings';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore } from './window-state';
 import { WinByStore } from './winby-store';
@@ -88,7 +92,17 @@ function diagnosticDump(): string | undefined {
     .join('\n');
 }
 
+function resolveDialogLanguage(setting: string, systemLocale: string): 'en' | 'zh-CN' {
+  if (setting === 'zh-CN') return 'zh-CN';
+  if (setting === 'en') return 'en';
+  return systemLocale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
+
 void bootstrap().catch((error: unknown) => {
+  if (error instanceof StoreMigrationDeclinedError) {
+    app.quit();
+    return;
+  }
   const failure = error instanceof Error ? error : new Error(String(error));
   writeCrashLog('startup failed', failure.stack ?? failure.message);
   loggerRef?.runtime('error', 'app', `startup failed: ${failure.message}`, failure.stack);
@@ -105,9 +119,15 @@ async function bootstrap(): Promise<void> {
   if (!app.isPackaged) app.dock?.setIcon(devIcon);
 
   const userData = app.getPath('userData');
-  const store = await createAppStore(join(userData, 'data'));
   const settings = new SettingsStore(join(userData, 'config'));
   settingsStore = settings;
+  const store = await createAppStore(join(userData, 'data'), {
+    confirmMigration: async (pending) => {
+      const language = resolveDialogLanguage(settings.get().language, app.getLocale());
+      const { response } = await dialog.showMessageBox(formatMigrationDialog(pending, language));
+      return response === 0;
+    },
+  });
   const windowStateStore = new WindowStateStore(join(userData, 'config'));
   windowState = windowStateStore;
   const winby = new WinByStore(join(userData, 'config'));

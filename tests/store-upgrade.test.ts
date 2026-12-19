@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { createEmptyTournament, type MatchFlow } from '@osmaref/contracts';
 import { createSession } from '@osmaref/domain';
-import { createAppStore } from '../apps/desktop/src/main/store';
+import {
+  StoreMigrationDeclinedError,
+  createAppStore,
+  formatMigrationDialog,
+  type PendingStoreMigration,
+} from '../apps/desktop/src/main/store';
 
 const dirs: string[] = [];
 
@@ -95,6 +100,97 @@ describe('store data upgrade', () => {
     const second = await createAppStore(dir);
     expect(second.listTournaments().map((entry) => entry.name)).toEqual(['Survives']);
     second.close();
+  });
+
+  it('leaves the database untouched when a destructive upgrade is declined', async () => {
+    const dir = tempDir();
+    const first = await createAppStore(dir);
+    first.saveTournament(createEmptyTournament('Keep me'));
+    first.close();
+
+    const path = join(dir, 'osmaRef.db');
+    const db = new DatabaseSync(path);
+    db.exec('PRAGMA user_version = 2;');
+    db.close();
+
+    let seenPending: PendingStoreMigration | null = null;
+    await expect(
+      createAppStore(dir, {
+        confirmMigration: async (pending) => {
+          seenPending = pending;
+          return false;
+        },
+      }),
+    ).rejects.toBeInstanceOf(StoreMigrationDeclinedError);
+    expect(seenPending).not.toBeNull();
+    expect(seenPending!.items.map((item) => item.id)).toEqual(['store-schema-upgrade']);
+    expect(seenPending!.items[0]!.destructive).toBe(true);
+
+    const check = new DatabaseSync(path);
+    try {
+      expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(2);
+      expect(check.prepare('SELECT name FROM tournaments').get()?.['name']).toBe('Keep me');
+    } finally {
+      check.close();
+    }
+
+    const upgraded = await createAppStore(dir, { confirmMigration: () => true });
+    expect(upgraded.listTournaments()).toEqual([]);
+    upgraded.close();
+
+    const after = new DatabaseSync(path);
+    try {
+      expect(Number(after.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(6);
+    } finally {
+      after.close();
+    }
+  });
+
+  it('formats migration confirmation dialog options for zh-CN and en', () => {
+    const pending: PendingStoreMigration = {
+      dbPath: 'C:/data/osmaRef.db',
+      items: [
+        {
+          id: 'store-schema-upgrade',
+          destructive: true,
+          summary: {
+            en: 'Upgrade schema from v2 to v6.',
+            zh: '将数据库结构从 v2 升级到 v6。',
+          },
+          impact: {
+            en: 'Old tournaments are discarded.',
+            zh: '旧版赛事将被清空。',
+          },
+        },
+      ],
+    };
+
+    const zh = formatMigrationDialog(pending, 'zh-CN');
+    expect(zh.type).toBe('warning');
+    expect(zh.buttons).toEqual(['确定', '退出']);
+    expect(zh.defaultId).toBe(0);
+    expect(zh.cancelId).toBe(1);
+    expect(zh.detail).toContain('将数据库结构从 v2 升级到 v6。');
+    expect(zh.detail).toContain('旧版赛事将被清空。');
+    expect(zh.detail).toContain('C:/data/osmaRef.db');
+
+    const en = formatMigrationDialog(pending, 'en');
+    expect(en.type).toBe('warning');
+    expect(en.buttons).toEqual(['Confirm', 'Quit']);
+    expect(en.defaultId).toBe(0);
+    expect(en.cancelId).toBe(1);
+    expect(en.detail).toContain('Upgrade schema from v2 to v6.');
+    expect(en.detail).toContain('Old tournaments are discarded.');
+    expect(en.detail).toContain('C:/data/osmaRef.db');
+
+    const info = formatMigrationDialog(
+      {
+        dbPath: 'C:/data/osmaRef.db',
+        items: [{ ...pending.items[0]!, destructive: false }],
+      },
+      'en',
+    );
+    expect(info.type).toBe('info');
   });
 
   it('deletes sessions together with their tournament', async () => {

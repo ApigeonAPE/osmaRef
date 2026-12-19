@@ -124,4 +124,58 @@ describe('parseMappoolTable', () => {
       },
     ]);
   });
+
+  it('preserves per-cell quotes in standard quoted CSV and TSV tables', () => {
+    const csv = ['"NM1","123456","HD"', '"HD1","234567","HR"'].join('\n');
+    expect(parseMappoolTable(csv, 'stable')).toEqual([
+      {
+        beatmapId: 123456,
+        category: 'NM',
+        requiredMods: ['HD'],
+        allowedMods: [],
+        freemod: false,
+        freestyle: false,
+      },
+      {
+        beatmapId: 234567,
+        category: 'HD',
+        requiredMods: ['HR'],
+        allowedMods: [],
+        freemod: false,
+        freestyle: false,
+      },
+    ]);
+
+    const tsv = ['"NM1"\t"123456"\t"NM"', '"HR1"\t"345678"\t"HR"'].join('\n');
+    expect(parseMappoolTable(tsv, 'stable')).toEqual([
+      {
+        beatmapId: 123456,
+        category: 'NM',
+        requiredMods: [],
+        allowedMods: [],
+        freemod: false,
+        freestyle: false,
+      },
+      {
+        beatmapId: 345678,
+        category: 'HR',
+        requiredMods: ['HR'],
+        allowedMods: [],
+        freemod: false,
+        freestyle: false,
+      },
+    ]);
+
+    const singleLine = '"NM1","123456","HD"';
+    expect(parseMappoolTable(singleLine, 'stable')).toEqual([
+      {
+        beatmapId: 123456,
+        category: 'NM',
+        requiredMods: ['HD'],
+        allowedMods: [],
+        freemod: false,
+        freestyle: false,
+      },
+    ]);
+  });
 });

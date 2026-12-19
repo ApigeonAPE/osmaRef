@@ -19,7 +19,13 @@ import {
   parseTournament as parseTournamentInput,
   toLobbyLogSession,
 } from '@osmaref/contracts';
-import { runMigrations, type MigrationStore, type RawSessionRecord } from './migrations';
+import {
+  MIGRATION_TEAM_MAP_SCORES,
+  migrateSessionRecord,
+  runMigrations,
+  type MigrationStore,
+  type RawSessionRecord,
+} from './migrations';
 
 export interface AppStore extends MigrationStore {
   listTournaments(): Tournament[];
@@ -57,7 +63,7 @@ interface SqliteDatabase {
   close(): void;
 }
 
-type SqliteConstructor = new (path: string) => SqliteDatabase;
+type SqliteConstructor = new (path: string, options?: { readOnly?: boolean }) => SqliteDatabase;
 
 /** Current persistent shape for tournaments and sessions. */
 const STORE_DATA_VERSION = 6;
@@ -68,9 +74,233 @@ export const MAX_RUNTIME_LOGS = 5000;
 /** How many inserts pass between two retention checks. */
 const PRUNE_CHECK_INTERVAL = 100;
 
+export interface StoreMigrationItem {
+  id: string;
+  destructive: boolean;
+  summary: { en: string; zh: string };
+  impact: { en: string; zh: string };
+}
+
+export interface PendingStoreMigration {
+  dbPath: string;
+  items: StoreMigrationItem[];
+}
+
+export class StoreMigrationDeclinedError extends Error {
+  constructor() {
+    super('Database migration was declined.');
+    this.name = 'StoreMigrationDeclinedError';
+  }
+}
+
+export interface MigrationDialogOptions {
+  type: 'warning' | 'info';
+  title: string;
+  message: string;
+  detail: string;
+  buttons: [string, string];
+  defaultId: 0;
+  cancelId: 1;
+  noLink: true;
+}
+
+const TEAM_MAP_SCORES_MIGRATION_ITEM: StoreMigrationItem = {
+  id: MIGRATION_TEAM_MAP_SCORES,
+  destructive: false,
+  summary: {
+    en: 'Update legacy session score field names (teamValues -> teamMapScores).',
+    zh: '更新旧版房间会话中的队伍计分字段名（teamValues -> teamMapScores）。',
+  },
+  impact: {
+    en: 'Existing match results and session history are preserved; old teamScores counters are removed.',
+    zh: '保留现有比赛结果与会话历史，移除已废弃的会话级 teamScores 计数。',
+  },
+};
+
+export function formatMigrationDialog(
+  pending: PendingStoreMigration,
+  language: 'en' | 'zh-CN',
+): MigrationDialogOptions {
+  const destructive = pending.items.some((item) => item.destructive);
+  if (language === 'zh-CN') {
+    const sections = pending.items.map(
+      (item) => `将要升级：${item.summary.zh}\n影响范围：${item.impact.zh}`,
+    );
+    return {
+      type: destructive ? 'warning' : 'info',
+      title: '数据库升级',
+      message: '本地数据库需要升级后才能继续启动。',
+      detail: [...sections, `数据库文件：${pending.dbPath}`].join('\n\n'),
+      buttons: ['确定', '退出'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    };
+  }
+  const sections = pending.items.map(
+    (item) => `Upgrade: ${item.summary.en}\nImpact: ${item.impact.en}`,
+  );
+  return {
+    type: destructive ? 'warning' : 'info',
+    title: 'Database upgrade',
+    message: 'The local database requires an upgrade before starting.',
+    detail: [...sections, `Database file: ${pending.dbPath}`].join('\n\n'),
+    buttons: ['Confirm', 'Quit'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+}
+
+function tableColumns(db: SqliteDatabase, table: string): Set<string> {
+  return new Set(
+    db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .map((column) => String(column['name'])),
+  );
+}
+
+function inspectPendingSqliteMigrations(
+  DatabaseSync: SqliteConstructor,
+  path: string,
+): PendingStoreMigration {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const tables = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((row) => String(row['name'])),
+    );
+    const versionRow = db.prepare('PRAGMA user_version').get();
+    const dataVersion = Number(versionRow?.['user_version'] ?? 0);
+
+    if (dataVersion === 0 && tables.size === 0) {
+      return { dbPath: path, items: [] };
+    }
+
+    if (dataVersion < STORE_DATA_VERSION) {
+      return {
+        dbPath: path,
+        items: [
+          {
+            id: 'store-schema-upgrade',
+            destructive: true,
+            summary: {
+              en: `Upgrade database schema from v${dataVersion} to v${STORE_DATA_VERSION} and rebuild tournament tables.`,
+              zh: `将数据库结构从 v${dataVersion} 升级到 v${STORE_DATA_VERSION} 并重建赛事表。`,
+            },
+            impact: {
+              en: 'Older tournaments and room sessions will be discarded. Runtime logs are kept.',
+              zh: '此前的赛事配置和房间会话将被清空，运行日志会保留。',
+            },
+          },
+        ],
+      };
+    }
+
+    const items: StoreMigrationItem[] = [];
+
+    if (tables.has('matches') && !tableColumns(db, 'matches').has('source')) {
+      items.push({
+        id: 'column-matches-source',
+        destructive: false,
+        summary: {
+          en: 'Add the source column to the matches table.',
+          zh: '为 matches 表添加 source 列。',
+        },
+        impact: {
+          en: 'Existing tournaments, matches, and sessions are preserved.',
+          zh: '保留所有现有赛事、比赛和房间会话。',
+        },
+      });
+    }
+
+    if (tables.has('tournaments') && !tableColumns(db, 'tournaments').has('source_tracing')) {
+      items.push({
+        id: 'column-tournaments-source-tracing',
+        destructive: false,
+        summary: {
+          en: 'Add the source_tracing column to the tournaments table.',
+          zh: '为 tournaments 表添加 source_tracing 列。',
+        },
+        impact: {
+          en: 'Existing data is preserved; Mayumi tracing defaults to off for existing tournaments.',
+          zh: '保留所有现有数据，已有赛事的 Mayumi 跟踪默认关闭。',
+        },
+      });
+    }
+
+    if (tables.has('mappool_slot_beatmaps') && !tableColumns(db, 'mappool_slot_beatmaps').has('mode')) {
+      items.push({
+        id: 'column-mappool-beatmap-mode',
+        destructive: false,
+        summary: {
+          en: 'Add the mode column to the mappool_slot_beatmaps table.',
+          zh: '为 mappool_slot_beatmaps 表添加 mode 列。',
+        },
+        impact: {
+          en: 'Existing tournaments and mappools are preserved; beatmap mode fills in when each stage is reopened and saved.',
+          zh: '保留所有现有赛事与图池，谱面模式会在重新打开并保存对应阶段后自动补齐。',
+        },
+      });
+    }
+
+    if (tables.has('sessions')) {
+      const applied = tables.has('migrations')
+        ? db
+            .prepare('SELECT 1 AS present FROM migrations WHERE id = ?')
+            .get(MIGRATION_TEAM_MAP_SCORES) !== undefined
+        : false;
+      if (!applied) {
+        const sessionRows = db.prepare('SELECT data FROM sessions').all();
+        const needsRewrite = sessionRows.some((row) => {
+          try {
+            return migrateSessionRecord(JSON.parse(String(row['data']))).changed;
+          } catch {
+            return false;
+          }
+        });
+        if (needsRewrite) {
+          items.push(TEAM_MAP_SCORES_MIGRATION_ITEM);
+        }
+      }
+    }
+
+    return { dbPath: path, items };
+  } finally {
+    db.close();
+  }
+}
+
+function inspectPendingJsonMigrations(path: string): PendingStoreMigration {
+  const items: StoreMigrationItem[] = [];
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
+      migrations?: unknown;
+      sessions?: unknown;
+    };
+    const applied =
+      Array.isArray(parsed.migrations) &&
+      parsed.migrations.includes(MIGRATION_TEAM_MAP_SCORES);
+    if (!applied && Array.isArray(parsed.sessions)) {
+      const needsRewrite = parsed.sessions.some((entry) => migrateSessionRecord(entry).changed);
+      if (needsRewrite) {
+        items.push(TEAM_MAP_SCORES_MIGRATION_ITEM);
+      }
+    }
+  } catch {
+    // Let JsonStore handle unreadable snapshots as before.
+  }
+  return { dbPath: path, items };
+}
+
 export interface AppStoreOptions {
   /** Retention limit for runtime logs; tests use a small value. */
   maxRuntimeLogs?: number;
+  /** Called before applying pending schema/data migrations to an existing store. */
+  confirmMigration?: (pending: PendingStoreMigration) => Promise<boolean> | boolean;
 }
 
 /**
@@ -92,7 +322,14 @@ export async function createAppStore(
     if (lstatSync(path, { throwIfNoEntry: false })) {
       throw new Error(`SQLite is unavailable. Open ${path} with a SQLite-enabled build of osmaRef.`);
     }
-    const store = new JsonStore(join(dataDir, 'osmaRef-store.json'), maxRuntimeLogs);
+    const jsonPath = join(dataDir, 'osmaRef-store.json');
+    if (existsSync(jsonPath) && options.confirmMigration) {
+      const pending = inspectPendingJsonMigrations(jsonPath);
+      if (pending.items.length > 0 && !(await options.confirmMigration(pending))) {
+        throw new StoreMigrationDeclinedError();
+      }
+    }
+    const store = new JsonStore(jsonPath, maxRuntimeLogs);
     runMigrations(store);
     return store;
   }
@@ -100,9 +337,16 @@ export async function createAppStore(
   let db: SqliteDatabase | undefined;
   try {
     const { DatabaseSync } = (await import('node:sqlite')) as unknown as { DatabaseSync: SqliteConstructor };
+    if (existsSync(path) && options.confirmMigration) {
+      const pending = inspectPendingSqliteMigrations(DatabaseSync, path);
+      if (pending.items.length > 0 && !(await options.confirmMigration(pending))) {
+        throw new StoreMigrationDeclinedError();
+      }
+    }
     db = new DatabaseSync(path);
     return new SqliteStore(db, maxRuntimeLogs);
   } catch (error) {
+    if (error instanceof StoreMigrationDeclinedError) throw error;
     // Closing rolls back any uncommitted schema changes and migrations.
     db?.close();
     const detail = error instanceof Error ? error.message : String(error);
@@ -188,6 +432,7 @@ class SqliteStore implements AppStore {
     }
     ensureMatchSourceColumn(this.db);
     ensureTournamentTracingColumn(this.db);
+    ensureBeatmapModeColumn(this.db);
     this.pruneRuntimeLogs();
     runMigrations(this);
     this.db.exec('COMMIT; PRAGMA foreign_keys = ON;');
@@ -576,6 +821,7 @@ const TOURNAMENT_TABLE_SQL = `
     artist TEXT NOT NULL,
     mapper TEXT NOT NULL,
     difficulty_name TEXT NOT NULL,
+    mode TEXT,
     beatmapset_id INTEGER,
     beatmap_url TEXT NOT NULL,
     cover_url TEXT NOT NULL,
@@ -749,6 +995,14 @@ function ensureTournamentTracingColumn(db: SqliteDatabase): void {
   }
 }
 
+/** Adds the beatmap mode column to databases created before it existed. */
+function ensureBeatmapModeColumn(db: SqliteDatabase): void {
+  const columns = db.prepare('PRAGMA table_info(mappool_slot_beatmaps)').all();
+  if (!columns.some((column) => String(column['name']) === 'mode')) {
+    db.exec('ALTER TABLE mappool_slot_beatmaps ADD COLUMN mode TEXT;');
+  }
+}
+
 function parseMatchSource(value: unknown): unknown {
   if (typeof value !== 'string' || value.length === 0) return undefined;
   try {
@@ -812,7 +1066,7 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
     'INSERT INTO mappool_slots (tournament_id, stage_id, id, position, label, category, beatmap_id, ruleset_id, required_mods, allowed_mods, freestyle, freemod, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const beatmapStmt = db.prepare(
-    'INSERT INTO mappool_slot_beatmaps (tournament_id, stage_id, slot_id, id, title, artist, mapper, difficulty_name, beatmapset_id, beatmap_url, cover_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO mappool_slot_beatmaps (tournament_id, stage_id, slot_id, id, title, artist, mapper, difficulty_name, mode, beatmapset_id, beatmap_url, cover_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const flowStmt = db.prepare(
     'INSERT INTO flows (tournament_id, stage_id, id, name) VALUES (?, ?, ?, ?)',
@@ -885,6 +1139,7 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
           slot.beatmap.artist,
           slot.beatmap.mapper,
           slot.beatmap.difficultyName,
+          slot.beatmap.mode ?? null,
           slot.beatmap.beatmapsetId,
           slot.beatmap.beatmapUrl,
           slot.beatmap.coverUrl,
@@ -1099,6 +1354,9 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
                 artist: String(beatmap['artist']),
                 mapper: String(beatmap['mapper']),
                 difficultyName: String(beatmap['difficulty_name']),
+                ...(typeof beatmap['mode'] === 'string' && beatmap['mode'].length > 0
+                  ? { mode: beatmap['mode'] }
+                  : {}),
                 beatmapsetId:
                   beatmap['beatmapset_id'] === null ? null : Number(beatmap['beatmapset_id']),
                 beatmapUrl: String(beatmap['beatmap_url']),

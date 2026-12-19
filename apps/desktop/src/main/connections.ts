@@ -32,6 +32,7 @@ import {
   type Match,
   type MatchAction,
   type MatchFlow,
+  type MappoolSlot,
   type MatchResult,
   type MatchRoomLinkInput,
   type MatchSession,
@@ -123,12 +124,57 @@ const MODE_RULESETS: Record<Exclude<TournamentMode, 'multi'>, number> = {
   mania: 3,
 };
 
+/** Maps an osu! API beatmap mode string to its numeric ruleset id. */
+export function beatmapModeToRuleset(mode: string | null | undefined): number | null {
+  if (!mode) return null;
+  switch (mode.toLowerCase()) {
+    case 'osu':
+      return 0;
+    case 'taiko':
+      return 1;
+    case 'fruits':
+    case 'catch':
+      return 2;
+    case 'mania':
+      return 3;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Resolves the ruleset id to send when applying a mappool slot.
+ *
+ * Non-osu! beatmaps cannot be converted, so their native mode always wins over
+ * an empty (`Keep`) or stale `0` override. osu! beatmaps keep an explicit
+ * override (allowing converts) or fall back to their native mode. When the
+ * beatmap mode is unavailable and the slot uses `Keep`, fall back to the
+ * tournament mode for non-`multi` tournaments.
+ */
+export function resolveSlotRulesetId(
+  slot: { rulesetId: number | null; beatmap?: { mode?: string } | null },
+  tournamentMode: TournamentMode,
+  resolvedBeatmapMode?: string | null,
+): number | undefined {
+  const native = beatmapModeToRuleset(resolvedBeatmapMode ?? slot.beatmap?.mode);
+  if (native !== null && native !== 0) return native;
+  if (slot.rulesetId !== null) return slot.rulesetId;
+  if (native !== null) return native;
+  if (tournamentMode !== 'multi') return MODE_RULESETS[tournamentMode];
+  return undefined;
+}
+
 /** Ruleset used for room creation and map submission under the tournament mode. */
 function resolveTournamentRuleset(
   mode: TournamentMode,
-  slots: { rulesetId: number | null }[],
+  slots: { rulesetId: number | null; beatmap?: { mode?: string } | null }[],
 ): number {
   if (mode !== 'multi') return MODE_RULESETS[mode];
+  const first = slots[0];
+  if (first) {
+    const fromFirst = first.rulesetId ?? beatmapModeToRuleset(first.beatmap?.mode);
+    if (fromFirst !== null) return fromFirst;
+  }
   const explicit = slots.find((slot) => slot.rulesetId !== null)?.rulesetId;
   return explicit ?? 0;
 }
@@ -713,9 +759,15 @@ export class ConnectionManager {
       Math.max(2, source.teamSize * participants.length + 2),
     );
 
+    const initialRuleset =
+      kind === 'referee_hub' && sourceStage.slots[0]
+        ? (await this.resolveSlotRuleset(source, sourceStage.slots[0])) ??
+          resolveTournamentRuleset(source.mode, sourceStage.slots)
+        : resolveTournamentRuleset(source.mode, sourceStage.slots);
+
     const snapshot = await transport.createRoom({
       name,
-      rulesetId: resolveTournamentRuleset(source.mode, sourceStage.slots),
+      rulesetId: initialRuleset,
       ...(beatmapId ? { beatmapId } : {}),
       teamMode: sourceMatch.roomMode,
       winCondition: source.platform === 'lazer' ? 'score' : sourceStage.winCondition,
@@ -1138,9 +1190,10 @@ export class ConnectionManager {
 
     const transport = session.transport === 'irc' ? this.irc : this.hub;
     if (transport && session.roomId) {
+      const rulesetId = await this.resolveSlotRuleset(tournament, slot);
       await transport.editBeatmap(session.roomId, {
         beatmapId: slot.beatmapId,
-        rulesetId: slot.rulesetId ?? undefined,
+        rulesetId,
         requiredMods: slot.requiredMods,
         allowedMods: slot.allowedMods,
         freestyle: slot.freestyle,
@@ -1429,9 +1482,10 @@ export class ConnectionManager {
     if (input.kind === 'pick' && slot && next.roomId) {
       const transport = next.transport === 'irc' ? this.irc : this.hub;
       try {
+        const rulesetId = await this.resolveSlotRuleset(tournament, slot);
         await transport?.editBeatmap(next.roomId, {
           beatmapId: slot.beatmapId,
-          rulesetId: slot.rulesetId ?? undefined,
+          rulesetId,
           requiredMods: slot.requiredMods,
           allowedMods: slot.allowedMods,
           freestyle: slot.freestyle,
@@ -1448,6 +1502,20 @@ export class ConnectionManager {
     });
     this.emit({ type: 'session_updated', session: next });
     return next;
+  }
+
+  private async resolveSlotRuleset(
+    tournament: Tournament,
+    slot: MappoolSlot,
+  ): Promise<number | undefined> {
+    let nativeMode = slot.beatmap?.mode ?? this.beatmapCache.get(slot.beatmapId)?.mode;
+    if (!nativeMode && typeof this.server.osu?.getBeatmap === 'function') {
+      const lookedUp = await this.lookupBeatmaps([slot.beatmapId]);
+      nativeMode =
+        lookedUp.beatmaps.find((beatmap) => beatmap.id === slot.beatmapId)?.mode ??
+        this.beatmapCache.get(slot.beatmapId)?.mode;
+    }
+    return resolveSlotRulesetId(slot, tournament.mode, nativeMode);
   }
 
   private beginScoreRun(sessionId: string, playlistItemId: string | null = null): ScoreRun {
@@ -3920,7 +3988,7 @@ export class ConnectionManager {
     if (cached) return cached;
     const stage = findStageForMatch(tournament, session.matchId);
     const slot = stage && context.slot ? findSlotByLabel(stage, context.slot) : undefined;
-    return slot?.beatmap ? { ...slot.beatmap, mode: 'osu' } : null;
+    return slot?.beatmap ? { ...slot.beatmap, mode: slot.beatmap.mode ?? 'osu' } : null;
   }
 
   private automationContext(

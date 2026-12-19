@@ -1,14 +1,20 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import {
   createEmptyTournament,
   emptyAutomationMessages,
   type Tournament,
 } from '@osmaref/contracts';
-import { createAppStore, JsonStore, type AppStore } from '../apps/desktop/src/main/store';
+import {
+  StoreMigrationDeclinedError,
+  createAppStore,
+  JsonStore,
+  type AppStore,
+  type PendingStoreMigration,
+} from '../apps/desktop/src/main/store';
 
 const dirs: string[] = [];
 const stores: AppStore[] = [];
@@ -97,6 +103,7 @@ function richTournament(): Tournament {
               artist: 'Artist',
               mapper: 'Mapper',
               difficultyName: 'Insane',
+              mode: 'mania',
               beatmapsetId: 900,
               beatmapUrl: 'https://osu.ppy.sh/b/101',
               coverUrl: 'https://assets.ppy.sh/101.jpg',
@@ -342,5 +349,69 @@ describe('structured tournament storage', () => {
     });
     expect(upgraded.source?.tracing).toBe(true);
     expect(reopened.getTournament(saved.id)?.source?.tracing).toBe(true);
+  });
+
+  it('does not invoke confirmMigration for a fresh database or normal reopen', async () => {
+    const dir = tempDir();
+    const confirmMigration = vi.fn(async () => true);
+
+    const first = await createAppStore(dir, { confirmMigration });
+    first.saveTournament(richTournament());
+    first.close();
+
+    const reopened = await createAppStore(dir, { confirmMigration });
+    stores.push(reopened);
+
+    expect(confirmMigration).not.toHaveBeenCalled();
+  });
+
+  it('adds the beatmap mode column to a database created without it', async () => {
+    const dir = tempDir();
+    const first = await createAppStore(dir);
+    const saved = first.saveTournament(richTournament());
+    expect(saved.stages[0]?.slots[0]?.beatmap?.mode).toBe('mania');
+    first.close();
+
+    // Simulate a store written before the mode column existed.
+    const db = new DatabaseSync(join(dir, 'osmaRef.db'));
+    db.exec('ALTER TABLE mappool_slot_beatmaps DROP COLUMN mode;');
+    db.close();
+
+    let seenPending: PendingStoreMigration | null = null;
+    await expect(
+      createAppStore(dir, {
+        confirmMigration: async (pending) => {
+          seenPending = pending;
+          return false;
+        },
+      }),
+    ).rejects.toBeInstanceOf(StoreMigrationDeclinedError);
+    expect(seenPending).not.toBeNull();
+    expect(seenPending!.items.map((item) => item.id)).toEqual(['column-mappool-beatmap-mode']);
+    expect(seenPending!.items[0]!.destructive).toBe(false);
+
+    const check = new DatabaseSync(join(dir, 'osmaRef.db'));
+    try {
+      const columns = check
+        .prepare('PRAGMA table_info(mappool_slot_beatmaps)')
+        .all()
+        .map((column) => String(column['name']));
+      expect(columns).not.toContain('mode');
+    } finally {
+      check.close();
+    }
+
+    const reopened = await createAppStore(dir, { confirmMigration: () => true });
+    stores.push(reopened);
+    expect(reopened.getTournament(saved.id)?.stages[0]?.slots[0]?.beatmap?.mode).toBeUndefined();
+
+    const upgraded = reopened.saveTournament({
+      ...richTournament(),
+      id: saved.id,
+      revision: saved.revision,
+      name: saved.name,
+    });
+    expect(upgraded.stages[0]?.slots[0]?.beatmap?.mode).toBe('mania');
+    expect(reopened.getTournament(saved.id)?.stages[0]?.slots[0]?.beatmap?.mode).toBe('mania');
   });
 });

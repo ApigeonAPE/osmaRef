@@ -886,6 +886,7 @@ function mergeBeatmap(
     artist: local.artist || remote.artist,
     mapper: remote.mapper || local.mapper,
     difficultyName: remote.difficultyName || local.difficultyName,
+    ...(remote.mode || local.mode ? { mode: remote.mode || local.mode } : {}),
     beatmapsetId: local.beatmapsetId ?? remote.beatmapsetId,
     beatmapUrl: local.beatmapUrl || remote.beatmapUrl,
     coverUrl: local.coverUrl || remote.coverUrl,

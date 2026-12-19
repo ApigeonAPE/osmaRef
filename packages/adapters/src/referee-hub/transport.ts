@@ -497,13 +497,7 @@ export class RefereeHubTransport implements MatchTransport {
     if (!roomId) return;
     const snapshot = this.rooms.get(roomId);
     if (!snapshot) return;
-    const state = asRecord(raw.state ?? raw);
-    if (state.type === 'head_to_head' || state.type === 'team_versus') {
-      snapshot.matchType = state.type;
-    }
-    if (typeof state.locked === 'boolean') snapshot.locked = state.locked;
-    if ('slots' in state) applyRoomSlots(snapshot, state.slots);
-    snapshot.updatedAt = new Date().toISOString();
+    applyMatchState(snapshot, raw);
     this.emit({ type: 'room_updated', snapshot });
   }
 
@@ -672,6 +666,22 @@ export function applyRoomSettings(
   if (typeof raw.locked === 'boolean') snapshot.locked = raw.locked;
   snapshot.updatedAt = new Date().toISOString();
   syncPlaylistSelection(snapshot);
+}
+
+export function applyMatchState(
+  snapshot: RoomSnapshot,
+  raw: Record<string, unknown>,
+): void {
+  const state = asRecord(raw.state ?? raw);
+  if (state.type === 'head_to_head' || state.type === 'team_versus') {
+    snapshot.matchType = state.type;
+    if (state.type === 'head_to_head') {
+      for (const player of snapshot.players) player.team = null;
+    }
+  }
+  if (typeof state.locked === 'boolean') snapshot.locked = state.locked;
+  if ('slots' in state) applyRoomSlots(snapshot, state.slots);
+  snapshot.updatedAt = new Date().toISOString();
 }
 
 export function activePlaylistItem(snapshot: RoomSnapshot): PlaylistEntry | null {

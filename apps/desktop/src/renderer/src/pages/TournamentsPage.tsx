@@ -36,7 +36,7 @@ import { modeLabel as beatmapModeLabel, rulesetName } from '../components/Beatma
 import { ModStack } from '../components/ModBadge';
 import { ModSelector, type ModSelection } from '../components/ModSelector';
 import { parseMappoolTable } from '../mappool-paste';
-import { parseTeamsTable } from '../team-paste';
+import { parseTeamsTable, applyParsedTeams } from '../team-paste';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
 
@@ -879,42 +879,8 @@ function TeamsEditor({
   const applyPasteTeams = () => {
     if (parsedPasteTeams.length === 0) return;
     edit((next) => {
-      if (pasteMode === 'replace') {
-        next.teams = parsedPasteTeams.map((team, index) => ({
-          id: index,
-          name: team.name,
-          captainUserId: null,
-          members: team.members.map((member) => ({ ...member })),
-          seed: null,
-        }));
-        pruneTournamentReferences(next);
-        return;
-      }
-      let nextId = next.teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
-      for (const incoming of parsedPasteTeams) {
-        const existing = next.teams.find(
-          (entry) => entry.name.trim().toLowerCase() === incoming.name.trim().toLowerCase(),
-        );
-        if (existing) {
-          for (const member of incoming.members) {
-            const match = existing.members.find((entry) => entry.userId === member.userId);
-            if (!match) {
-              existing.members.push({ ...member });
-            } else if (!match.username && member.username) {
-              match.username = member.username;
-            }
-          }
-        } else {
-          next.teams.push({
-            id: nextId,
-            name: incoming.name,
-            captainUserId: null,
-            members: incoming.members.map((member) => ({ ...member })),
-            seed: null,
-          });
-          nextId += 1;
-        }
-      }
+      next.teams = applyParsedTeams(next.teams, parsedPasteTeams, pasteMode);
+      if (pasteMode === 'replace') pruneTournamentReferences(next);
     });
     setPasteOpen(false);
     setPasteText('');
@@ -1514,11 +1480,13 @@ function PoolEditor({
   const [failedIds, setFailedIds] = useState<Set<number>>(() => new Set());
   const attemptedRef = useRef<Set<number>>(new Set());
   const hydratedStageRef = useRef<string | null>(null);
+  const generationRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
   const hydrateRef = useRef(hydrate);
   hydrateRef.current = hydrate;
   const modSlot = stage.slots.find((slot) => slot.id === modSlotId) ?? null;
 
-  const pendingBeatmapIds = useMemo(() => {
+  const incompleteBeatmapIds = useMemo(() => {
     const ids: number[] = [];
     const seen = new Set<number>();
     for (const slot of stage.slots) {
@@ -1531,7 +1499,7 @@ function PoolEditor({
         Boolean(info.coverUrl) &&
         Boolean(info.title) &&
         Boolean(info.mode);
-      if (!complete && !attemptedRef.current.has(id)) {
+      if (!complete) {
         seen.add(id);
         ids.push(id);
       }
@@ -1539,44 +1507,76 @@ function PoolEditor({
     return ids;
   }, [stage.slots]);
 
-  const pendingKey = pendingBeatmapIds.join(',');
+  const incompleteKey = incompleteBeatmapIds.join(',');
 
   useEffect(() => {
     attemptedRef.current.clear();
     setFailedIds(new Set());
     hydratedStageRef.current = null;
+    return () => {
+      generationRef.current += 1;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
   }, [draft.id, stage.id]);
 
   useEffect(() => {
-    if (!pendingKey) return;
-    const ids = pendingKey.split(',').map(Number);
-    const stageKey = `${draft.id}:${stage.id}`;
-    const immediate = hydratedStageRef.current !== stageKey;
-    hydratedStageRef.current = stageKey;
-    let cancelled = false;
-    const runLookup = async () => {
-      for (const id of ids) attemptedRef.current.add(id);
+    if (!incompleteKey) {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      return;
+    }
+    const ids = incompleteKey.split(',').map(Number);
+    const toFetch = ids.filter((id) => !attemptedRef.current.has(id));
+    if (toFetch.length === 0) return;
+
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
+    const gen = generationRef.current;
+    const targetTournamentId = draft.id;
+    const targetStageId = stage.id;
+    const stageKey = `${targetTournamentId}:${targetStageId}`;
+
+    const runLookup = async (requestedIds: number[]) => {
+      const fresh = requestedIds.filter((id) => !attemptedRef.current.has(id));
+      if (fresh.length === 0) return;
+      for (const id of fresh) attemptedRef.current.add(id);
+
       const found = new Map<number, BeatmapInfo>();
       const newlyFailed = new Set<number>();
-      for (let offset = 0; offset < ids.length; offset += 100) {
-        if (cancelled) return;
-        const chunk = ids.slice(offset, offset + 100);
+
+      for (let offset = 0; offset < fresh.length; offset += 100) {
+        if (generationRef.current !== gen) return;
+        const chunk = fresh.slice(offset, offset + 100);
         try {
           const result = await window.osmaRef.osu.lookupBeatmaps({
             ids: chunk,
-            tournamentId: draft.id,
+            tournamentId: targetTournamentId,
           });
-          if (cancelled) return;
+          if (generationRef.current !== gen) return;
           for (const beatmap of result.beatmaps) found.set(beatmap.id, beatmap);
           for (const failure of result.failed) newlyFailed.add(failure.id);
         } catch {
-          return;
+          if (generationRef.current !== gen) return;
+          for (const id of chunk) {
+            attemptedRef.current.delete(id);
+            newlyFailed.add(id);
+          }
         }
       }
-      if (cancelled) return;
+
+      if (generationRef.current !== gen) return;
       if (found.size > 0) {
         hydrateRef.current((next) => {
-          const targetStage = next.stages[stageIndex];
+          if (next.id !== targetTournamentId) return;
+          const targetStage = next.stages.find((entry) => entry.id === targetStageId);
           if (!targetStage) return;
           for (const slot of targetStage.slots) {
             const info = found.get(slot.beatmapId);
@@ -1604,18 +1604,18 @@ function PoolEditor({
         });
       }
     };
-    if (immediate) {
-      void runLookup();
-      return () => {
-        cancelled = true;
-      };
+
+    if (hydratedStageRef.current !== stageKey) {
+      hydratedStageRef.current = stageKey;
+      void runLookup(toFetch);
+      return;
     }
-    const timer = window.setTimeout(() => void runLookup(), 400);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [pendingKey, draft.id, stage.id, stageIndex]);
+
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      void runLookup(toFetch);
+    }, 400);
+  }, [incompleteKey, draft.id, stage.id]);
 
   const categories = useMemo(() => {
     const seen = new Set<string>();
