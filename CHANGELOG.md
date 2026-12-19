@@ -50,12 +50,19 @@
 
 :: v0.8.0
 
+>[!IMPORTANT]
+>Will upgrade database if you have already installed osmaRef before.
+>Better export local tournaments for backup before upgrades.
+
 ## New features
 
 - Check if players are in right slots | by @ApigeonAPE
 - Resume saved message when `Save IRC chat` enabled | by @ApigeonAPE
 - Sync most changes from tournament after created match room | by @ApigeonAPE
+- Highlight player's team in chat panel | by @ApigeonAPE
 
 ## Other changes
 
 - Some visual changes | by @ApigeonAPE
+- Upgrade to tournament file v10 & database v7 | by @ApigeonAPE
+- Various fix | by @ApigeonAPE
