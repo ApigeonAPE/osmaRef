@@ -1425,6 +1425,7 @@ export function WorkbenchPage({
                   sessionId={session.id}
                   transport={session.transport}
                   slots={isChatOnly ? undefined : pool?.slots}
+                  players={isChatOnly ? undefined : room?.players}
                   onSelectSlot={applySlot}
                   slotHint={slotHint}
                   slotCheckContext={slotCheckContext}

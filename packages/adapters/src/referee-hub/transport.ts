@@ -328,7 +328,7 @@ export class RefereeHubTransport implements MatchTransport {
     connection.on('UserTeamChanged', (info: unknown) => {
       this.patchPlayer(info, (player, raw) => ({
         ...player,
-        team: raw.team === 'red' || raw.team === 'blue' ? raw.team : player.team,
+        team: raw.team === 'red' || raw.team === 'blue' ? raw.team : raw.team === null ? null : player.team,
       }));
     });
     connection.on('UserModsChanged', (info: unknown) => {
@@ -642,7 +642,12 @@ export function applyRoomSettings(
 ): void {
   if (typeof raw.name === 'string') snapshot.name = raw.name;
   if (typeof raw.password === 'string') snapshot.password = raw.password;
-  if (raw.type === 'head_to_head' || raw.type === 'team_versus') snapshot.matchType = raw.type;
+  if (raw.type === 'head_to_head' || raw.type === 'team_versus') {
+    snapshot.matchType = raw.type;
+    if (raw.type === 'head_to_head') {
+      for (const player of snapshot.players) player.team = null;
+    }
+  }
   if (raw.queue_mode === 'all_players' || raw.queue_mode === 'all_players_round_robin') {
     snapshot.queueMode = raw.queue_mode;
   }

@@ -341,7 +341,12 @@ export class IrcMatchTransport implements MatchTransport {
 
     if (state) {
       if (patch.name !== undefined) state.name = patch.name;
-      if (patch.teamMode !== undefined) state.matchType = patch.teamMode;
+      if (patch.teamMode !== undefined) {
+        state.matchType = patch.teamMode;
+        if (patch.teamMode === 'head_to_head' || patch.teamMode === 'tag_coop') {
+          for (const player of state.players.values()) player.team = null;
+        }
+      }
       if (patch.winCondition !== undefined) {
         state.winCondition = WIN_CONDITION_LABEL[patch.winCondition];
       }

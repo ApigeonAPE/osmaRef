@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatMessage, MappoolSlot } from '@osmaref/contracts';
+import type { ChatMessage, MappoolSlot, RoomPlayer } from '@osmaref/contracts';
 import { checkBanchoSlotMessage, type SlotCheckContext } from '@osmaref/domain';
 import { buildSlotMatcher } from '../chat-slots';
+import { buildChatTeamResolver } from '../chat-team';
 import { mergeChatMessages } from '../chat-merge';
 import { formatSlotIssue } from '../slot-warning';
 import { useModel } from '../useOsmaRef';
@@ -14,6 +15,7 @@ export function ChatPanel({
   sessionId,
   transport,
   slots,
+  players,
   onSelectSlot,
   slotHint,
   slotCheckContext,
@@ -21,6 +23,7 @@ export function ChatPanel({
   sessionId: string;
   transport: 'irc' | 'referee_hub';
   slots?: MappoolSlot[];
+  players?: readonly RoomPlayer[];
   onSelectSlot?: (slot: MappoolSlot) => void;
   slotHint?: (slot: MappoolSlot) => string;
   slotCheckContext?: SlotCheckContext | null;
@@ -38,6 +41,10 @@ export function ChatPanel({
   const listRef = useRef<HTMLDivElement | null>(null);
   const stickToBottom = useRef(true);
   const splitText = useMemo(() => buildSlotMatcher(slots ?? []), [slots]);
+  const resolveAuthorTeam = useMemo(
+    () => buildChatTeamResolver(players ?? [], transport),
+    [players, transport],
+  );
   // IRC sessions chat over Bancho; hub sessions chat over the osu!web API.
   const chatConnected =
     model.state?.connections.find(
@@ -168,6 +175,7 @@ export function ChatPanel({
               ? checkBanchoSlotMessage(message.text, slotCheckContext)
               : null;
           const slotWarning = slotResult ? formatSlotIssue(slotResult, t) : null;
+          const authorTeam = resolveAuthorTeam(message);
           return (
           <Fragment key={message.id}>
             <div
@@ -182,7 +190,7 @@ export function ChatPanel({
             >
               <span style={{ minWidth: 0 }}>
                 <span className="chat-time">{formatTime(message.at)}</span>{' '}
-                <span className="chat-author">
+                <span className={`chat-author${authorTeam ? ` ${authorTeam}` : ''}`}>
                   &lt;{message.system ? 'osmaRef' : message.username}&gt;:
                 </span>{' '}
                 <span className="chat-text">

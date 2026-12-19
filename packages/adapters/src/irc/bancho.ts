@@ -345,7 +345,12 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       state.name = event.name;
       return;
     case 'room_settings':
-      if (event.matchType) state.matchType = event.matchType;
+      if (event.matchType) {
+        state.matchType = event.matchType;
+        if (event.matchType === 'head_to_head' || event.matchType === 'tag_coop') {
+          for (const player of state.players.values()) player.team = null;
+        }
+      }
       if (event.winCondition) state.winCondition = event.winCondition;
       if (event.slots !== undefined) state.size = event.slots;
       if (event.players !== undefined) state.playerCount = event.players;
