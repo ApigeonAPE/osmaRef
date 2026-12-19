@@ -1,5 +1,6 @@
 import {
   MatchSessionSchema,
+  deriveBestOf,
   findStageForMatch,
   isRoomOpen,
   matchSessionName,
@@ -182,9 +183,9 @@ export function diffSessionConfig(
 
   if (
     match.type === 'match' &&
-    (session.bestOf !== stage.bestOf ||
-      !deepEqual(prevStage.flow.phases, stage.flow.phases) ||
-      !deepEqual(session.flowTriggers, stage.flow.triggers))
+    (session.bestOf !== deriveBestOf(stage.flow) ||
+      !deepEqual(prevStage.flow?.phases ?? [], stage.flow?.phases ?? []) ||
+      !deepEqual(session.flowTriggers, stage.flow?.triggers ?? []))
   ) {
     changedSections.push('flow');
   }
@@ -210,7 +211,6 @@ export function diffSessionConfig(
     prevMatch.roomMode !== match.roomMode ||
     prevMatch.groupId !== match.groupId ||
     prevMatch.scheduledAt !== match.scheduledAt ||
-    (prevMatch.notes ?? '') !== (match.notes ?? '') ||
     !deepEqual(prevMatch.refereeIds, match.refereeIds)
   ) {
     changedSections.push('match');
@@ -275,23 +275,32 @@ export function syncSessionConfig(
     winBy,
     rulesetId: resolveTournamentRuleset(nextSnapshot.mode, stage.slots),
     matchType: match.roomMode,
-    bestOf: stage.bestOf,
+    bestOf: match.type === 'lobby' ? 1 : deriveBestOf(stage.flow),
     updatedAt: at,
   };
 
   if (match.type !== 'match') {
     return MatchSessionSchema.parse(next);
   }
+  if (!stage.flow) {
+    throw new Error('match stage requires a flow');
+  }
 
-  const validTriggerIds = new Set(stage.flow.triggers.map((trigger) => trigger.id));
-  next.flowTriggers = structuredClone(stage.flow.triggers);
+  const nextTriggers = stage.flow.triggers;
+  const triggerMap = new Map<string, string>();
+  session.flowTriggers.forEach((oldTrigger, oldIndex) => {
+    const newIndex = nextTriggers.findIndex((candidate) => deepEqual(candidate, oldTrigger));
+    if (newIndex >= 0) triggerMap.set(String(oldIndex), String(newIndex));
+  });
+  next.flowTriggers = structuredClone(nextTriggers);
   const nextTriggerCounts: Record<string, number> = {};
-  for (const [id, count] of Object.entries(session.triggerCounts)) {
-    if (validTriggerIds.has(id)) nextTriggerCounts[id] = count;
+  for (const [oldKey, count] of Object.entries(session.triggerCounts)) {
+    const newKey = triggerMap.get(oldKey);
+    if (newKey !== undefined) nextTriggerCounts[newKey] = count;
   }
   next.triggerCounts = nextTriggerCounts;
 
-  const phasesChanged = !prevStage || !deepEqual(prevStage.flow.phases, stage.flow.phases);
+  const phasesChanged = !prevStage?.flow || !deepEqual(prevStage.flow.phases, stage.flow.phases);
   const hasProgress = session.actions.length > 0 || session.cursor > 0;
 
   if (!hasProgress) {
@@ -309,17 +318,31 @@ export function syncSessionConfig(
     }
   } else {
     const consumed = session.queue.slice(0, session.cursor);
-    const pendingTriggers = session.queue.slice(session.cursor).filter((action) => {
-      if (!isTriggerAction(action, session)) return false;
-      const triggerId = triggerIdOf(action);
-      return triggerId !== null && validTriggerIds.has(triggerId);
+    const pendingTriggers = session.queue.slice(session.cursor).flatMap((action) => {
+      if (!isTriggerAction(action, session)) return [];
+      const oldKey = triggerIdOf(action);
+      if (oldKey === null) return [];
+      const newKey = triggerMap.get(oldKey);
+      if (newKey === undefined) return [];
+      return [{
+        ...action,
+        stepId: `trigger:${newKey}`,
+        id: action.id.replace(`:trigger:${oldKey}:`, `:trigger:${newKey}:`),
+      }];
     });
 
     if (!phasesChanged) {
-      const remaining = session.queue.slice(session.cursor).filter((action) => {
-        if (!isTriggerAction(action, session)) return true;
-        const triggerId = triggerIdOf(action);
-        return triggerId !== null && validTriggerIds.has(triggerId);
+      const remaining = session.queue.slice(session.cursor).flatMap((action) => {
+        if (!isTriggerAction(action, session)) return [action];
+        const oldKey = triggerIdOf(action);
+        if (oldKey === null) return [];
+        const newKey = triggerMap.get(oldKey);
+        if (newKey === undefined) return [];
+        return [{
+          ...action,
+          stepId: `trigger:${newKey}`,
+          id: action.id.replace(`:trigger:${oldKey}:`, `:trigger:${newKey}:`),
+        }];
       });
       next.queue = [...consumed, ...remaining];
     } else {

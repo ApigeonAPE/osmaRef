@@ -28,20 +28,16 @@ const TEAM_ONE = 'team_red';
 const TEAM_TWO = 'team_blue';
 
 const flow: MatchFlow = {
-  id: 'flow_test',
-  name: 'Test flow',
   phases: [
     {
-      id: 'phase_ban',
       action: 'ban',
       countPerTeam: 1,
-      phaseOrder: 'abab',
+      order: 'abab',
     },
     {
-      id: 'phase_pick',
       action: 'pick',
       countPerTeam: 1,
-      phaseOrder: 'abab',
+      order: 'abab',
     },
   ],
   triggers: [],
@@ -106,14 +102,11 @@ describe('flow expansion', () => {
   it('uses the phase ban count for every team', () => {
     const queue = buildActionQueue(
       {
-        id: 'ban-count',
-        name: 'ban count',
         phases: [
           {
-            id: 'b',
             action: 'ban',
             countPerTeam: 2,
-            phaseOrder: 'abab',
+            order: 'abab',
           },
         ],
         triggers: [],
@@ -128,14 +121,11 @@ describe('flow expansion', () => {
   it('supports per-team counts and AABB ordering', () => {
     const queue = buildActionQueue(
       {
-        id: 'f',
-        name: 'f',
         phases: [
           {
-            id: 'p',
             action: 'protect',
             countPerTeam: 2,
-            phaseOrder: 'aabb',
+            order: 'aabb',
           },
         ],
         triggers: [],
@@ -154,14 +144,11 @@ describe('flow expansion', () => {
   it('supports ABBA ordering', () => {
     const queue = buildActionQueue(
       {
-        id: 'f',
-        name: 'f',
         phases: [
           {
-            id: 'p',
             action: 'protect',
             countPerTeam: 3,
-            phaseOrder: 'abba',
+            order: 'abba',
           },
         ],
         triggers: [],
@@ -616,14 +603,11 @@ describe('match state machine', () => {
 
   it('ends with a review flag when the flow runs out before the target', () => {
     const shortFlow: MatchFlow = {
-      id: 'short',
-      name: 'short',
       phases: [
         {
-          id: 'p',
           action: 'pick',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
       ],
       triggers: [],
@@ -682,26 +666,21 @@ describe('match state machine', () => {
 describe('protect', () => {
   it('treats protect as protection, not as a consumed map', () => {
     const protectFlow: MatchFlow = {
-      id: 'protect_flow',
-      name: 'protect flow',
       phases: [
         {
-          id: 'p',
           action: 'protect',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
         {
-          id: 'b',
           action: 'ban',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
         {
-          id: 'pick',
           action: 'pick',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
       ],
       triggers: [],
@@ -771,20 +750,16 @@ describe('protect', () => {
 
   it('grants score-triggered actions and records trigger counts', () => {
     const triggerFlow: MatchFlow = {
-      id: 'trigger_flow',
-      name: 'trigger flow',
       phases: [
         {
-          id: 'p',
           action: 'pick',
           countPerTeam: 2,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
       ],
       triggers: [
         {
-          id: 't1',
-          subject: 'team_one',
+          subject: 'red',
           threshold: 1,
           action: 'ban',
           count: 2,
@@ -792,8 +767,7 @@ describe('protect', () => {
           grantTo: 'opponent',
         },
         {
-          id: 't2',
-          subject: 'team_one',
+          subject: 'red',
           threshold: 2,
           action: 'protect',
           count: 1,
@@ -830,9 +804,9 @@ describe('protect', () => {
     });
     state = recordResult(state, result('team_one', 'NM1', 2));
 
-    expect(state.triggerCounts.t1).toBe(1);
+    expect(state.triggerCounts['0']).toBe(1);
     expect(state.queue[state.cursor]).toMatchObject({ kind: 'ban', side: 'team_two' });
-    expect(state.queue.filter((action) => action.stepId === 'trigger:t1')).toHaveLength(2);
+    expect(state.queue.filter((action) => action.stepId === 'trigger:0')).toHaveLength(2);
   });
 
   it('renders templates without executing code', () => {
@@ -872,8 +846,8 @@ describe('manual score and first teams', () => {
 
   it('alternates each step from the selected first team', () => {
     const state = setFirstTeams(session(), [
-      { stepId: 'phase_ban', teamId: TEAM_TWO },
-      { stepId: 'phase_pick', teamId: TEAM_ONE },
+      { stepId: 'phase:0', teamId: TEAM_TWO },
+      { stepId: 'phase:1', teamId: TEAM_ONE },
     ]);
     expect(state.firstTeamsSet).toBe(true);
     expect(state.queue[0]?.side).toBe('team_two');

@@ -1,8 +1,8 @@
-import { normalizeSlotLabel, type MappoolSlot } from '@osmaref/contracts';
+import { normalizeSlotLabel, labelSlots, type LabeledMappoolSlot, type MappoolSlot } from '@osmaref/contracts';
 
 export type ChatTextPart =
   | { type: 'text'; text: string }
-  | { type: 'slot'; text: string; slot: MappoolSlot };
+  | { type: 'slot'; text: string; slot: LabeledMappoolSlot };
 
 const REGEXP_SPECIALS = /[.*+?^${}()|[\]\\]/g;
 
@@ -18,9 +18,9 @@ function labelPattern(label: string): string {
  * `NM10` is never cut into `NM1` + `0`, and both ends require a non-alphanumeric
  * neighbour so `XNM1Y` stays plain text.
  */
-export function buildSlotMatcher(slots: MappoolSlot[]): (text: string) => ChatTextPart[] {
-  const byLabel = new Map<string, MappoolSlot>();
-  for (const slot of slots) {
+export function buildSlotMatcher(slots: readonly MappoolSlot[]): (text: string) => ChatTextPart[] {
+  const byLabel = new Map<string, LabeledMappoolSlot>();
+  for (const slot of labelSlots(slots)) {
     const label = normalizeSlotLabel(slot.label);
     if (label) byLabel.set(label, slot);
   }
@@ -48,6 +48,6 @@ export function buildSlotMatcher(slots: MappoolSlot[]): (text: string) => ChatTe
   };
 }
 
-export function splitChatSlots(text: string, slots: MappoolSlot[]): ChatTextPart[] {
+export function splitChatSlots(text: string, slots: readonly MappoolSlot[]): ChatTextPart[] {
   return buildSlotMatcher(slots)(text);
 }

@@ -14,8 +14,9 @@ import {
   LobbyLogSessionSchema,
   LobbyLogSummarySchema,
   LogEntrySchema,
+  MatchExternalSchema,
   MatchSessionSchema,
-  MatchSourceSchema,
+  TournamentAccessSchema,
   parseTournament as parseTournamentInput,
   toLobbyLogSession,
 } from '@osmaref/contracts';
@@ -66,7 +67,7 @@ interface SqliteDatabase {
 type SqliteConstructor = new (path: string, options?: { readOnly?: boolean }) => SqliteDatabase;
 
 /** Current persistent shape for tournaments and sessions. */
-const STORE_DATA_VERSION = 6;
+const STORE_DATA_VERSION = 7;
 
 /** Runtime log rows kept on disk before the oldest ones are pruned. */
 export const MAX_RUNTIME_LOGS = 5000;
@@ -201,51 +202,6 @@ function inspectPendingSqliteMigrations(
     }
 
     const items: StoreMigrationItem[] = [];
-
-    if (tables.has('matches') && !tableColumns(db, 'matches').has('source')) {
-      items.push({
-        id: 'column-matches-source',
-        destructive: false,
-        summary: {
-          en: 'Add the source column to the matches table.',
-          zh: '为 matches 表添加 source 列。',
-        },
-        impact: {
-          en: 'Existing tournaments, matches, and sessions are preserved.',
-          zh: '保留所有现有赛事、比赛和房间会话。',
-        },
-      });
-    }
-
-    if (tables.has('tournaments') && !tableColumns(db, 'tournaments').has('source_tracing')) {
-      items.push({
-        id: 'column-tournaments-source-tracing',
-        destructive: false,
-        summary: {
-          en: 'Add the source_tracing column to the tournaments table.',
-          zh: '为 tournaments 表添加 source_tracing 列。',
-        },
-        impact: {
-          en: 'Existing data is preserved; Mayumi tracing defaults to off for existing tournaments.',
-          zh: '保留所有现有数据，已有赛事的 Mayumi 跟踪默认关闭。',
-        },
-      });
-    }
-
-    if (tables.has('mappool_slot_beatmaps') && !tableColumns(db, 'mappool_slot_beatmaps').has('mode')) {
-      items.push({
-        id: 'column-mappool-beatmap-mode',
-        destructive: false,
-        summary: {
-          en: 'Add the mode column to the mappool_slot_beatmaps table.',
-          zh: '为 mappool_slot_beatmaps 表添加 mode 列。',
-        },
-        impact: {
-          en: 'Existing tournaments and mappools are preserved; beatmap mode fills in when each stage is reopened and saved.',
-          zh: '保留所有现有赛事与图池，谱面模式会在重新打开并保存对应阶段后自动补齐。',
-        },
-      });
-    }
 
     if (tables.has('sessions')) {
       const applied = tables.has('migrations')
@@ -430,9 +386,6 @@ class SqliteStore implements AppStore {
     } else {
       createTournamentTables(this.db);
     }
-    ensureMatchSourceColumn(this.db);
-    ensureTournamentTracingColumn(this.db);
-    ensureBeatmapModeColumn(this.db);
     this.pruneRuntimeLogs();
     runMigrations(this);
     this.db.exec('COMMIT; PRAGMA foreign_keys = ON;');
@@ -731,21 +684,20 @@ class SqliteStore implements AppStore {
 const TOURNAMENT_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS tournaments (
     id TEXT PRIMARY KEY,
-    schema_version INTEGER NOT NULL,
+    version INTEGER NOT NULL,
     name TEXT NOT NULL,
     abbreviation TEXT NOT NULL,
     platform TEXT NOT NULL,
     mode TEXT NOT NULL,
     team_size INTEGER NOT NULL,
+    sync_status TEXT NOT NULL,
+    sync_remote_provider TEXT,
+    sync_remote_id TEXT,
+    sync_remote_server_url TEXT,
+    access TEXT,
     revision INTEGER NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    source_provider TEXT,
-    source_remote_id TEXT,
-    source_remote_revision TEXT,
-    source_etag TEXT,
-    source_imported_at TEXT,
-    source_tracing INTEGER NOT NULL DEFAULT 0
+    updated_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS teams (
     tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -767,152 +719,135 @@ const TOURNAMENT_TABLE_SQL = `
   );
   CREATE TABLE IF NOT EXISTS stages (
     tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
-    id TEXT NOT NULL,
     position INTEGER NOT NULL,
     name TEXT NOT NULL,
-    order_index INTEGER NOT NULL,
     type TEXT NOT NULL,
-    best_of INTEGER NOT NULL,
-    win_condition TEXT NOT NULL,
+    win_condition TEXT,
     win_by_rule_id TEXT NOT NULL,
-    PRIMARY KEY (tournament_id, id)
+    has_flow INTEGER NOT NULL,
+    PRIMARY KEY (tournament_id, position)
   );
   CREATE TABLE IF NOT EXISTS stage_groups (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
-    id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
+    id INTEGER NOT NULL,
     position INTEGER NOT NULL,
     name TEXT NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, id),
-    FOREIGN KEY (tournament_id, stage_id) REFERENCES stages(tournament_id, id) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, id),
+    FOREIGN KEY (tournament_id, stage_position) REFERENCES stages(tournament_id, position) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS stage_group_teams (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
-    group_id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
     position INTEGER NOT NULL,
     team_id INTEGER NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, group_id, position),
-    FOREIGN KEY (tournament_id, stage_id, group_id) REFERENCES stage_groups(tournament_id, stage_id, id) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, group_id, position),
+    FOREIGN KEY (tournament_id, stage_position, group_id) REFERENCES stage_groups(tournament_id, stage_position, id) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS mappool_slots (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
-    id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     position INTEGER NOT NULL,
-    label TEXT NOT NULL,
     category TEXT NOT NULL,
     beatmap_id INTEGER NOT NULL,
     ruleset_id INTEGER,
     required_mods TEXT NOT NULL,
-    allowed_mods TEXT NOT NULL,
-    freestyle INTEGER NOT NULL,
-    freemod INTEGER NOT NULL,
-    note TEXT,
-    PRIMARY KEY (tournament_id, stage_id, id),
-    FOREIGN KEY (tournament_id, stage_id) REFERENCES stages(tournament_id, id) ON DELETE CASCADE
+    allowed_mods TEXT,
+    freestyle INTEGER,
+    freemod INTEGER,
+    PRIMARY KEY (tournament_id, stage_position, position),
+    FOREIGN KEY (tournament_id, stage_position) REFERENCES stages(tournament_id, position) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS mappool_slot_beatmaps (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
-    slot_id TEXT NOT NULL,
-    id INTEGER NOT NULL,
+    stage_position INTEGER NOT NULL,
+    slot_position INTEGER NOT NULL,
     title TEXT NOT NULL,
     artist TEXT NOT NULL,
     mapper TEXT NOT NULL,
     difficulty_name TEXT NOT NULL,
     mode TEXT,
     beatmapset_id INTEGER,
-    beatmap_url TEXT NOT NULL,
-    cover_url TEXT NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, slot_id),
-    FOREIGN KEY (tournament_id, stage_id, slot_id) REFERENCES mappool_slots(tournament_id, stage_id, id) ON DELETE CASCADE
-  );
-  CREATE TABLE IF NOT EXISTS flows (
-    tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
-    id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id),
-    FOREIGN KEY (tournament_id, stage_id) REFERENCES stages(tournament_id, id) ON DELETE CASCADE
+    cover_url TEXT,
+    PRIMARY KEY (tournament_id, stage_position, slot_position),
+    FOREIGN KEY (tournament_id, stage_position, slot_position) REFERENCES mappool_slots(tournament_id, stage_position, position) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS flow_phases (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
-    id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     position INTEGER NOT NULL,
     action TEXT NOT NULL,
     count_per_team INTEGER NOT NULL,
     phase_order TEXT NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, position),
-    FOREIGN KEY (tournament_id, stage_id) REFERENCES flows(tournament_id, stage_id) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, position),
+    FOREIGN KEY (tournament_id, stage_position) REFERENCES stages(tournament_id, position) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS flow_triggers (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
-    id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     position INTEGER NOT NULL,
     subject TEXT NOT NULL,
     threshold INTEGER NOT NULL,
-    repeat_every INTEGER,
+    repeat_every INTEGER NOT NULL,
     grant_to TEXT NOT NULL,
     action TEXT NOT NULL,
     count INTEGER NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, position),
-    FOREIGN KEY (tournament_id, stage_id) REFERENCES flows(tournament_id, stage_id) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, position),
+    FOREIGN KEY (tournament_id, stage_position) REFERENCES stages(tournament_id, position) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS matches (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     id TEXT NOT NULL,
     position INTEGER NOT NULL,
     type TEXT NOT NULL,
-    group_id TEXT,
+    group_id INTEGER,
     room_mode TEXT NOT NULL,
     team_red_id INTEGER,
     team_blue_id INTEGER,
     scheduled_at TEXT NOT NULL,
-    notes TEXT,
-    result_score_red INTEGER NOT NULL,
-    result_score_blue INTEGER NOT NULL,
+    result_score_red INTEGER,
+    result_score_blue INTEGER,
+    result_forfeit TEXT,
     result_room_ids TEXT NOT NULL,
     result_active_room_id INTEGER,
-    source TEXT,
-    PRIMARY KEY (tournament_id, stage_id, id),
-    FOREIGN KEY (tournament_id, stage_id) REFERENCES stages(tournament_id, id) ON DELETE CASCADE
+    external TEXT,
+    PRIMARY KEY (tournament_id, stage_position, id),
+    FOREIGN KEY (tournament_id, stage_position) REFERENCES stages(tournament_id, position) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS match_teams (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     match_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     team_id INTEGER NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, match_id, position),
-    FOREIGN KEY (tournament_id, stage_id, match_id) REFERENCES matches(tournament_id, stage_id, id) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, match_id, position),
+    FOREIGN KEY (tournament_id, stage_position, match_id) REFERENCES matches(tournament_id, stage_position, id) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS match_referees (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     match_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, match_id, position),
-    FOREIGN KEY (tournament_id, stage_id, match_id) REFERENCES matches(tournament_id, stage_id, id) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, match_id, position),
+    FOREIGN KEY (tournament_id, stage_position, match_id) REFERENCES matches(tournament_id, stage_position, id) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS match_beatmaps (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     match_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     slot_label TEXT NOT NULL,
     beatmap_id INTEGER,
     winner TEXT,
-    PRIMARY KEY (tournament_id, stage_id, match_id, position),
-    FOREIGN KEY (tournament_id, stage_id, match_id) REFERENCES matches(tournament_id, stage_id, id) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, match_id, position),
+    FOREIGN KEY (tournament_id, stage_position, match_id) REFERENCES matches(tournament_id, stage_position, id) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS match_beatmap_scores (
     tournament_id TEXT NOT NULL,
-    stage_id TEXT NOT NULL,
+    stage_position INTEGER NOT NULL,
     match_id TEXT NOT NULL,
     beatmap_position INTEGER NOT NULL,
     position INTEGER NOT NULL,
@@ -920,8 +855,8 @@ const TOURNAMENT_TABLE_SQL = `
     username TEXT NOT NULL,
     score INTEGER NOT NULL,
     passed INTEGER NOT NULL,
-    PRIMARY KEY (tournament_id, stage_id, match_id, beatmap_position, position),
-    FOREIGN KEY (tournament_id, stage_id, match_id, beatmap_position) REFERENCES match_beatmaps(tournament_id, stage_id, match_id, position) ON DELETE CASCADE
+    PRIMARY KEY (tournament_id, stage_position, match_id, beatmap_position, position),
+    FOREIGN KEY (tournament_id, stage_position, match_id, beatmap_position) REFERENCES match_beatmaps(tournament_id, stage_position, match_id, position) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS automation_messages (
     tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -979,34 +914,20 @@ function dropTournamentTables(db: SqliteDatabase): void {
   db.exec(TOURNAMENT_TABLES_IN_DROP_ORDER.map((table) => `DROP TABLE IF EXISTS ${table};`).join('\n'));
 }
 
-/** Adds the match source column to databases created before it existed. */
-function ensureMatchSourceColumn(db: SqliteDatabase): void {
-  const columns = db.prepare('PRAGMA table_info(matches)').all();
-  if (!columns.some((column) => String(column['name']) === 'source')) {
-    db.exec('ALTER TABLE matches ADD COLUMN source TEXT;');
-  }
-}
-
-/** Adds the Mayumi tracing flag to databases created before it existed. */
-function ensureTournamentTracingColumn(db: SqliteDatabase): void {
-  const columns = db.prepare('PRAGMA table_info(tournaments)').all();
-  if (!columns.some((column) => String(column['name']) === 'source_tracing')) {
-    db.exec('ALTER TABLE tournaments ADD COLUMN source_tracing INTEGER NOT NULL DEFAULT 0;');
-  }
-}
-
-/** Adds the beatmap mode column to databases created before it existed. */
-function ensureBeatmapModeColumn(db: SqliteDatabase): void {
-  const columns = db.prepare('PRAGMA table_info(mappool_slot_beatmaps)').all();
-  if (!columns.some((column) => String(column['name']) === 'mode')) {
-    db.exec('ALTER TABLE mappool_slot_beatmaps ADD COLUMN mode TEXT;');
-  }
-}
-
-function parseMatchSource(value: unknown): unknown {
+function parseMatchExternal(value: unknown): unknown {
   if (typeof value !== 'string' || value.length === 0) return undefined;
   try {
-    const parsed = MatchSourceSchema.safeParse(JSON.parse(value));
+    const parsed = MatchExternalSchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseTournamentAccess(value: unknown): unknown {
+  if (typeof value !== 'string' || value.length === 0) return undefined;
+  try {
+    const parsed = TournamentAccessSchema.safeParse(JSON.parse(value));
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
@@ -1016,28 +937,26 @@ function parseMatchSource(value: unknown): unknown {
 function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
   db.prepare(
     `INSERT INTO tournaments (
-      id, schema_version, name, abbreviation, platform, mode, team_size,
-      revision, created_at, updated_at,
-      source_provider, source_remote_id, source_remote_revision, source_etag, source_imported_at,
-      source_tracing
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, version, name, abbreviation, platform, mode, team_size,
+      sync_status, sync_remote_provider, sync_remote_id, sync_remote_server_url,
+      access, revision, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     tournament.id,
-    tournament.schemaVersion,
+    tournament.version,
     tournament.name,
     tournament.abbreviation,
     tournament.platform,
     tournament.mode,
     tournament.teamSize,
+    tournament.sync.status,
+    tournament.sync.remote?.provider ?? null,
+    tournament.sync.remote?.id ?? null,
+    tournament.sync.remote?.serverUrl ?? null,
+    tournament.access ? JSON.stringify(tournament.access) : null,
     tournament.revision,
     tournament.createdAt,
     tournament.updatedAt,
-    tournament.source?.provider ?? null,
-    tournament.source?.remoteId ?? null,
-    tournament.source?.remoteRevision ?? null,
-    tournament.source?.etag ?? null,
-    tournament.source?.importedAt ?? null,
-    tournament.source?.tracing ? 1 : 0,
   );
 
   const teamStmt = db.prepare(
@@ -1054,167 +973,158 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
   });
 
   const stageStmt = db.prepare(
-    'INSERT INTO stages (tournament_id, id, position, name, order_index, type, best_of, win_condition, win_by_rule_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO stages (tournament_id, position, name, type, win_condition, win_by_rule_id, has_flow) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   const groupStmt = db.prepare(
-    'INSERT INTO stage_groups (tournament_id, stage_id, id, position, name) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO stage_groups (tournament_id, stage_position, id, position, name) VALUES (?, ?, ?, ?, ?)',
   );
   const groupTeamStmt = db.prepare(
-    'INSERT INTO stage_group_teams (tournament_id, stage_id, group_id, position, team_id) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO stage_group_teams (tournament_id, stage_position, group_id, position, team_id) VALUES (?, ?, ?, ?, ?)',
   );
   const slotStmt = db.prepare(
-    'INSERT INTO mappool_slots (tournament_id, stage_id, id, position, label, category, beatmap_id, ruleset_id, required_mods, allowed_mods, freestyle, freemod, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO mappool_slots (tournament_id, stage_position, position, category, beatmap_id, ruleset_id, required_mods, allowed_mods, freestyle, freemod) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const beatmapStmt = db.prepare(
-    'INSERT INTO mappool_slot_beatmaps (tournament_id, stage_id, slot_id, id, title, artist, mapper, difficulty_name, mode, beatmapset_id, beatmap_url, cover_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  );
-  const flowStmt = db.prepare(
-    'INSERT INTO flows (tournament_id, stage_id, id, name) VALUES (?, ?, ?, ?)',
+    'INSERT INTO mappool_slot_beatmaps (tournament_id, stage_position, slot_position, title, artist, mapper, difficulty_name, mode, beatmapset_id, cover_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const phaseStmt = db.prepare(
-    'INSERT INTO flow_phases (tournament_id, stage_id, id, position, action, count_per_team, phase_order) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO flow_phases (tournament_id, stage_position, position, action, count_per_team, phase_order) VALUES (?, ?, ?, ?, ?, ?)',
   );
   const triggerStmt = db.prepare(
-    'INSERT INTO flow_triggers (tournament_id, stage_id, id, position, subject, threshold, repeat_every, grant_to, action, count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO flow_triggers (tournament_id, stage_position, position, subject, threshold, repeat_every, grant_to, action, count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const matchStmt = db.prepare(
-    'INSERT INTO matches (tournament_id, stage_id, id, position, type, group_id, room_mode, team_red_id, team_blue_id, scheduled_at, notes, result_score_red, result_score_blue, result_room_ids, result_active_room_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO matches (tournament_id, stage_position, id, position, type, group_id, room_mode, team_red_id, team_blue_id, scheduled_at, result_score_red, result_score_blue, result_forfeit, result_room_ids, result_active_room_id, external) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const matchTeamStmt = db.prepare(
-    'INSERT INTO match_teams (tournament_id, stage_id, match_id, position, team_id) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO match_teams (tournament_id, stage_position, match_id, position, team_id) VALUES (?, ?, ?, ?, ?)',
   );
   const refereeStmt = db.prepare(
-    'INSERT INTO match_referees (tournament_id, stage_id, match_id, position, user_id) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO match_referees (tournament_id, stage_position, match_id, position, user_id) VALUES (?, ?, ?, ?, ?)',
   );
   const matchBeatmapStmt = db.prepare(
-    'INSERT INTO match_beatmaps (tournament_id, stage_id, match_id, position, slot_label, beatmap_id, winner) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO match_beatmaps (tournament_id, stage_position, match_id, position, slot_label, beatmap_id, winner) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   const scoreStmt = db.prepare(
-    'INSERT INTO match_beatmap_scores (tournament_id, stage_id, match_id, beatmap_position, position, user_id, username, score, passed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO match_beatmap_scores (tournament_id, stage_position, match_id, beatmap_position, position, user_id, username, score, passed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
 
   tournament.stages.forEach((stage, stagePosition) => {
     stageStmt.run(
       tournament.id,
-      stage.id,
       stagePosition,
       stage.name,
-      stage.order,
       stage.type,
-      stage.bestOf,
-      stage.winCondition,
+      tournament.platform === 'stable' ? (stage.winCondition ?? null) : null,
       stage.winByRuleId,
+      stage.flow ? 1 : 0,
     );
 
-    stage.groups.forEach((group, groupPosition) => {
-      groupStmt.run(tournament.id, stage.id, group.id, groupPosition, group.name);
-      group.teamIds.forEach((teamId, teamPosition) => {
-        groupTeamStmt.run(tournament.id, stage.id, group.id, teamPosition, teamId);
+    if (stage.type === 'group') {
+      stage.groups.forEach((group, groupPosition) => {
+        groupStmt.run(tournament.id, stagePosition, group.id, groupPosition, group.name);
+        group.teamIds.forEach((teamId, teamPosition) => {
+          groupTeamStmt.run(tournament.id, stagePosition, group.id, teamPosition, teamId);
+        });
       });
-    });
+    }
 
     stage.slots.forEach((slot, slotPosition) => {
       slotStmt.run(
         tournament.id,
-        stage.id,
-        slot.id,
+        stagePosition,
         slotPosition,
-        slot.label,
         slot.category,
         slot.beatmapId,
         slot.rulesetId,
         JSON.stringify(slot.requiredMods),
-        JSON.stringify(slot.allowedMods),
-        slot.freestyle ? 1 : 0,
-        slot.freemod ? 1 : 0,
-        slot.note ?? null,
+        slot.allowedMods !== undefined ? JSON.stringify(slot.allowedMods) : null,
+        slot.freestyle !== undefined ? (slot.freestyle ? 1 : 0) : null,
+        slot.freemod !== undefined ? (slot.freemod ? 1 : 0) : null,
       );
       if (slot.beatmap) {
         beatmapStmt.run(
           tournament.id,
-          stage.id,
-          slot.id,
-          slot.beatmap.id,
+          stagePosition,
+          slotPosition,
           slot.beatmap.title,
           slot.beatmap.artist,
           slot.beatmap.mapper,
           slot.beatmap.difficultyName,
           slot.beatmap.mode ?? null,
           slot.beatmap.beatmapsetId,
-          slot.beatmap.beatmapUrl,
-          slot.beatmap.coverUrl,
+          slot.beatmap.coverUrl ?? null,
         );
       }
     });
 
-    flowStmt.run(tournament.id, stage.id, stage.flow.id, stage.flow.name);
-    stage.flow.phases.forEach((phase, phasePosition) => {
-      phaseStmt.run(
-        tournament.id,
-        stage.id,
-        phase.id,
-        phasePosition,
-        phase.action,
-        phase.countPerTeam,
-        phase.phaseOrder,
-      );
-    });
-    stage.flow.triggers.forEach((trigger, triggerPosition) => {
-      triggerStmt.run(
-        tournament.id,
-        stage.id,
-        trigger.id,
-        triggerPosition,
-        trigger.subject,
-        trigger.threshold,
-        trigger.repeatEvery,
-        trigger.grantTo,
-        trigger.action,
-        trigger.count,
-      );
-    });
+    if (stage.flow) {
+      stage.flow.phases.forEach((phase, phasePosition) => {
+        phaseStmt.run(
+          tournament.id,
+          stagePosition,
+          phasePosition,
+          phase.action,
+          phase.countPerTeam,
+          phase.order,
+        );
+      });
+      stage.flow.triggers.forEach((trigger, triggerPosition) => {
+        triggerStmt.run(
+          tournament.id,
+          stagePosition,
+          triggerPosition,
+          trigger.subject,
+          trigger.threshold,
+          trigger.repeatEvery,
+          trigger.grantTo,
+          trigger.action,
+          trigger.count,
+        );
+      });
+    }
 
     stage.matches.forEach((match, matchPosition) => {
       matchStmt.run(
         tournament.id,
-        stage.id,
+        stagePosition,
         match.id,
         matchPosition,
         match.type,
-        match.groupId,
+        stage.type === 'knockout' ? null : match.groupId,
         match.roomMode,
         match.type === 'match' ? match.teamRedId : null,
         match.type === 'match' ? match.teamBlueId : null,
         match.scheduledAt,
-        match.notes ?? null,
-        match.result.scoreRed,
-        match.result.scoreBlue,
+        match.type === 'match' ? match.result.scoreRed : null,
+        match.type === 'match' ? match.result.scoreBlue : null,
+        match.type === 'match' ? (match.result.forfeit ?? null) : null,
         JSON.stringify(match.result.roomIds),
         match.result.activeRoomId,
-        match.source ? JSON.stringify(match.source) : null,
+        match.external ? JSON.stringify(match.external) : null,
       );
       if (match.type === 'lobby') {
         match.teamIds.forEach((teamId, teamPosition) => {
-          matchTeamStmt.run(tournament.id, stage.id, match.id, teamPosition, teamId);
+          matchTeamStmt.run(tournament.id, stagePosition, match.id, teamPosition, teamId);
         });
       }
       match.refereeIds.forEach((userId, refereePosition) => {
-        refereeStmt.run(tournament.id, stage.id, match.id, refereePosition, userId);
+        refereeStmt.run(tournament.id, stagePosition, match.id, refereePosition, userId);
       });
       match.result.beatmaps.forEach((beatmap, beatmapPosition) => {
         matchBeatmapStmt.run(
           tournament.id,
-          stage.id,
+          stagePosition,
           match.id,
           beatmapPosition,
           beatmap.slotLabel,
           beatmap.beatmapId,
-          beatmap.winner,
+          match.type === 'match' ? (beatmap as { winner: string | null }).winner : null,
         );
         beatmap.scores.forEach((score, scorePosition) => {
           scoreStmt.run(
             tournament.id,
-            stage.id,
+            stagePosition,
             match.id,
             beatmapPosition,
             scorePosition,
@@ -1238,8 +1148,6 @@ function insertTournament(db: SqliteDatabase, tournament: Tournament): void {
       } else if (action.type === 'result') {
         automationStmt.run(tournament.id, trigger, position, 'result', '');
       }
-      // Unknown action types are not written; reading them back as an empty
-      // chat action would silently rewrite the configuration.
     });
   }
 
@@ -1261,6 +1169,7 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
   const row = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(id);
   if (!row) return null;
 
+  const platform = String(row['platform']);
   const teamRows = db.prepare('SELECT * FROM teams WHERE tournament_id = ? ORDER BY position').all(id);
   const memberRows = db
     .prepare('SELECT * FROM team_members WHERE tournament_id = ? ORDER BY team_id, position')
@@ -1282,74 +1191,75 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
 
   const stageRows = db.prepare('SELECT * FROM stages WHERE tournament_id = ? ORDER BY position').all(id);
   const groupRows = db
-    .prepare('SELECT * FROM stage_groups WHERE tournament_id = ? ORDER BY stage_id, position')
+    .prepare('SELECT * FROM stage_groups WHERE tournament_id = ? ORDER BY stage_position, position')
     .all(id);
   const groupTeamRows = db
     .prepare(
-      'SELECT * FROM stage_group_teams WHERE tournament_id = ? ORDER BY stage_id, group_id, position',
+      'SELECT * FROM stage_group_teams WHERE tournament_id = ? ORDER BY stage_position, group_id, position',
     )
     .all(id);
   const slotRows = db
-    .prepare('SELECT * FROM mappool_slots WHERE tournament_id = ? ORDER BY stage_id, position')
+    .prepare('SELECT * FROM mappool_slots WHERE tournament_id = ? ORDER BY stage_position, position')
     .all(id);
   const beatmapRows = db
     .prepare('SELECT * FROM mappool_slot_beatmaps WHERE tournament_id = ?')
     .all(id);
-  const flowRows = db.prepare('SELECT * FROM flows WHERE tournament_id = ?').all(id);
   const phaseRows = db
-    .prepare('SELECT * FROM flow_phases WHERE tournament_id = ? ORDER BY stage_id, position')
+    .prepare('SELECT * FROM flow_phases WHERE tournament_id = ? ORDER BY stage_position, position')
     .all(id);
   const triggerRows = db
-    .prepare('SELECT * FROM flow_triggers WHERE tournament_id = ? ORDER BY stage_id, position')
+    .prepare('SELECT * FROM flow_triggers WHERE tournament_id = ? ORDER BY stage_position, position')
     .all(id);
   const matchRows = db
-    .prepare('SELECT * FROM matches WHERE tournament_id = ? ORDER BY stage_id, position')
+    .prepare('SELECT * FROM matches WHERE tournament_id = ? ORDER BY stage_position, position')
     .all(id);
   const matchTeamRows = db
-    .prepare('SELECT * FROM match_teams WHERE tournament_id = ? ORDER BY stage_id, match_id, position')
+    .prepare('SELECT * FROM match_teams WHERE tournament_id = ? ORDER BY stage_position, match_id, position')
     .all(id);
   const refereeRows = db
-    .prepare('SELECT * FROM match_referees WHERE tournament_id = ? ORDER BY stage_id, match_id, position')
+    .prepare('SELECT * FROM match_referees WHERE tournament_id = ? ORDER BY stage_position, match_id, position')
     .all(id);
   const matchBeatmapRows = db
     .prepare(
-      'SELECT * FROM match_beatmaps WHERE tournament_id = ? ORDER BY stage_id, match_id, position',
+      'SELECT * FROM match_beatmaps WHERE tournament_id = ? ORDER BY stage_position, match_id, position',
     )
     .all(id);
   const scoreRows = db
     .prepare(
-      'SELECT * FROM match_beatmap_scores WHERE tournament_id = ? ORDER BY stage_id, match_id, beatmap_position, position',
+      'SELECT * FROM match_beatmap_scores WHERE tournament_id = ? ORDER BY stage_position, match_id, beatmap_position, position',
     )
     .all(id);
 
   const stages = stageRows.map((stage) => {
-    const stageId = String(stage['id']);
+    const stagePosition = Number(stage['position']);
+    const stageType = String(stage['type']);
     const groups = groupRows
-      .filter((group) => String(group['stage_id']) === stageId)
+      .filter((group) => Number(group['stage_position']) === stagePosition)
       .map((group) => ({
-        id: String(group['id']),
+        id: Number(group['id']),
         name: String(group['name']),
         teamIds: groupTeamRows
           .filter(
             (link) =>
-              String(link['stage_id']) === stageId && String(link['group_id']) === String(group['id']),
+              Number(link['stage_position']) === stagePosition &&
+              Number(link['group_id']) === Number(group['id']),
           )
           .map((link) => Number(link['team_id'])),
       }));
     const slots = slotRows
-      .filter((slot) => String(slot['stage_id']) === stageId)
+      .filter((slot) => Number(slot['stage_position']) === stagePosition)
       .map((slot) => {
+        const slotPosition = Number(slot['position']);
         const beatmap = beatmapRows.find(
-          (entry) => String(entry['stage_id']) === stageId && String(entry['slot_id']) === String(slot['id']),
+          (entry) =>
+            Number(entry['stage_position']) === stagePosition &&
+            Number(entry['slot_position']) === slotPosition,
         );
         const parsed: Record<string, unknown> = {
-          id: String(slot['id']),
-          label: String(slot['label']),
           category: String(slot['category']),
           beatmapId: Number(slot['beatmap_id']),
           beatmap: beatmap
             ? {
-                id: Number(beatmap['id']),
                 title: String(beatmap['title']),
                 artist: String(beatmap['artist']),
                 mapper: String(beatmap['mapper']),
@@ -1359,108 +1269,135 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
                   : {}),
                 beatmapsetId:
                   beatmap['beatmapset_id'] === null ? null : Number(beatmap['beatmapset_id']),
-                beatmapUrl: String(beatmap['beatmap_url']),
-                coverUrl: String(beatmap['cover_url']),
+                ...(typeof beatmap['cover_url'] === 'string' && beatmap['cover_url'].length > 0
+                  ? { coverUrl: beatmap['cover_url'] }
+                  : {}),
               }
             : null,
           rulesetId: slot['ruleset_id'] === null ? null : Number(slot['ruleset_id']),
           requiredMods: parseStringArray(slot['required_mods']),
-          allowedMods: parseStringArray(slot['allowed_mods']),
-          freestyle: Number(slot['freestyle']) === 1,
-          freemod: Number(slot['freemod']) === 1,
         };
-        if (slot['note'] !== null) parsed['note'] = String(slot['note']);
+        if (platform === 'stable') {
+          if (slot['freemod'] !== null) parsed['freemod'] = Number(slot['freemod']) === 1;
+        } else {
+          if (slot['allowed_mods'] !== null) {
+            parsed['allowedMods'] = parseStringArray(slot['allowed_mods']);
+          }
+          if (slot['freestyle'] !== null) parsed['freestyle'] = Number(slot['freestyle']) === 1;
+        }
         return parsed;
       });
-    const flowRow = flowRows.find((flow) => String(flow['stage_id']) === stageId);
-    const flow = {
-      id: flowRow ? String(flowRow['id']) : '',
-      name: flowRow ? String(flowRow['name']) : '',
-      phases: phaseRows
-        .filter((phase) => String(phase['stage_id']) === stageId)
-        .map((phase) => ({
-          id: String(phase['id']),
-          action: String(phase['action']),
-          countPerTeam: Number(phase['count_per_team']),
-          phaseOrder: String(phase['phase_order']),
-        })),
-      triggers: triggerRows
-        .filter((trigger) => String(trigger['stage_id']) === stageId)
-        .map((trigger) => ({
-          id: String(trigger['id']),
-          subject: String(trigger['subject']),
-          threshold: Number(trigger['threshold']),
-          repeatEvery:
-            trigger['repeat_every'] === null ? null : Number(trigger['repeat_every']),
-          grantTo: String(trigger['grant_to']),
-          action: String(trigger['action']),
-          count: Number(trigger['count']),
-        })),
-    };
+    const hasFlow = Number(stage['has_flow']) === 1;
+    const flow = hasFlow
+      ? {
+          phases: phaseRows
+            .filter((phase) => Number(phase['stage_position']) === stagePosition)
+            .map((phase) => ({
+              action: String(phase['action']),
+              countPerTeam: Number(phase['count_per_team']),
+              order: String(phase['phase_order']),
+            })),
+          triggers: triggerRows
+            .filter((trigger) => Number(trigger['stage_position']) === stagePosition)
+            .map((trigger) => ({
+              subject: String(trigger['subject']),
+              threshold: Number(trigger['threshold']),
+              repeatEvery: Number(trigger['repeat_every']),
+              grantTo: String(trigger['grant_to']),
+              action: String(trigger['action']),
+              count: Number(trigger['count']),
+            })),
+        }
+      : null;
     const matches = matchRows
-      .filter((match) => String(match['stage_id']) === stageId)
+      .filter((match) => Number(match['stage_position']) === stagePosition)
       .map((match) => {
         const matchId = String(match['id']);
-        const result = {
-          scoreRed: Number(match['result_score_red']),
-          scoreBlue: Number(match['result_score_blue']),
-          roomIds: parseNumberArray(match['result_room_ids']),
-          activeRoomId:
-            match['result_active_room_id'] === null
-              ? null
-              : Number(match['result_active_room_id']),
-          beatmaps: matchBeatmapRows
-            .filter(
-              (beatmap) =>
-                String(beatmap['stage_id']) === stageId && String(beatmap['match_id']) === matchId,
-            )
-            .map((beatmap) => ({
+        const matchType = String(match['type']);
+        const beatmaps = matchBeatmapRows
+          .filter(
+            (beatmap) =>
+              Number(beatmap['stage_position']) === stagePosition &&
+              String(beatmap['match_id']) === matchId,
+          )
+          .map((beatmap) => {
+            const scores = scoreRows
+              .filter(
+                (score) =>
+                  Number(score['stage_position']) === stagePosition &&
+                  String(score['match_id']) === matchId &&
+                  Number(score['beatmap_position']) === Number(beatmap['position']),
+              )
+              .map((score) => ({
+                userId: score['user_id'] === null ? null : Number(score['user_id']),
+                username: String(score['username']),
+                score: Number(score['score']),
+                passed: Number(score['passed']) === 1,
+              }));
+            if (matchType === 'lobby') {
+              return {
+                slotLabel: String(beatmap['slot_label']),
+                beatmapId:
+                  beatmap['beatmap_id'] === null ? null : Number(beatmap['beatmap_id']),
+                scores,
+              };
+            }
+            return {
               slotLabel: String(beatmap['slot_label']),
               beatmapId:
                 beatmap['beatmap_id'] === null ? null : Number(beatmap['beatmap_id']),
               winner: beatmap['winner'] === null ? null : String(beatmap['winner']),
-              scores: scoreRows
-                .filter(
-                  (score) =>
-                    String(score['stage_id']) === stageId &&
-                    String(score['match_id']) === matchId &&
-                    Number(score['beatmap_position']) === Number(beatmap['position']),
-                )
-                .map((score) => ({
-                  userId: score['user_id'] === null ? null : Number(score['user_id']),
-                  username: String(score['username']),
-                  score: Number(score['score']),
-                  passed: Number(score['passed']) === 1,
-                })),
-            })),
-        };
+              scores,
+            };
+          });
         const base: Record<string, unknown> = {
           id: matchId,
-          groupId: match['group_id'] === null ? null : String(match['group_id']),
+          groupId: match['group_id'] === null ? null : Number(match['group_id']),
           refereeIds: refereeRows
             .filter(
               (referee) =>
-                String(referee['stage_id']) === stageId && String(referee['match_id']) === matchId,
+                Number(referee['stage_position']) === stagePosition &&
+                String(referee['match_id']) === matchId,
             )
             .map((referee) => Number(referee['user_id'])),
           scheduledAt: String(match['scheduled_at']),
-          result,
         };
-        const source = parseMatchSource(match['source']);
-        if (source !== undefined) base['source'] = source;
-        if (match['notes'] !== null) base['notes'] = String(match['notes']);
-        if (match['type'] === 'lobby') {
+        const external = parseMatchExternal(match['external']);
+        if (external !== undefined) base['external'] = external;
+        if (matchType === 'lobby') {
           return {
             ...base,
             type: 'lobby',
             teamIds: matchTeamRows
               .filter(
                 (link) =>
-                  String(link['stage_id']) === stageId && String(link['match_id']) === matchId,
+                  Number(link['stage_position']) === stagePosition &&
+                  String(link['match_id']) === matchId,
               )
               .map((link) => Number(link['team_id'])),
             roomMode: String(match['room_mode']),
+            result: {
+              roomIds: parseNumberArray(match['result_room_ids']),
+              activeRoomId:
+                match['result_active_room_id'] === null
+                  ? null
+                  : Number(match['result_active_room_id']),
+              beatmaps,
+            },
           };
+        }
+        const result: Record<string, unknown> = {
+          scoreRed: Number(match['result_score_red'] ?? 0),
+          scoreBlue: Number(match['result_score_blue'] ?? 0),
+          roomIds: parseNumberArray(match['result_room_ids']),
+          activeRoomId:
+            match['result_active_room_id'] === null
+              ? null
+              : Number(match['result_active_room_id']),
+          beatmaps,
+        };
+        if (match['result_forfeit'] !== null) {
+          result['forfeit'] = String(match['result_forfeit']);
         }
         return {
           ...base,
@@ -1468,21 +1405,24 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
           teamRedId: Number(match['team_red_id']),
           teamBlueId: Number(match['team_blue_id']),
           roomMode: String(match['room_mode']),
+          result,
         };
       });
-    return {
-      id: stageId,
+    const stageObj: Record<string, unknown> = {
       name: String(stage['name']),
-      order: Number(stage['order_index']),
-      type: String(stage['type']),
-      groups,
-      bestOf: Number(stage['best_of']),
-      winCondition: String(stage['win_condition']),
+      type: stageType,
       winByRuleId: String(stage['win_by_rule_id']),
       slots,
       flow,
       matches,
     };
+    if (platform === 'stable' && stage['win_condition'] !== null) {
+      stageObj['winCondition'] = String(stage['win_condition']);
+    }
+    if (stageType === 'group') {
+      stageObj['groups'] = groups;
+    }
+    return stageObj;
   });
 
   const automationRows = db
@@ -1499,8 +1439,6 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
     } else if (type === 'result') {
       messages.push({ type: 'result' });
     } else {
-      // Unknown action types from older or newer builds are skipped instead of
-      // degrading into an empty chat action.
       continue;
     }
     automation[trigger] = messages;
@@ -1525,27 +1463,29 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
       .map((entry) => String(entry['trigger'])),
   }));
 
-  const source =
-    row['source_provider'] === null
-      ? null
-      : {
-          provider: String(row['source_provider']),
-          remoteId: String(row['source_remote_id'] ?? ''),
-          remoteRevision:
-            row['source_remote_revision'] === null ? null : String(row['source_remote_revision']),
-          etag: row['source_etag'] === null ? null : String(row['source_etag']),
-          importedAt: String(row['source_imported_at'] ?? ''),
-          tracing: Number(row['source_tracing'] ?? 0) === 1,
-        };
+  const sync: Record<string, unknown> = {
+    status: String(row['sync_status']),
+  };
+  if (row['sync_remote_provider'] !== null && row['sync_remote_id'] !== null) {
+    const remote: Record<string, unknown> = {
+      provider: String(row['sync_remote_provider']),
+      id: String(row['sync_remote_id']),
+    };
+    if (row['sync_remote_server_url'] !== null) {
+      remote['serverUrl'] = String(row['sync_remote_server_url']);
+    }
+    sync['remote'] = remote;
+  }
 
-  const parsed = parseTournamentInput({
-    schemaVersion: Number(row['schema_version']),
+  const payload: Record<string, unknown> = {
+    version: Number(row['version']),
     id: String(row['id']),
     name: String(row['name']),
     abbreviation: String(row['abbreviation']),
-    platform: String(row['platform']),
+    platform,
     mode: String(row['mode']),
     teamSize: Number(row['team_size']),
+    sync,
     teams,
     stages,
     automation,
@@ -1553,8 +1493,11 @@ function readTournament(db: SqliteDatabase, id: string): Tournament | null {
     revision: Number(row['revision']),
     createdAt: String(row['created_at']),
     updatedAt: String(row['updated_at']),
-    source,
-  });
+  };
+  const access = parseTournamentAccess(row['access']);
+  if (access !== undefined) payload['access'] = access;
+
+  const parsed = parseTournamentInput(payload);
   return parsed.success ? parsed.data : null;
 }
 

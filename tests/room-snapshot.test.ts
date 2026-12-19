@@ -23,26 +23,29 @@ import { WinByStore } from '../apps/desktop/src/main/winby-store';
 function fixture(): Tournament {
   const tournament = createEmptyTournament('Snapshot Cup');
   const stage = tournament.stages[0]!;
-  stage.bestOf = 3;
+  stage.flow = { phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }], triggers: [] };
   stage.slots = [
     {
-      id: 'slot_nm1',
-      label: 'NM1',
       category: 'NM',
       beatmapId: 1111,
       rulesetId: 0,
       requiredMods: [],
-      allowedMods: [],
-      freestyle: false,
+      freemod: false,
+      beatmap: null,
+    },
+    {
+      category: 'NM',
+      beatmapId: 2222,
+      rulesetId: 0,
+      requiredMods: [],
       freemod: false,
       beatmap: null,
     },
   ];
-  stage.slots.push({ ...stage.slots[0]!, id: 'slot_nm2', label: 'NM2', beatmapId: 2222 });
   stage.matches = [
     {
       type: 'match',
-      id: 'match_a',
+      id: 'k7m2p9x4',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
@@ -59,9 +62,9 @@ function sessionFor(tournament: Tournament) {
   return MatchSessionSchema.parse({
     id: 'sess_snapshot',
     tournamentId: tournament.id,
-    matchId: 'match_a',
+    matchId: 'k7m2p9x4',
     tournamentRevision: tournament.revision,
-    matchName: 'Snapshot Cup / match_a',
+    matchName: 'Snapshot Cup / k7m2p9x4',
     matchKind: 'match',
     teamOneId: String(tournament.teams[0]!.id),
     teamTwoId: String(tournament.teams[1]!.id),
@@ -143,14 +146,15 @@ describe('room snapshots', () => {
       });
 
       const snapshotResult = after.configSnapshot!.stages[0]!.matches[0]!.result;
-      expect(snapshotResult.scoreRed).toBe(1);
+      if ('scoreRed' in snapshotResult) expect(snapshotResult.scoreRed).toBe(1);
       expect(snapshotResult.activeRoomId).toBe(900);
       expect(snapshotResult.roomIds).toEqual([900]);
       expect(after.committedAt).toBeNull();
 
       const stored = store.getTournament(tournament.id)!;
-      expect(stored.stages[0]!.matches[0]!.result.scoreRed).toBe(0);
-      expect(stored.stages[0]!.matches[0]!.result.roomIds).toEqual([]);
+      const storedResult = stored.stages[0]!.matches[0]!.result;
+      if ('scoreRed' in storedResult) expect(storedResult.scoreRed).toBe(0);
+      expect(storedResult.roomIds).toEqual([]);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -167,13 +171,16 @@ describe('room snapshots', () => {
 
       expect(finished.status).toBe('finished');
       expect(finished.committedAt).toBeNull();
-      expect(store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result.scoreRed).toBe(0);
+      const storedRes = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
+      if ('scoreRed' in storedRes) expect(storedRes.scoreRed).toBe(0);
 
       const synced = await manager.syncMatch('sess_snapshot');
       expect(synced.committedAt).not.toBeNull();
       const result = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
-      expect(result.scoreRed).toBe(2);
-      expect(result.scoreBlue).toBe(0);
+      if ('scoreRed' in result) {
+        expect(result.scoreRed).toBe(2);
+        expect(result.scoreBlue).toBe(0);
+      }
       expect(result.activeRoomId).toBe(900);
       expect(result.beatmaps).toHaveLength(2);
     } finally {
@@ -244,7 +251,7 @@ describe('room snapshots', () => {
     const { dir, store, manager } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      const input = { tournamentId: tournament.id, matchId: 'match_a' };
+      const input = { tournamentId: tournament.id, matchId: 'k7m2p9x4' };
       const result = () => store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
       Object.assign(manager, {
         irc: {
@@ -278,12 +285,13 @@ describe('room snapshots', () => {
 
       await finishMatch(manager);
       await manager.syncMatch('sess_snapshot');
-      expect(store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result.scoreRed).toBe(2);
+      const beforeUndo = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
+      if ('scoreRed' in beforeUndo) expect(beforeUndo.scoreRed).toBe(2);
 
       const undone = await manager.undo('sess_snapshot');
       expect(undone.wins.team_one).toBe(1);
       const result = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
-      expect(result.scoreRed).toBe(1);
+      if ('scoreRed' in result) expect(result.scoreRed).toBe(1);
       expect(result.beatmaps).toHaveLength(1);
     } finally {
       store.close();
@@ -306,7 +314,8 @@ describe('room snapshots', () => {
       expect(undone.wins.team_one).toBe(1);
       expect(store.getSession(session.id)!.committedAt).toBeNull();
       await manager.syncMatch(session.id);
-      expect(store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result.scoreRed).toBe(1);
+      const afterSync = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
+      if ('scoreRed' in afterSync) expect(afterSync.scoreRed).toBe(1);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

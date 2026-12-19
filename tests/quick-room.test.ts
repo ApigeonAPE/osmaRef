@@ -5,7 +5,7 @@ import {
   normalizeBestOf,
   applyAction,
 } from '@osmaref/domain';
-import { MatchSessionSchema, TournamentSchema, matchTeamIds } from '@osmaref/contracts';
+import { MatchSessionSchema, TournamentSchema, deriveBestOf, matchTeamIds } from '@osmaref/contracts';
 
 describe('quick room configuration', () => {
   it('produces a valid tournament with one beatmap and a picks-only flow', () => {
@@ -22,10 +22,10 @@ describe('quick room configuration', () => {
     expect(tournament.stages).toHaveLength(1);
     const stage = tournament.stages[0]!;
     expect(stage.slots[0]?.beatmapId).toBe(658127);
-    expect(stage.flow.phases.map((phase) => phase.action)).toEqual(['pick']);
-    expect(stage.flow.phases[0]?.countPerTeam).toBe(4);
-    expect(stage.bestOf).toBe(9);
-    expect(tournament.source).toBeNull();
+    expect(stage.flow?.phases.map((phase) => phase.action)).toEqual(['pick']);
+    expect(stage.flow?.phases[0]?.countPerTeam).toBe(4);
+    expect(deriveBestOf(stage.flow)).toBe(9);
+    expect(tournament.sync).toEqual({ status: 'local' });
     const match = stage.matches[0]!;
     expect(match.type).toBe('match');
     expect(tournament.platform).toBe('lazer');
@@ -52,7 +52,7 @@ describe('quick room configuration', () => {
     expect(TournamentSchema.safeParse(tournament).success).toBe(true);
     expect(tournament.stages[0]?.slots).toEqual([]);
     expect(tournament.platform).toBe('stable');
-    expect(tournament.stages[0]?.flow.phases.length).toBeGreaterThan(0);
+    expect(tournament.stages[0]?.flow?.phases.length).toBeGreaterThan(0);
   });
 
   it('keeps the snapshot on the session so it survives without the store', () => {
@@ -81,7 +81,7 @@ describe('quick room configuration', () => {
         rulesetId: 0,
         matchType: match.roomMode,
         transport: 'irc',
-        bestOf: stage.bestOf,
+        bestOf: deriveBestOf(stage.flow),
         configSnapshot: tournament,
         now: '2026-01-01T00:00:00.000Z',
       },

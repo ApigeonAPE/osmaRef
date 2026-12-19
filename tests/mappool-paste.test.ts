@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignSlotLabels } from '@osmaref/contracts';
+import { computeSlotLabels } from '@osmaref/contracts';
 import { parseMappoolTable } from '../apps/desktop/src/renderer/src/mappool-paste';
 
 const GOOGLE_SHEET_SAMPLE = `"Grand Finals\t2840685\tFreemod\tAC\t1\t\t\tRC
@@ -25,14 +25,13 @@ describe('parseMappoolTable', () => {
     const rows = parseMappoolTable(GOOGLE_SHEET_SAMPLE, 'stable');
     expect(rows).toHaveLength(17);
 
+    const labels = computeSlotLabels(rows);
     const labeled = rows.map((row, index) => ({
       ...row,
-      id: `s${index}`,
-      label: '',
+      label: labels[index]!,
       beatmap: null,
       rulesetId: null,
     }));
-    assignSlotLabels(labeled);
 
     expect(labeled[0]).toMatchObject({
       label: 'AC1',

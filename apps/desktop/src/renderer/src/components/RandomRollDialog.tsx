@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BeatmapInfo, BeatmapLookupFailure, MappoolSlot, Platform } from '@osmaref/contracts';
+import type { BeatmapInfo, BeatmapLookupFailure, LabeledMappoolSlot } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
 import { Modal } from '../ui';
 import { MappoolSlotRow } from './MappoolSlotRow';
@@ -13,10 +13,10 @@ export function RandomRollDialog({
   onClose,
 }: {
   result: { username: string; score: string; index: string };
-  slots: MappoolSlot[];
+  slots: LabeledMappoolSlot[];
   beatmaps: Record<number, BeatmapInfo>;
   failures: Record<number, BeatmapLookupFailure>;
-  onConfirm: (slot: MappoolSlot) => void;
+  onConfirm: (slot: LabeledMappoolSlot) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();

@@ -1,9 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { convertBracketToTournament, parseTournament } from '../packages/contracts/src/index';
+import {
+  convertBracketToTournament,
+  parseTournamentDocument,
+  toTournamentDocument,
+} from '../packages/contracts/src/index';
 
 /**
- * Converts an osu! tournament client bracket into an osmaRef tournament JSON.
+ * Converts an osu! tournament client bracket into an osmaRef v10 tournament JSON.
  *
  * Usage: npm run convert:bracket -- [bracket.json] [output.json]
  */
@@ -17,7 +21,8 @@ const raw = JSON.parse(readFileSync(inputPath, 'utf8')) as unknown;
 const { tournament, notes } = convertBracketToTournament(raw, {
   name: basename(inputPath, '.json'),
 });
-const parsed = parseTournament(tournament);
+const doc = toTournamentDocument(tournament, []);
+const parsed = parseTournamentDocument(doc);
 if (!parsed.success) {
   console.error(parsed.error.issues);
   process.exit(1);

@@ -5,14 +5,15 @@ import {
   PLATFORM_TEAM_MODES,
   PLATFORM_WIN_CONDITIONS,
   TOURNAMENT_MODES,
-  assignSlotLabels,
+  computeSlotLabels,
+  createMatchId,
+  deriveBestOf,
   normalizeRoomMode,
   type AutomationAction,
   type AutomationTrigger,
   type BeatmapInfo,
   type Platform,
   type RoomWinCondition,
-  matchTeamIds,
   validateTournamentReferences,
   type ImportPreview,
   type Match,
@@ -20,7 +21,6 @@ import {
   type MayumiTournamentSummary,
   type RulesetId,
   type Stage,
-  type MappoolBeatmapInfo,
   type StageGroup,
   type Team,
   type Tournament,
@@ -50,7 +50,7 @@ const CONVERT_RULESETS: { id: RulesetId; label: string }[] = [
 type WorkspaceView = 'basics' | 'teams' | 'stages' | 'webhooks' | 'automation';
 type StageView = 'matches' | 'groups' | 'mappool' | 'flow' | 'winby';
 
-const SLOT_CATEGORY_PATTERN = /^[A-Z0-9]{1,5}$/;
+const SLOT_CATEGORY_PATTERN = /^(?=.*[A-Z])[A-Z0-9]{1,5}$/;
 function cleanSlotCategory(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 }
@@ -103,8 +103,7 @@ const WORKSPACE_VIEWS: { id: WorkspaceView; label: string }[] = [
 function isPoolPlaceholderIssue(issue: ValidationIssue): boolean {
   const [root, stageIndex, collection, , field] = issue.path;
   if (root !== 'stages' || typeof stageIndex !== 'number' || collection !== 'slots') return false;
-  if (field === 'label') return issue.message === 'slot label is empty';
-  if (field === 'category') return issue.message === 'slot category is empty';
+  if (field === 'category') return issue.message.startsWith('slot category');
   if (field === 'beatmapId') return issue.message === 'beatmap id must be a positive number';
   return false;
 }
@@ -112,19 +111,32 @@ function isPoolPlaceholderIssue(issue: ValidationIssue): boolean {
 function pruneTournamentReferences(tournament: Tournament): void {
   const teamIds = new Set(tournament.teams.map((team) => team.id));
   for (const stage of tournament.stages) {
-    for (const group of stage.groups) {
-      group.teamIds = group.teamIds.filter((teamId) => teamIds.has(teamId));
-    }
-    const groupIds = new Set(stage.groups.map((group) => group.id));
-    stage.matches = stage.matches.filter((match) => {
-      if (match.type === 'match') {
-        return teamIds.has(match.teamRedId) && teamIds.has(match.teamBlueId);
+    if (stage.type === 'group') {
+      for (const group of stage.groups) {
+        group.teamIds = group.teamIds.filter((teamId) => teamIds.has(teamId));
       }
-      match.teamIds = [...new Set(match.teamIds.filter((teamId) => teamIds.has(teamId)))];
-      return match.teamIds.length > 0;
-    });
-    for (const match of stage.matches) {
-      if (match.groupId !== null && !groupIds.has(match.groupId)) match.groupId = null;
+      const groupIds = new Set(stage.groups.map((group) => group.id));
+      stage.matches = stage.matches.filter((match) => {
+        if (match.type === 'match') {
+          return teamIds.has(match.teamRedId) && teamIds.has(match.teamBlueId);
+        }
+        match.teamIds = [...new Set(match.teamIds.filter((teamId) => teamIds.has(teamId)))];
+        return match.teamIds.length > 0;
+      });
+      for (const match of stage.matches) {
+        if (match.groupId !== null && !groupIds.has(match.groupId)) match.groupId = null;
+      }
+    } else {
+      stage.matches = stage.matches.filter((match) => {
+        if (match.type === 'match') {
+          return teamIds.has(match.teamRedId) && teamIds.has(match.teamBlueId);
+        }
+        match.teamIds = [...new Set(match.teamIds.filter((teamId) => teamIds.has(teamId)))];
+        return match.teamIds.length > 0;
+      });
+      for (const match of stage.matches) {
+        if (match.groupId !== null) match.groupId = null;
+      }
     }
   }
 }
@@ -132,10 +144,25 @@ function pruneTournamentReferences(tournament: Tournament): void {
 function hasSlotMods(slot: Stage['slots'][number]): boolean {
   return (
     slot.requiredMods.length > 0 ||
-    slot.allowedMods.length > 0 ||
-    slot.freemod ||
-    slot.freestyle
+    (slot.allowedMods?.length ?? 0) > 0 ||
+    Boolean(slot.freemod) ||
+    Boolean(slot.freestyle)
   );
+}
+
+function normalizeSlotForPlatform(slot: Stage['slots'][number], platform: Platform): void {
+  if (platform === 'stable') {
+    const freemod = Boolean(slot.freemod);
+    delete slot.allowedMods;
+    delete slot.freestyle;
+    slot.freemod = freemod;
+  } else {
+    const allowedMods = slot.allowedMods ? [...slot.allowedMods] : [];
+    const freestyle = Boolean(slot.freestyle);
+    delete slot.freemod;
+    slot.allowedMods = freestyle ? [] : allowedMods;
+    slot.freestyle = freestyle;
+  }
 }
 
 export function TournamentsPage() {
@@ -147,7 +174,7 @@ export function TournamentsPage() {
   const draftRef = useRef<Tournament | null>(null);
   draftRef.current = draft;
   const [dirty, setDirty] = useState(false);
-  const [activeStageId, setActiveStageId] = useState<string | null>(null);
+  const [activeStageIndex, setActiveStageIndex] = useState<number>(0);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('basics');
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -174,10 +201,8 @@ export function TournamentsPage() {
       return;
     }
     setDraft(structuredClone(target));
-    setActiveStageId((previous) =>
-      previous && target.stages.some((stage) => stage.id === previous)
-        ? previous
-        : target.stages[0]?.id ?? null,
+    setActiveStageIndex((previous) =>
+      previous >= 0 && previous < target.stages.length ? previous : 0,
     );
   }, [model.tournaments, selectedId, dirty]);
 
@@ -202,7 +227,7 @@ export function TournamentsPage() {
     if (dirty && !window.confirm(t('Discard unsaved changes?'))) return;
     setDirty(false);
     setSelectedId(id);
-    setActiveStageId(null);
+    setActiveStageIndex(0);
     setWorkspaceView('basics');
   };
 
@@ -211,31 +236,36 @@ export function TournamentsPage() {
     setDirty(false);
     setSelectedId(null);
     setDraft(null);
-    setActiveStageId(null);
+    setActiveStageIndex(0);
     setWorkspaceView('basics');
   };
 
   const save = async () => {
     if (!draft) return;
-    const unnamedStage = draft.stages.find((stage) => !stage.name.trim());
-    if (unnamedStage) {
+    const unnamedStageIndex = draft.stages.findIndex((stage) => !stage.name.trim());
+    if (unnamedStageIndex >= 0) {
       toast.error(t('Stage name is required'));
-      setActiveStageId(unnamedStage.id);
+      setActiveStageIndex(unnamedStageIndex);
       setWorkspaceView('stages');
       return;
     }
     const payload = structuredClone(draft);
     for (const stage of payload.stages) {
-      for (const slot of stage.slots) slot.category = cleanSlotCategory(slot.category);
-      assignSlotLabels(stage.slots);
+      for (const slot of stage.slots) {
+        slot.category = cleanSlotCategory(slot.category);
+        normalizeSlotForPlatform(slot, payload.platform);
+      }
+      if (payload.platform !== 'stable') {
+        delete stage.winCondition;
+      }
     }
-    const incompleteStage = payload.stages.find((stage) =>
+    const incompleteStageIndex = payload.stages.findIndex((stage) =>
       stage.slots.some(
         (slot) => !SLOT_CATEGORY_PATTERN.test(slot.category) || slot.beatmapId <= 0,
       ),
     );
-    if (incompleteStage) {
-      setActiveStageId(incompleteStage.id);
+    if (incompleteStageIndex >= 0) {
+      setActiveStageIndex(incompleteStageIndex);
       setWorkspaceView('stages');
       setMappoolRequest((value) => value + 1);
       return;
@@ -247,13 +277,11 @@ export function TournamentsPage() {
       const issue = referenceIssues[0]!;
       const stageIndex = issue.path[0] === 'stages' ? issue.path[1] : null;
       if (typeof stageIndex === 'number') {
-        const stage = payload.stages[stageIndex];
-        if (stage) setActiveStageId(stage.id);
+        setActiveStageIndex(stageIndex);
         setWorkspaceView('stages');
       } else {
         setWorkspaceView('teams');
       }
-      // The banner above the editor lists every issue with its full path.
       toast.error(t('Configuration issues'));
       return;
     }
@@ -282,7 +310,7 @@ export function TournamentsPage() {
       setDirty(false);
       setSelectedId(created.id);
       setDraft(structuredClone(created));
-      setActiveStageId(null);
+      setActiveStageIndex(0);
       setWorkspaceView('basics');
     } catch (cause) {
       toast.error(errorText(cause));
@@ -354,7 +382,7 @@ export function TournamentsPage() {
       setDirty(false);
       setSelectedId(saved.id);
       setDraft(structuredClone(saved));
-      setActiveStageId(null);
+      setActiveStageIndex(0);
       setWorkspaceView('basics');
       toast.success(t('Imported: {name}', { name: saved.name }));
     } catch (cause) {
@@ -397,7 +425,7 @@ export function TournamentsPage() {
       setDirty(false);
       setSelectedId(saved.id);
       setDraft(structuredClone(saved));
-      setActiveStageId(null);
+      setActiveStageIndex(0);
       setWorkspaceView('basics');
       toast.success(t('Imported: {name}', { name: saved.name }));
     } catch (cause) {
@@ -417,8 +445,11 @@ export function TournamentsPage() {
     }
   };
 
-  const activeStage =
-    draft?.stages.find((stage) => stage.id === activeStageId) ?? draft?.stages[0] ?? null;
+  const resolvedStageIndex =
+    draft && draft.stages.length > 0
+      ? Math.max(0, Math.min(activeStageIndex, draft.stages.length - 1))
+      : -1;
+  const activeStage = resolvedStageIndex >= 0 ? draft?.stages[resolvedStageIndex] ?? null : null;
 
   return (
     <div className={`page tournaments-page${selectedId !== null ? ' detail-page' : ''}`}>
@@ -518,6 +549,14 @@ export function TournamentsPage() {
                                   const platform = event.target.value as Platform;
                                   next.platform = platform;
                                   for (const stage of next.stages) {
+                                    if (platform === 'stable') {
+                                      stage.winCondition = stage.winCondition ?? 'score_v2';
+                                    } else {
+                                      delete stage.winCondition;
+                                    }
+                                    for (const slot of stage.slots) {
+                                      normalizeSlotForPlatform(slot, platform);
+                                    }
                                     for (const match of stage.matches) {
                                       match.roomMode = normalizeRoomMode(platform, match.roomMode);
                                     }
@@ -569,7 +608,7 @@ export function TournamentsPage() {
                                   : modeLabel(draft.mode)}
                             </span>
                           </Field>
-                          {draft.source?.provider === 'mayumi' ? (
+                          {draft.sync.remote?.provider === 'mayumi' ? (
                             <>
                               <Field label={t('Source')}>
                                 <span>Mayumi</span>
@@ -578,10 +617,13 @@ export function TournamentsPage() {
                                 <span className="switch">
                                   <input
                                     type="checkbox"
-                                    checked={draft.source.tracing}
+                                    checked={draft.sync.status === 'tracing'}
                                     onChange={(event) =>
                                       edit((next) => {
-                                        if (next.source) next.source.tracing = event.target.checked;
+                                        next.sync = {
+                                          ...next.sync,
+                                          status: event.target.checked ? 'tracing' : 'local',
+                                        };
                                       })
                                     }
                                   />
@@ -616,7 +658,8 @@ export function TournamentsPage() {
                         edit={edit}
                         hydrate={hydrate}
                         activeStage={activeStage}
-                        onSelectStage={setActiveStageId}
+                        activeStageIndex={resolvedStageIndex}
+                        onSelectStage={setActiveStageIndex}
                         mappoolRequest={mappoolRequest}
                       />
                     ) : null}
@@ -815,8 +858,7 @@ export function TournamentsPage() {
           }
         >
           <p>
-            <strong>{importPreview.tournament.name}</strong>, revision{' '}
-            {importPreview.tournament.revision},{' '}
+            <strong>{importPreview.tournament.name}</strong>,{' '}
             {t(importPreview.provider === 'mayumi' ? 'from Mayumi' : 'from file')}
           </p>
           {importPreview.notes.length > 0 ? (
@@ -1145,6 +1187,7 @@ function StagesEditor({
   edit,
   hydrate,
   activeStage,
+  activeStageIndex,
   onSelectStage,
   mappoolRequest,
 }: {
@@ -1152,7 +1195,8 @@ function StagesEditor({
   edit: (mutator: (tournament: Tournament) => void) => void;
   hydrate: (mutator: (tournament: Tournament) => void) => void;
   activeStage: Stage | null;
-  onSelectStage: (id: string | null) => void;
+  activeStageIndex: number;
+  onSelectStage: (index: number) => void;
   mappoolRequest: number;
 }) {
   const { t } = useI18n();
@@ -1163,34 +1207,25 @@ function StagesEditor({
   }, [mappoolRequest]);
 
   const addStage = () => {
-    const id = `stage_${Date.now().toString(36)}`;
+    const nextIndex = draft.stages.length;
     edit((next) => {
-      const order = next.stages.length;
       next.stages.push({
-        id,
-        name: `Stage ${order + 1}`,
-        order,
+        name: `Stage ${next.stages.length + 1}`,
         type: 'knockout',
-        groups: [],
-        bestOf: 9,
-        winCondition: 'score_v2',
+        ...(next.platform === 'stable' ? { winCondition: 'score_v2' as const } : {}),
         winByRuleId: BUILTIN_WIN_BY_RULE_ID,
         slots: [],
         flow: {
-          id: `flow_${id}`,
-          name: `Stage ${order + 1} flow`,
           phases: [
             {
-              id: `phase_ban_${id}`,
               action: 'ban',
               countPerTeam: 1,
-              phaseOrder: 'abab',
+              order: 'abab',
             },
             {
-              id: `phase_pick_${id}`,
               action: 'pick',
               countPerTeam: 4,
-              phaseOrder: 'abab',
+              order: 'abab',
             },
           ],
           triggers: [],
@@ -1198,13 +1233,11 @@ function StagesEditor({
         matches: [],
       });
     });
-    onSelectStage(id);
+    onSelectStage(nextIndex);
     setStageView('mappool');
   };
 
-  const stageIndex = activeStage
-    ? draft.stages.findIndex((stage) => stage.id === activeStage.id)
-    : -1;
+  const stageIndex = activeStageIndex;
   const resolvedStageView: StageView =
     activeStage?.type !== 'group' && stageView === 'groups' ? 'mappool' : stageView;
 
@@ -1221,12 +1254,12 @@ function StagesEditor({
         <p className="muted small">{t('No stages yet.')}</p>
       ) : (
         <div className="session-tabs">
-          {draft.stages.map((stage) => (
+          {draft.stages.map((stage, index) => (
             <button
-              key={stage.id}
+              key={`${index}-${stage.name}`}
               type="button"
-              className={`tab${stage.id === activeStage?.id ? ' active' : ''}`}
-              onClick={() => onSelectStage(stage.id)}
+              className={`tab${index === stageIndex ? ' active' : ''}`}
+              onClick={() => onSelectStage(index)}
             >
               {stage.name}
             </button>
@@ -1253,7 +1286,16 @@ function StagesEditor({
                 onChange={(event) => {
                   const type = event.target.value as 'group' | 'knockout';
                   edit((next) => {
-                    next.stages[stageIndex]!.type = type;
+                    const current = next.stages[stageIndex]!;
+                    if (type === 'group') {
+                      if (current.type !== 'group') {
+                        next.stages[stageIndex] = { ...current, type: 'group', groups: [] };
+                      }
+                    } else if (current.type !== 'knockout') {
+                      const { groups: _groups, ...rest } = current;
+                      for (const match of rest.matches) match.groupId = null;
+                      next.stages[stageIndex] = { ...rest, type: 'knockout' };
+                    }
                   });
                   if (type !== 'group') setStageView('mappool');
                 }}
@@ -1265,7 +1307,7 @@ function StagesEditor({
             {draft.platform === 'stable' ? (
               <Field label={t('Win condition')}>
                 <select
-                  value={activeStage.winCondition}
+                  value={activeStage.winCondition ?? 'score_v2'}
                   onChange={(event) =>
                     edit((next) => {
                       next.stages[stageIndex]!.winCondition = event.target.value as RoomWinCondition;
@@ -1289,10 +1331,10 @@ function StagesEditor({
               className="ghost small danger"
               onClick={() => {
                 edit((next) => {
-                  next.stages = next.stages.filter((stage) => stage.id !== activeStage.id);
+                  next.stages.splice(stageIndex, 1);
                   pruneTournamentReferences(next);
                 });
-                onSelectStage(null);
+                onSelectStage(0);
               }}
             >
               {t('Delete stage')}
@@ -1374,21 +1416,25 @@ function GroupsEditor({
 }: {
   draft: Tournament;
   edit: (mutator: (tournament: Tournament) => void) => void;
-  stage: Stage;
+  stage: Extract<Stage, { type: 'group' }>;
   stageIndex: number;
 }) {
   const { t } = useI18n();
 
   const addGroup = () => {
-    const id = `group_${Date.now().toString(36)}`;
-    edit((next) =>
-      next.stages[stageIndex]!.groups.push({ id, name: `Group ${stage.groups.length + 1}`, teamIds: [] }),
-    );
+    const nextId = stage.groups.reduce((max, group) => Math.max(max, group.id), -1) + 1;
+    edit((next) => {
+      const target = next.stages[stageIndex]!;
+      if (target.type !== 'group') return;
+      target.groups.push({ id: nextId, name: `Group ${nextId + 1}`, teamIds: [] });
+    });
   };
 
   const toggleTeam = (group: StageGroup, teamId: number) => {
     edit((next) => {
-      const target = next.stages[stageIndex]!.groups.find((entry) => entry.id === group.id);
+      const stageTarget = next.stages[stageIndex]!;
+      if (stageTarget.type !== 'group') return;
+      const target = stageTarget.groups.find((entry) => entry.id === group.id);
       if (!target) return;
       target.teamIds = target.teamIds.includes(teamId)
         ? target.teamIds.filter((id) => id !== teamId)
@@ -1411,9 +1457,9 @@ function GroupsEditor({
               value={group.name}
               onChange={(event) =>
                 edit((next) => {
-                  const target = next.stages[stageIndex]!.groups.find(
-                    (entry) => entry.id === group.id,
-                  );
+                  const stageTarget = next.stages[stageIndex]!;
+                  if (stageTarget.type !== 'group') return;
+                  const target = stageTarget.groups.find((entry) => entry.id === group.id);
                   if (target) target.name = event.target.value;
                 })
               }
@@ -1423,9 +1469,12 @@ function GroupsEditor({
               className="ghost small danger"
               onClick={() =>
                 edit((next) => {
-                  next.stages[stageIndex]!.groups = next.stages[stageIndex]!.groups.filter(
-                    (entry) => entry.id !== group.id,
-                  );
+                  const stageTarget = next.stages[stageIndex]!;
+                  if (stageTarget.type !== 'group') return;
+                  stageTarget.groups = stageTarget.groups.filter((entry) => entry.id !== group.id);
+                  for (const match of stageTarget.matches) {
+                    if (match.groupId === group.id) match.groupId = null;
+                  }
                 })
               }
             >
@@ -1464,7 +1513,7 @@ function PoolEditor({
   stageIndex: number;
 }) {
   const { t } = useI18n();
-  const [modSlotId, setModSlotId] = useState<string | null>(null);
+  const [modSlotIndex, setModSlotIndex] = useState<number | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteMode, setPasteMode] = useState<'append' | 'replace'>('append');
@@ -1484,7 +1533,11 @@ function PoolEditor({
   const timerRef = useRef<number | null>(null);
   const hydrateRef = useRef(hydrate);
   hydrateRef.current = hydrate;
-  const modSlot = stage.slots.find((slot) => slot.id === modSlotId) ?? null;
+  const modSlot =
+    modSlotIndex !== null && modSlotIndex >= 0 && modSlotIndex < stage.slots.length
+      ? stage.slots[modSlotIndex] ?? null
+      : null;
+  const slotLabels = useMemo(() => computeSlotLabels(stage.slots), [stage.slots]);
 
   const incompleteBeatmapIds = useMemo(() => {
     const ids: number[] = [];
@@ -1495,7 +1548,7 @@ function PoolEditor({
       const info = slot.beatmap;
       const complete =
         info !== null &&
-        info.id === id &&
+        info !== undefined &&
         Boolean(info.coverUrl) &&
         Boolean(info.title) &&
         Boolean(info.mode);
@@ -1520,7 +1573,7 @@ function PoolEditor({
         timerRef.current = null;
       }
     };
-  }, [draft.id, stage.id]);
+  }, [draft.id, stageIndex]);
 
   useEffect(() => {
     if (!incompleteKey) {
@@ -1541,8 +1594,8 @@ function PoolEditor({
 
     const gen = generationRef.current;
     const targetTournamentId = draft.id;
-    const targetStageId = stage.id;
-    const stageKey = `${targetTournamentId}:${targetStageId}`;
+    const targetStageIndex = stageIndex;
+    const stageKey = `${targetTournamentId}:${targetStageIndex}`;
 
     const runLookup = async (requestedIds: number[]) => {
       const fresh = requestedIds.filter((id) => !attemptedRef.current.has(id));
@@ -1576,21 +1629,19 @@ function PoolEditor({
       if (found.size > 0) {
         hydrateRef.current((next) => {
           if (next.id !== targetTournamentId) return;
-          const targetStage = next.stages.find((entry) => entry.id === targetStageId);
+          const targetStage = next.stages[targetStageIndex];
           if (!targetStage) return;
           for (const slot of targetStage.slots) {
             const info = found.get(slot.beatmapId);
             if (!info) continue;
             slot.beatmap = {
-              id: info.id,
               title: info.title,
               artist: info.artist,
               mapper: info.mapper,
               difficultyName: info.difficultyName,
               mode: info.mode,
               beatmapsetId: info.beatmapsetId,
-              beatmapUrl: info.beatmapUrl,
-              coverUrl: info.coverUrl,
+              ...(info.coverUrl ? { coverUrl: info.coverUrl } : {}),
             };
           }
         });
@@ -1615,7 +1666,7 @@ function PoolEditor({
       timerRef.current = null;
       void runLookup(toFetch);
     }, 400);
-  }, [incompleteKey, draft.id, stage.id]);
+  }, [incompleteKey, draft.id, stageIndex]);
 
   const categories = useMemo(() => {
     const seen = new Set<string>();
@@ -1632,20 +1683,11 @@ function PoolEditor({
   const parsedPasteRows = useMemo(() => {
     if (!pasteOpen || !pasteText.trim()) return [];
     const rows = parseMappoolTable(pasteText, draft.platform);
-    const previewSlots = rows.map((row, index) => ({
-      id: `preview_${index}`,
-      label: '',
-      category: row.category,
-      beatmapId: row.beatmapId,
-      beatmap: null,
-      rulesetId: null,
-      requiredMods: row.requiredMods,
-      allowedMods: row.allowedMods,
-      freemod: row.freemod,
-      freestyle: row.freestyle,
+    const labels = computeSlotLabels(rows);
+    return rows.map((row, index) => ({
+      ...row,
+      label: labels[index]!,
     }));
-    assignSlotLabels(previewSlots);
-    return previewSlots;
   }, [pasteOpen, pasteText, draft.platform]);
 
   const openPasteModal = () => {
@@ -1656,24 +1698,30 @@ function PoolEditor({
 
   const applyPasteRows = () => {
     if (parsedPasteRows.length === 0) return;
-    const stamp = Date.now().toString(36);
-    const created: Stage['slots'] = parsedPasteRows.map((row, index) => ({
-      id: `slot_${stamp}_${index}`,
-      label: '',
-      category: row.category,
-      beatmapId: row.beatmapId,
-      beatmap: null,
-      rulesetId: null,
-      requiredMods: [...row.requiredMods],
-      allowedMods: [...row.allowedMods],
-      freemod: row.freemod,
-      freestyle: row.freestyle,
-    }));
+    const created: Stage['slots'] = parsedPasteRows.map((row) =>
+      draft.platform === 'stable'
+        ? {
+            category: row.category,
+            beatmapId: row.beatmapId,
+            beatmap: null,
+            rulesetId: null,
+            requiredMods: [...row.requiredMods],
+            freemod: row.freemod,
+          }
+        : {
+            category: row.category,
+            beatmapId: row.beatmapId,
+            beatmap: null,
+            rulesetId: null,
+            requiredMods: [...row.requiredMods],
+            allowedMods: [...row.allowedMods],
+            freestyle: row.freestyle,
+          },
+    );
     for (const slot of created) attemptedRef.current.delete(slot.beatmapId);
     edit((next) => {
       const target = next.stages[stageIndex]!;
       target.slots = pasteMode === 'replace' ? created : [...target.slots, ...created];
-      assignSlotLabels(target.slots);
     });
     setPasteOpen(false);
     setPasteText('');
@@ -1688,50 +1736,56 @@ function PoolEditor({
 
   const applyBatchMods = () => {
     edit((next) => {
+      const platform = next.platform;
       for (const slot of next.stages[stageIndex]!.slots) {
         if (batchScope !== 'all' && slot.category !== batchScope) continue;
         if (batchMode === 'replace') {
           slot.requiredMods = [...batchMods.required];
-          slot.allowedMods = [...batchMods.allowed];
-          slot.freemod = batchMods.freemod;
-          slot.freestyle = batchMods.freestyle;
-        } else if (batchMods.freestyle) {
+          if (platform === 'stable') {
+            slot.freemod = batchMods.freemod;
+          } else {
+            slot.allowedMods = batchMods.freestyle ? [] : [...batchMods.allowed];
+            slot.freestyle = batchMods.freestyle;
+          }
+        } else if (platform === 'lazer' && batchMods.freestyle) {
           slot.requiredMods = [];
           slot.allowedMods = [];
-          slot.freemod = false;
           slot.freestyle = true;
         } else {
           const nextRequired = [...new Set([...slot.requiredMods, ...batchMods.required])];
-          const nextAllowed = [
-            ...new Set([...slot.allowedMods, ...batchMods.allowed]),
-          ].filter((mod) => !nextRequired.includes(mod));
           slot.requiredMods = nextRequired;
-          slot.allowedMods = nextAllowed;
-          slot.freemod = slot.freemod || batchMods.freemod;
-          if (batchMods.required.length > 0 || batchMods.allowed.length > 0 || batchMods.freemod) {
-            slot.freestyle = false;
+          if (platform === 'stable') {
+            slot.freemod = Boolean(slot.freemod) || batchMods.freemod;
+          } else {
+            const nextAllowed = [
+              ...new Set([...(slot.allowedMods ?? []), ...batchMods.allowed]),
+            ].filter((mod) => !nextRequired.includes(mod));
+            slot.allowedMods = nextAllowed;
+            if (batchMods.required.length > 0 || batchMods.allowed.length > 0) {
+              slot.freestyle = false;
+            }
           }
         }
+        normalizeSlotForPlatform(slot, platform);
       }
     });
     setBatchOpen(false);
   };
 
   const addSlot = () => {
-    const id = `slot_${Date.now().toString(36)}`;
     edit((next) => {
-      next.stages[stageIndex]!.slots.push({
-        id,
-        label: '',
+      const base = {
         category: '',
         beatmapId: 0,
         beatmap: null,
         rulesetId: null,
         requiredMods: [],
-        allowedMods: [],
-        freestyle: false,
-        freemod: false,
-      });
+      };
+      next.stages[stageIndex]!.slots.push(
+        next.platform === 'stable'
+          ? { ...base, freemod: false }
+          : { ...base, allowedMods: [], freestyle: false },
+      );
     });
   };
 
@@ -1742,17 +1796,18 @@ function PoolEditor({
   const setSlotCategory = (index: number, raw: string) => {
     const category = cleanSlotCategory(raw);
     edit((next) => {
-      const slots = next.stages[stageIndex]!.slots;
-      slots[index]!.category = category;
-      assignSlotLabels(slots);
+      next.stages[stageIndex]!.slots[index]!.category = category;
     });
   };
 
   const removeSlot = (index: number) => {
     edit((next) => {
-      const slots = next.stages[stageIndex]!.slots;
-      slots.splice(index, 1);
-      assignSlotLabels(slots);
+      next.stages[stageIndex]!.slots.splice(index, 1);
+    });
+    setModSlotIndex((previous) => {
+      if (previous === null) return null;
+      if (previous === index) return null;
+      return previous > index ? previous - 1 : previous;
     });
   };
 
@@ -1762,19 +1817,17 @@ function PoolEditor({
       return;
     }
     edit((next) => {
+      const platform = next.platform;
       for (const slot of next.stages[stageIndex]!.slots) {
         if (!slot.requiredMods.includes('NF')) slot.requiredMods = [...slot.requiredMods, 'NF'];
-        slot.allowedMods = slot.allowedMods.filter((mod) => mod !== 'NF');
-        slot.freestyle = false;
-        slot.freemod = false;
+        if (platform === 'stable') {
+          slot.freemod = false;
+        } else {
+          slot.allowedMods = (slot.allowedMods ?? []).filter((mod) => mod !== 'NF');
+          slot.freestyle = false;
+        }
+        normalizeSlotForPlatform(slot, platform);
       }
-    });
-  };
-
-  const patchSlotById = (id: string, mutator: (slot: Stage['slots'][number]) => void) => {
-    edit((next) => {
-      const slot = next.stages[stageIndex]!.slots.find((entry) => entry.id === id);
-      if (slot) mutator(slot);
     });
   };
 
@@ -1823,7 +1876,7 @@ function PoolEditor({
                 ? `#${slot.beatmapId}`
                 : '—';
             return (
-              <div className="slot-editor" key={slot.id}>
+              <div className="slot-editor" key={`${index}-${slot.beatmapId}`}>
                 <div className="slot-preview">
                   {slot.beatmap?.coverUrl ? (
                     <span
@@ -1832,7 +1885,7 @@ function PoolEditor({
                       style={{ backgroundImage: `url("${slot.beatmap.coverUrl}")` }}
                     />
                   ) : null}
-                  <span className="slot-tag">{slot.label}</span>
+                  <span className="slot-tag">{slotLabels[index] ?? ''}</span>
                   <div className="slot-preview-main">
                     <div className="beatmap-title slot-preview-title" title={titleText}>
                       <span className="slot-preview-heading">
@@ -1921,7 +1974,7 @@ function PoolEditor({
                     <button
                       type="button"
                       className="ghost small slot-mods-button"
-                      onClick={() => setModSlotId(slot.id)}
+                      onClick={() => setModSlotIndex(index)}
                     >
                       {hasSlotMods(slot) ? (
                         <span className="slot-mod-list">
@@ -1931,7 +1984,7 @@ function PoolEditor({
                                 mod,
                                 variant: 'required' as const,
                               })),
-                              ...slot.allowedMods.map((mod) => ({
+                              ...(slot.allowedMods ?? []).map((mod) => ({
                                 mod,
                                 variant: 'allowed' as const,
                               })),
@@ -1966,20 +2019,24 @@ function PoolEditor({
           })}
         </div>
       )}
-      {modSlot ? (
-        <Modal title={t('Mods')} onClose={() => setModSlotId(null)}>
+      {modSlot !== null && modSlotIndex !== null ? (
+        <Modal title={t('Mods')} onClose={() => setModSlotIndex(null)}>
           <ModSelector
             required={modSlot.requiredMods}
-            allowed={modSlot.allowedMods}
-            freemod={modSlot.freemod}
-            freestyle={modSlot.freestyle}
+            allowed={modSlot.allowedMods ?? []}
+            freemod={Boolean(modSlot.freemod)}
+            freestyle={Boolean(modSlot.freestyle)}
             platform={draft.platform}
             onChange={(mods) =>
-              patchSlotById(modSlot.id, (target) => {
+              patchSlot(modSlotIndex, (target) => {
                 target.requiredMods = mods.required;
-                target.allowedMods = mods.allowed;
-                target.freemod = mods.freemod;
-                target.freestyle = mods.freestyle;
+                if (draft.platform === 'stable') {
+                  target.freemod = mods.freemod;
+                } else {
+                  target.allowedMods = mods.freestyle ? [] : mods.allowed;
+                  target.freestyle = mods.freestyle;
+                }
+                normalizeSlotForPlatform(target, draft.platform);
               })
             }
           />
@@ -2034,8 +2091,8 @@ function PoolEditor({
           />
           {parsedPasteRows.length > 0 ? (
             <div className="paste-table-preview">
-              {parsedPasteRows.map((slot) => (
-                <div key={slot.id} className="paste-table-row">
+              {parsedPasteRows.map((slot, index) => (
+                <div key={`${index}-${slot.beatmapId}`} className="paste-table-row">
                   <span className="slot-tag">{slot.label || '—'}</span>
                   <span className="paste-table-id">#{slot.beatmapId}</span>
                   <span className="slot-mod-list">
@@ -2129,7 +2186,6 @@ function PoolEditor({
 }
 
 function FlowEditor({
-  draft,
   edit,
   stage,
   stageIndex,
@@ -2140,7 +2196,11 @@ function FlowEditor({
   stageIndex: number;
 }) {
   const { t } = useI18n();
-  const flowTotals = stage.flow.phases.reduce(
+  const phases = stage.flow?.phases ?? [];
+  const triggers = stage.flow?.triggers ?? [];
+  const bestOf = deriveBestOf(stage.flow);
+  const hasMatches = stage.matches.some((match) => match.type === 'match');
+  const flowTotals = phases.reduce(
     (totals, phase) => {
       if (phase.action === 'pick') return totals;
       if (phase.action === 'ban') totals.bans += phase.countPerTeam;
@@ -2155,42 +2215,32 @@ function FlowEditor({
   const movePhase = (from: number, to: number) => {
     if (from === to) return;
     edit((next) => {
-      const phases = next.stages[stageIndex]!.flow.phases;
-      const [moved] = phases.splice(from, 1);
-      if (moved) phases.splice(to, 0, moved);
+      const flow = next.stages[stageIndex]!.flow;
+      if (!flow) return;
+      const [moved] = flow.phases.splice(from, 1);
+      if (moved) flow.phases.splice(to, 0, moved);
     });
-  };
-
-  const pickCount = (target: { flow: { phases: { action: string; countPerTeam: number }[] } }) =>
-    target.flow.phases
-      .filter((item) => item.action === 'pick')
-      .reduce((sum, item) => sum + item.countPerTeam, 0);
-
-  /** Picks are per team: one pick means BO3, two picks BO5; the tiebreaker is an extra map. */
-  const syncBestOf = (target: { bestOf: number; flow: { phases: { action: string; countPerTeam: number }[] } }) => {
-    const picks = pickCount(target);
-    target.bestOf = Math.max(1, Math.min(31, picks * 2 + 1));
   };
 
   const setPhaseCount = (phaseIndex: number, value: number) => {
     edit((next) => {
-      const target = next.stages[stageIndex]!;
-      const phase = target.flow.phases[phaseIndex]!;
-      phase.countPerTeam = value;
-      if (phase.action === 'pick') syncBestOf(target);
+      const flow = next.stages[stageIndex]!.flow;
+      if (!flow) return;
+      flow.phases[phaseIndex]!.countPerTeam = value;
     });
   };
 
   const addPhase = (action: 'protect' | 'ban' | 'pick') => {
     edit((next) => {
       const target = next.stages[stageIndex]!;
+      if (!target.flow) {
+        target.flow = { phases: [], triggers: [] };
+      }
       target.flow.phases.push({
-        id: `phase_${Date.now().toString(36)}`,
         action,
-        countPerTeam: action === 'pick' ? Math.max(1, Math.floor((target.bestOf - 1) / 2)) : 1,
-        phaseOrder: 'abab',
+        countPerTeam: action === 'pick' ? Math.max(1, Math.min(15, Math.floor((bestOf - 1) / 2) || 4)) : 1,
+        order: 'abab',
       });
-      if (action === 'pick') syncBestOf(target);
     });
   };
 
@@ -2198,7 +2248,7 @@ function FlowEditor({
     <div className="flow-card">
       <div className="panel-head">
         <span className="flow-summary">
-          BO: {stage.bestOf} | {t('Bans')}: {flowTotals.bans} | {t('Protects')}: {flowTotals.protects}
+          BO: {stage.flow ? bestOf : '—'} | {t('Bans')}: {flowTotals.bans} | {t('Protects')}: {flowTotals.protects}
         </span>
         <button type="button" className="ghost small" onClick={() => addPhase('ban')}>
           {t('+ Ban phase')}
@@ -2210,10 +2260,10 @@ function FlowEditor({
           {t('+ Pick phase')}
         </button>
       </div>
-      {stage.flow.phases.map((phase, phaseIndex) => (
+      {phases.map((phase, phaseIndex) => (
         <div
           className={`row${dragIndex === phaseIndex ? ' dragging' : ''}${overIndex === phaseIndex ? ' drag-over' : ''}`}
-          key={phase.id}
+          key={`${phaseIndex}-${phase.action}`}
           onDragOver={(event) => {
             if (dragIndex === null) return;
             event.preventDefault();
@@ -2246,9 +2296,10 @@ function FlowEditor({
             value={phase.action}
             onChange={(event) =>
               edit((next) => {
-                const target = next.stages[stageIndex]!.flow.phases[phaseIndex]!;
-                const action = event.target.value as 'protect' | 'ban' | 'pick';
-                target.action = action;
+                const flow = next.stages[stageIndex]!.flow;
+                if (!flow) return;
+                const target = flow.phases[phaseIndex]!;
+                target.action = event.target.value as 'protect' | 'ban' | 'pick';
               })
             }
           >
@@ -2272,11 +2323,12 @@ function FlowEditor({
           <label className="inline-field">{t('times')}</label>
 
           <select
-            value={phase.phaseOrder}
+            value={phase.order}
             onChange={(event) =>
               edit((next) => {
-                next.stages[stageIndex]!.flow.phases[phaseIndex]!.phaseOrder = event.target
-                  .value as 'abab' | 'aabb' | 'abba';
+                const flow = next.stages[stageIndex]!.flow;
+                if (!flow) return;
+                flow.phases[phaseIndex]!.order = event.target.value as 'abab' | 'aabb' | 'abba';
               })
             }
           >
@@ -2290,7 +2342,12 @@ function FlowEditor({
             className="ghost small danger"
             onClick={() =>
               edit((next) => {
-                next.stages[stageIndex]!.flow.phases.splice(phaseIndex, 1);
+                const target = next.stages[stageIndex]!;
+                if (!target.flow) return;
+                target.flow.phases.splice(phaseIndex, 1);
+                if (target.flow.phases.length === 0 && !hasMatches) {
+                  target.flow = null;
+                }
               })
             }
           >
@@ -2299,132 +2356,147 @@ function FlowEditor({
         </div>
       ))}
 
-      <div className="flow-triggers">
-        <div className="row">
-          <span className="muted small">{t('Triggers')}</span>
-          <button
-            type="button"
-            className="ghost small"
-            onClick={() =>
-              edit((next) => {
-                next.stages[stageIndex]!.flow.triggers.push({
-                  id: `trigger_${Date.now()}`,
-                  subject: 'team_one',
-                  threshold: 1,
-                  repeatEvery: 0,
-                  grantTo: 'opponent',
-                  action: 'pick',
-                  count: 1,
-                });
-              })
-            }
-          >
-            {t('+ Rule')}
-          </button>
-        </div>
-        {stage.flow.triggers.map((trigger, index) => (
-          <div className="row trigger-row" key={trigger.id}>
-            <label className="inline-field">{t('When')}</label>
-            <select
-              value={trigger.subject}
-              onChange={(event) =>
-                edit((next) => {
-                  next.stages[stageIndex]!.flow.triggers[index]!.subject = event.target.value as
-                    | 'team_one'
-                    | 'team_two';
-                })
-              }
-            >
-              <option value="team_one">{t('red team')}</option>
-              <option value="team_two">{t('blue team')}</option>
-            </select>
-            <label className="inline-field">{t('reaches')}</label>
-            <input
-              type="number"
-              min={1}
-              max={31}
-              value={trigger.threshold}
-              onChange={(event) =>
-                edit((next) => {
-                  next.stages[stageIndex]!.flow.triggers[index]!.threshold = Math.max(
-                    1,
-                    Math.min(31, Number(event.target.value) || 1),
-                  );
-                })
-              }
-            />
-            <label className="inline-field">{t('points')}</label>
-            <select
-              value={trigger.grantTo}
-              onChange={(event) =>
-                edit((next) => {
-                  next.stages[stageIndex]!.flow.triggers[index]!.grantTo = event.target.value as
-                    | 'subject'
-                    | 'opponent';
-                })
-              }
-            >
-              <option value="opponent">{t('Opponent')}</option>
-              <option value="subject">{t('Subject')}</option>
-            </select>
-            <select
-              value={trigger.action}
-              onChange={(event) =>
-                edit((next) => {
-                  next.stages[stageIndex]!.flow.triggers[index]!.action = event.target.value as
-                    | 'ban'
-                    | 'protect'
-                    | 'pick';
-                })
-              }
-            >
-              <option value="protect">{t('Protect')}</option>
-              <option value="ban">{t('Ban')}</option>
-              <option value="pick">{t('Pick')}</option>
-            </select>
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={trigger.count}
-              onChange={(event) =>
-                edit((next) => {
-                  next.stages[stageIndex]!.flow.triggers[index]!.count = Math.max(
-                    1,
-                    Math.min(10, Number(event.target.value) || 1),
-                  );
-                })
-              }
-            />
-            <label className="inline-field">{t('times')} // {t('repeat')}</label>
-            <input
-              type="number"
-              min={0}
-              max={31}
-              value={trigger.repeatEvery ?? 0}
-              onChange={(event) =>
-                edit((next) => {
-                  const value = event.target.value.trim();
-                  next.stages[stageIndex]!.flow.triggers[index]!.repeatEvery =
-                    value === '' ? 0 : Math.max(0, Math.min(31, Number(value) || 0));
-                })
-              }
-            />
-            <label className="inline-field">{t('times')}</label>
+      {stage.flow ? (
+        <div className="flow-triggers">
+          <div className="row">
+            <span className="muted small">{t('Triggers')}</span>
             <button
               type="button"
-              className="ghost small danger"
+              className="ghost small"
               onClick={() =>
                 edit((next) => {
-                  next.stages[stageIndex]!.flow.triggers.splice(index, 1);
+                  const flow = next.stages[stageIndex]!.flow;
+                  if (!flow) return;
+                  flow.triggers.push({
+                    subject: 'red',
+                    threshold: 1,
+                    repeatEvery: 0,
+                    grantTo: 'opponent',
+                    action: 'pick',
+                    count: 1,
+                  });
                 })
               }
             >
-              ×
+              {t('+ Rule')}
             </button>
           </div>
-        ))}
-      </div>
+          {triggers.map((trigger, index) => (
+            <div className="row trigger-row" key={`trigger-${index}`}>
+              <label className="inline-field">{t('When')}</label>
+              <select
+                value={trigger.subject}
+                onChange={(event) =>
+                  edit((next) => {
+                    const flow = next.stages[stageIndex]!.flow;
+                    if (!flow) return;
+                    flow.triggers[index]!.subject = event.target.value as 'red' | 'blue';
+                  })
+                }
+              >
+                <option value="red">{t('red team')}</option>
+                <option value="blue">{t('blue team')}</option>
+              </select>
+              <label className="inline-field">{t('reaches')}</label>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={trigger.threshold}
+                onChange={(event) =>
+                  edit((next) => {
+                    const flow = next.stages[stageIndex]!.flow;
+                    if (!flow) return;
+                    flow.triggers[index]!.threshold = Math.max(
+                      1,
+                      Math.min(31, Number(event.target.value) || 1),
+                    );
+                  })
+                }
+              />
+              <label className="inline-field">{t('points')}</label>
+              <select
+                value={trigger.grantTo}
+                onChange={(event) =>
+                  edit((next) => {
+                    const flow = next.stages[stageIndex]!.flow;
+                    if (!flow) return;
+                    flow.triggers[index]!.grantTo = event.target.value as
+                      | 'subject'
+                      | 'opponent';
+                  })
+                }
+              >
+                <option value="opponent">{t('Opponent')}</option>
+                <option value="subject">{t('Subject')}</option>
+              </select>
+              <select
+                value={trigger.action}
+                onChange={(event) =>
+                  edit((next) => {
+                    const flow = next.stages[stageIndex]!.flow;
+                    if (!flow) return;
+                    flow.triggers[index]!.action = event.target.value as
+                      | 'ban'
+                      | 'protect'
+                      | 'pick';
+                  })
+                }
+              >
+                <option value="protect">{t('Protect')}</option>
+                <option value="ban">{t('Ban')}</option>
+                <option value="pick">{t('Pick')}</option>
+              </select>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={trigger.count}
+                onChange={(event) =>
+                  edit((next) => {
+                    const flow = next.stages[stageIndex]!.flow;
+                    if (!flow) return;
+                    flow.triggers[index]!.count = Math.max(
+                      1,
+                      Math.min(10, Number(event.target.value) || 1),
+                    );
+                  })
+                }
+              />
+              <label className="inline-field">{t('times')} // {t('repeat')}</label>
+              <input
+                type="number"
+                min={0}
+                max={31}
+                value={trigger.repeatEvery}
+                onChange={(event) =>
+                  edit((next) => {
+                    const flow = next.stages[stageIndex]!.flow;
+                    if (!flow) return;
+                    const value = event.target.value.trim();
+                    flow.triggers[index]!.repeatEvery =
+                      value === '' ? 0 : Math.max(0, Math.min(31, Number(value) || 0));
+                  })
+                }
+              />
+              <label className="inline-field">{t('times')}</label>
+              <button
+                type="button"
+                className="ghost small danger"
+                onClick={() =>
+                  edit((next) => {
+                    const flow = next.stages[stageIndex]!.flow;
+                    if (!flow) return;
+                    flow.triggers.splice(index, 1);
+                  })
+                }
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -2592,16 +2664,16 @@ function MatchesEditor({
   const addMatch = (type: 'lobby' | 'match') => {
     if (type === 'lobby' && draft.teams.length === 0) return;
     if (type === 'match' && draft.teams.length < 2) return;
-    const id = `match_${Date.now().toString(36)}`;
     edit((next) => {
+      const existingIds = new Set<string>();
+      for (const s of next.stages) for (const m of s.matches) existingIds.add(m.id);
+      const id = createMatchId(existingIds);
       const target = next.stages[stageIndex]!;
       const base = {
         id,
-        groupId: target.groups[0]?.id ?? null,
+        groupId: target.type === 'group' ? (target.groups[0]?.id ?? null) : null,
         refereeIds: [],
         scheduledAt: new Date().toISOString(),
-        result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
-        notes: undefined,
       };
       if (type === 'lobby') {
         target.matches.push({
@@ -2609,6 +2681,7 @@ function MatchesEditor({
           type: 'lobby',
           teamIds: next.teams.slice(0, 3).map((team) => team.id),
           roomMode: 'head_to_head',
+          result: { roomIds: [], activeRoomId: null, beatmaps: [] },
         });
       } else {
         target.matches.push({
@@ -2617,6 +2690,7 @@ function MatchesEditor({
           teamRedId: next.teams[0]!.id,
           teamBlueId: next.teams[1]!.id,
           roomMode: 'team_versus',
+          result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
         });
       }
     });
@@ -2721,23 +2795,26 @@ function MatchesEditor({
               {open ? (
                 <>
                   <div className="form-grid">
-                    <Field label={t('Group')}>
-                      <select
-                        value={match.groupId ?? ''}
-                        onChange={(event) =>
-                          patchMatch(index, (target) => {
-                            target.groupId = event.target.value || null;
-                          })
-                        }
-                      >
-                        <option value="">—</option>
-                        {stage.groups.map((group) => (
-                          <option key={group.id} value={group.id}>
-                            {group.name}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
+                    {stage.type === 'group' ? (
+                      <Field label={t('Group')}>
+                        <select
+                          value={match.groupId === null ? '' : String(match.groupId)}
+                          onChange={(event) =>
+                            patchMatch(index, (target) => {
+                              target.groupId =
+                                event.target.value === '' ? null : Number(event.target.value);
+                            })
+                          }
+                        >
+                          <option value="">—</option>
+                          {stage.groups.map((group) => (
+                            <option key={group.id} value={String(group.id)}>
+                              {group.name}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    ) : null}
 
                     {match.type === 'match' ? (
                       <>
@@ -2912,6 +2989,7 @@ function MatchesEditor({
                             value={match.result.scoreRed}
                             onChange={(event) =>
                               patchMatch(index, (target) => {
+                                if (target.type !== 'match') return;
                                 target.result.scoreRed = Math.max(
                                   0,
                                   Math.floor(Number(event.target.value) || 0),
@@ -2927,6 +3005,7 @@ function MatchesEditor({
                             value={match.result.scoreBlue}
                             onChange={(event) =>
                               patchMatch(index, (target) => {
+                                if (target.type !== 'match') return;
                                 target.result.scoreBlue = Math.max(
                                   0,
                                   Math.floor(Number(event.target.value) || 0),

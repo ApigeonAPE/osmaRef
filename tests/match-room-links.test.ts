@@ -18,11 +18,11 @@ import { WinByStore } from '../apps/desktop/src/main/winby-store';
 function fixture(): Tournament {
   const tournament = createEmptyTournament('Link Cup');
   const stage = tournament.stages[0]!;
-  stage.bestOf = 3;
+  stage.flow = { phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }], triggers: [] };
   stage.matches = [
     {
       type: 'match',
-      id: 'match_a',
+      id: 'k7m2p9x4',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
@@ -68,7 +68,7 @@ describe('match MP links', () => {
       const tournament = store.saveTournament(fixture());
       const updated = await manager.addRoomLink({
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
         roomId: 111,
       });
       const result = updated.stages[0]!.matches[0]!.result;
@@ -84,11 +84,11 @@ describe('match MP links', () => {
     const { dir, store, manager } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'match_a', roomId: 111 });
-      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'match_a', roomId: 222 });
+      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'k7m2p9x4', roomId: 111 });
+      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'k7m2p9x4', roomId: 222 });
       const updated = await manager.addRoomLink({
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
         roomId: 111,
       });
       const result = updated.stages[0]!.matches[0]!.result;
@@ -104,11 +104,11 @@ describe('match MP links', () => {
     const { dir, store, manager } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'match_a', roomId: 111 });
-      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'match_a', roomId: 222 });
+      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'k7m2p9x4', roomId: 111 });
+      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'k7m2p9x4', roomId: 222 });
       const updated = await manager.removeRoomLink({
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
         roomId: 222,
       });
       const result = updated.stages[0]!.matches[0]!.result;
@@ -124,10 +124,10 @@ describe('match MP links', () => {
     const { dir, store, manager } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'match_a', roomId: 111 });
+      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'k7m2p9x4', roomId: 111 });
       const updated = await manager.removeRoomLink({
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
         roomId: 111,
       });
       const result = updated.stages[0]!.matches[0]!.result;
@@ -143,7 +143,7 @@ describe('match MP links', () => {
     const { dir, store, manager, emitted } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'match_a', roomId: 111 });
+      await manager.addRoomLink({ tournamentId: tournament.id, matchId: 'k7m2p9x4', roomId: 111 });
       expect(emitted.some((event) => event.type === 'tournaments_changed')).toBe(true);
     } finally {
       store.close();

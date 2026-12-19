@@ -6,6 +6,7 @@ import {
   BUILTIN_WIN_BY_RULE_ID,
   WinByRuleSchema,
   parseWinByDirectives,
+  type EmbeddedWinByRule,
   type WinByRule,
 } from '@osmaref/contracts';
 import { compileWinBySource } from './winby';
@@ -55,6 +56,55 @@ export class WinByStore {
     this.rules.push(rule);
     this.persist();
     return rule;
+  }
+
+  /**
+   * Installs an embedded Win-by rule from an imported tournament document.
+   * Returns the effective local rule id (remapped when an existing rule with
+   * the same id has different contents).
+   */
+  installEmbedded(rule: EmbeddedWinByRule): string {
+    if (rule.id === BUILTIN_WIN_BY_RULE_ID) {
+      throw new Error('embedded Win-by rule id conflicts with the built-in rule');
+    }
+    const existing = this.get(rule.id);
+    if (existing) {
+      if (
+        existing.source === rule.source &&
+        existing.name === rule.name &&
+        existing.scoreboard === rule.scoreboard
+      ) {
+        return existing.id;
+      }
+      compileWinBySource(rule.source);
+      const timestamp = new Date().toISOString();
+      const installed = WinByRuleSchema.parse({
+        id: `winby_${randomUUID()}`,
+        name: rule.name,
+        scoreboard: rule.scoreboard,
+        source: rule.source,
+        builtIn: false,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      this.rules.push(installed);
+      this.persist();
+      return installed.id;
+    }
+    compileWinBySource(rule.source);
+    const timestamp = new Date().toISOString();
+    const installed = WinByRuleSchema.parse({
+      id: rule.id,
+      name: rule.name,
+      scoreboard: rule.scoreboard,
+      source: rule.source,
+      builtIn: false,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    this.rules.push(installed);
+    this.persist();
+    return installed.id;
   }
 
   remove(id: string): void {

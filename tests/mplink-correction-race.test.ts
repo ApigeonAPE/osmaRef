@@ -8,12 +8,18 @@ it.each(['new result', 'manual edit', 'undo'])(
     const now = '2026-01-01T00:00:00.000Z';
     const tournament = createEmptyTournament('Cup');
     const stage = tournament.stages[0]!;
-    stage.slots = [{
-      id: 'nm1', label: 'NM1', category: 'NM', beatmapId: 111, beatmap: null,
-      rulesetId: null, requiredMods: [], allowedMods: [], freestyle: false, freemod: false,
-    }];
+    stage.slots = [
+      {
+        category: 'NM', beatmapId: 111, beatmap: null,
+        rulesetId: null, requiredMods: [], freemod: false,
+      },
+      {
+        category: 'NM', beatmapId: 112, beatmap: null,
+        rulesetId: null, requiredMods: [], freemod: false,
+      },
+    ];
     stage.matches.push({
-      id: 'm', type: 'match', groupId: null, teamRedId: 0, teamBlueId: 1,
+      id: 'k7m2p9x4', type: 'match', groupId: null, teamRedId: 0, teamBlueId: 1,
       refereeIds: [], scheduledAt: now, roomMode: 'team_versus',
       result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
     });
@@ -26,7 +32,7 @@ it.each(['new result', 'manual edit', 'undo'])(
     });
     const manual = { ...first, source: 'manual' as const };
     let current = MatchSessionSchema.parse({
-      id: 's', tournamentId: tournament.id, matchId: 'm', tournamentRevision: 1,
+      id: 's', tournamentId: tournament.id, matchId: 'k7m2p9x4', tournamentRevision: 1,
       matchName: 'A vs B', teamOneId: '0', teamTwoId: '1',
       transport: 'irc', status: 'active', bestOf: 5, createdAt: now, updatedAt: now,
       results: [first],
@@ -73,20 +79,20 @@ it('does not re-run match_finished automation when a match finished during mplin
   const tournament = createEmptyTournament('Cup');
   const stage = tournament.stages[0]!;
   stage.slots = [{
-    id: 'nm1', label: 'NM1', category: 'NM', beatmapId: 111, beatmap: null,
-    rulesetId: null, requiredMods: [], allowedMods: [], freestyle: false, freemod: false,
+    category: 'NM', beatmapId: 111, beatmap: null,
+    rulesetId: null, requiredMods: [], freemod: false,
   }];
   stage.matches.push({
-    id: 'm', type: 'match', groupId: null, teamRedId: 0, teamBlueId: 1,
+    id: 'k7m2p9x4', type: 'match', groupId: null, teamRedId: 0, teamBlueId: 1,
     refereeIds: [], scheduledAt: now, roomMode: 'team_versus',
     result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
   });
   const first = BeatmapResultSchema.parse({
-    id: 'first', slotLabel: 'NM1', beatmapId: 111, source: 'irc',
+    id: 'first', slotLabel: 'NM', beatmapId: 111, source: 'irc',
     recordedAt: now, scores: [{ userId: 10, score: 100 }],
   });
   let current = MatchSessionSchema.parse({
-    id: 's', tournamentId: tournament.id, matchId: 'm', tournamentRevision: 1,
+    id: 's', tournamentId: tournament.id, matchId: 'k7m2p9x4', tournamentRevision: 1,
     matchName: 'A vs B', teamOneId: '0', teamTwoId: '1',
     transport: 'irc', status: 'active', bestOf: 5, createdAt: now, updatedAt: now,
     results: [first],

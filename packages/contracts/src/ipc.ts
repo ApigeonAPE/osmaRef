@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { TournamentSchema, type Tournament } from './tournament';
+import {
+  EmbeddedWinByRuleSchema,
+  TournamentSchema,
+  type EmbeddedWinByRule,
+  type Tournament,
+} from './tournament';
 import {
   MatchSessionSchema,
   SessionEventSchema,
@@ -207,9 +212,8 @@ export type DesktopEvent = z.infer<typeof DesktopEventSchema>;
 export interface ImportPreview {
   provider: 'file' | 'mayumi';
   remoteId: string;
-  remoteRevision: string | null;
-  etag: string | null;
   tournament: Tournament;
+  winByRules: EmbeddedWinByRule[];
   changed: boolean;
   issues: { path: (string | number)[]; message: string }[];
   /** Non-blocking conversion notes, e.g. values adjusted by a bracket import. */
@@ -566,9 +570,8 @@ export const SkipScoreInputSchema = z.object({
 export const ImportPreviewSchema = z.object({
   provider: z.enum(['file', 'mayumi']),
   remoteId: z.string().min(1).max(200),
-  remoteRevision: z.string().max(100).nullable(),
-  etag: z.string().max(200).nullable(),
   tournament: TournamentSchema,
+  winByRules: z.array(EmbeddedWinByRuleSchema).default([]),
   changed: z.boolean(),
   issues: z.array(
     z.object({

@@ -87,7 +87,7 @@ describe('store data upgrade', () => {
     second.close();
 
     const check = new DatabaseSync(join(dir, 'osmaRef.db'));
-    expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(6);
+    expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(7);
     check.close();
   });
 
@@ -140,7 +140,7 @@ describe('store data upgrade', () => {
 
     const after = new DatabaseSync(path);
     try {
-      expect(Number(after.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(6);
+      expect(Number(after.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(7);
     } finally {
       after.close();
     }
@@ -198,14 +198,11 @@ describe('store data upgrade', () => {
     const store = await createAppStore(dir);
     const tournament = store.saveTournament(createEmptyTournament('Deletion'));
     const flow: MatchFlow = {
-      id: 'flow',
-      name: 'flow',
       phases: [
         {
-          id: 'pick',
           action: 'pick',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
       ],
       triggers: [],

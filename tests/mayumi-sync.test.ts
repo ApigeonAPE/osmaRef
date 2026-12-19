@@ -12,13 +12,9 @@ function tournament(): Tournament {
   return {
     ...base,
     abbreviation: 'CUP',
-    source: {
-      provider: 'mayumi',
-      remoteId: 'mayumi:CUP',
-      remoteRevision: null,
-      etag: null,
-      importedAt: '2026-01-01T00:00:00.000Z',
-      tracing: true,
+    sync: {
+      status: 'tracing',
+      remote: { provider: 'mayumi', id: 'CUP' },
     },
     stages: [
       {
@@ -27,7 +23,7 @@ function tournament(): Tournament {
         matches: [
           {
             type: 'match',
-            id: 'm1',
+            id: 'a1b2c3d4',
             groupId: null,
             refereeIds: [],
             scheduledAt: '2026-01-01T12:00:00.000Z',
@@ -41,7 +37,7 @@ function tournament(): Tournament {
             teamRedId: 0,
             teamBlueId: 1,
             roomMode: 'team_versus',
-            source: {
+            external: {
               provider: 'mayumi',
               stageName: 'Qualifier',
               matchId: 'uuid-1',
@@ -106,7 +102,7 @@ describe('Mayumi match sync', () => {
       });
     }) as typeof fetch;
 
-    const result = await syncWith(fetchImpl).pushSession({ tournamentId: 't1', matchId: 'm1' });
+    const result = await syncWith(fetchImpl).pushSession({ tournamentId: 't1', matchId: 'a1b2c3d4' });
 
     expect(result.status).toBe('synced');
     const post = calls.find((call) => call.init?.method === 'POST');
@@ -135,7 +131,7 @@ describe('Mayumi match sync', () => {
       });
     }) as typeof fetch;
 
-    const result = await syncWith(fetchImpl).pushSession({ tournamentId: 't1', matchId: 'm1' });
+    const result = await syncWith(fetchImpl).pushSession({ tournamentId: 't1', matchId: 'a1b2c3d4' });
 
     expect(result.status).toBe('unchanged');
     expect(calls.some((call) => call.init?.method === 'POST')).toBe(false);
@@ -150,7 +146,7 @@ describe('Mayumi match sync', () => {
 
     const result = await syncWith(fetchImpl, null).pushSession({
       tournamentId: 't1',
-      matchId: 'm1',
+      matchId: 'a1b2c3d4',
     });
 
     expect(result.status).toBe('not-signed-in');
@@ -174,7 +170,7 @@ describe('Mayumi match sync', () => {
       });
     }) as typeof fetch;
 
-    const result = await syncWith(fetchImpl).pushSession({ tournamentId: 't1', matchId: 'm1' });
+    const result = await syncWith(fetchImpl).pushSession({ tournamentId: 't1', matchId: 'a1b2c3d4' });
 
     expect(result.status).toBe('synced');
     expect(gets).toBe(2);
@@ -289,7 +285,7 @@ describe('Mayumi tracing on startup', () => {
     const base = tournament();
     const untracked: Tournament = {
       ...base,
-      source: { ...base.source!, tracing: false },
+      sync: { ...base.sync, status: 'local' },
     };
     const harnessed = harness(untracked);
     await harnessed.sync.traceOnStartup();
@@ -302,7 +298,8 @@ describe('Mayumi tracing on startup', () => {
     await harnessed.sync.traceOnStartup();
     expect(harnessed.stats()).toEqual({ changed: 0, fetches: 1 });
     expect(harnessed.saved).toHaveLength(1);
-    expect(harnessed.saved[0]!.source?.tracing).toBe(false);
+    expect(harnessed.saved[0]!.sync.status).toBe('local');
+    expect(harnessed.saved[0]!.sync.remote).toEqual({ provider: 'mayumi', id: 'CUP' });
     expect(harnessed.failedNames).toEqual(['Mayumi Cup']);
     expect(harnessed.logs.map((entry) => entry.level)).toEqual(['warn', 'info']);
     expect(harnessed.logs[0]!.scope).toBe('mayumi');

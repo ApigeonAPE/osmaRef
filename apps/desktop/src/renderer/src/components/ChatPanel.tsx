@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatMessage, MappoolSlot, RoomPlayer } from '@osmaref/contracts';
+import type { ChatMessage, LabeledMappoolSlot, MappoolSlot, RoomPlayer } from '@osmaref/contracts';
 import { checkBanchoSlotMessage, type SlotCheckContext } from '@osmaref/domain';
 import { buildSlotMatcher } from '../chat-slots';
 import { buildChatTeamResolver } from '../chat-team';
@@ -22,10 +22,10 @@ export function ChatPanel({
 }: {
   sessionId: string;
   transport: 'irc' | 'referee_hub';
-  slots?: MappoolSlot[];
+  slots?: readonly MappoolSlot[];
   players?: readonly RoomPlayer[];
-  onSelectSlot?: (slot: MappoolSlot) => void;
-  slotHint?: (slot: MappoolSlot) => string;
+  onSelectSlot?: (slot: LabeledMappoolSlot) => void;
+  slotHint?: (slot: LabeledMappoolSlot) => string;
   slotCheckContext?: SlotCheckContext | null;
 }) {
   const model = useModel();

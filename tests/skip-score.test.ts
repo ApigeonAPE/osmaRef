@@ -23,20 +23,19 @@ import { WinByStore } from '../apps/desktop/src/main/winby-store';
 function fixture(): Tournament {
   const tournament = createEmptyTournament('Skip Cup');
   const stage = tournament.stages[0]!;
-  stage.bestOf = 3;
+  stage.flow = { phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }], triggers: [] };
   stage.slots = [
     MappoolSlotSchema.parse({
-      id: 'slot_nm1',
-      label: 'NM1',
       category: 'NM',
       beatmapId: 101,
       rulesetId: 0,
+      freemod: false,
     }),
   ];
   stage.matches = [
     {
       type: 'match',
-      id: 'match_a',
+      id: 'k7m2p9x4',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
@@ -80,7 +79,7 @@ function playingSession(tournament: Tournament, matchKind: 'match' | 'lobby' = '
   return MatchSessionSchema.parse({
     id: 'sess_skip',
     tournamentId: tournament.id,
-    matchId: 'match_a',
+    matchId: 'k7m2p9x4',
     tournamentRevision: tournament.revision,
     matchName: 'Skip Cup',
     matchKind,
@@ -90,7 +89,7 @@ function playingSession(tournament: Tournament, matchKind: 'match' | 'lobby' = '
     status: 'active',
     phase: 'playing',
     bestOf: 3,
-    currentSlotLabel: 'NM1',
+    currentSlotLabel: 'NM',
     currentBeatmapId: 101,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -107,7 +106,7 @@ describe('skipping a beatmap score', () => {
 
       const next = await manager.skipScore({
         sessionId: 'sess_skip',
-        slotLabel: 'NM1',
+        slotLabel: 'NM',
         winner: 'team_one',
       });
 
@@ -133,10 +132,10 @@ describe('skipping a beatmap score', () => {
       store.saveTournament(tournament);
       store.saveSession(playingSession(tournament));
 
-      await manager.skipScore({ sessionId: 'sess_skip', slotLabel: 'NM1', winner: 'team_two' });
+      await manager.skipScore({ sessionId: 'sess_skip', slotLabel: 'NM', winner: 'team_two' });
       const next = await manager.skipScore({
         sessionId: 'sess_skip',
-        slotLabel: 'NM1',
+        slotLabel: 'NM',
         winner: 'team_two',
       });
 
@@ -155,14 +154,15 @@ describe('skipping a beatmap score', () => {
       const tournament = fixture();
       const stage = tournament.stages[0]!;
       stage.slots.push(
-        MappoolSlotSchema.parse({ id: 'nm2', label: 'NM2', category: 'NM', beatmapId: 102 }),
-        MappoolSlotSchema.parse({ id: 'tb', label: 'TB', category: 'TB', beatmapId: 103 }),
+        MappoolSlotSchema.parse({ category: 'NM', beatmapId: 102, freemod: false }),
+        MappoolSlotSchema.parse({ category: 'TB', beatmapId: 103, freemod: false }),
       );
       store.saveTournament(tournament);
       const first = playingSession(tournament);
       const sessionId = first.id;
       store.saveSession({
         ...first,
+        currentSlotLabel: 'NM1',
         cursor: 1,
         firstTeamsSet: true,
         queue: (['team_one', 'team_two'] as const).map((side, i) => ({
@@ -269,7 +269,7 @@ describe('skipping a beatmap score', () => {
               id: 'a1',
               kind: 'pick',
               teamId: String(tournament.teams[0]!.id),
-              slotLabel: 'NM1',
+              slotLabel: 'NM',
               beatmapId: 101,
               byUserId: null,
               at: '2026-01-01T00:01:00.000Z',
@@ -279,7 +279,7 @@ describe('skipping a beatmap score', () => {
         }),
       );
 
-      await manager.skipScore({ sessionId: 'sess_skip', slotLabel: 'NM1', winner: 'team_one' });
+      await manager.skipScore({ sessionId: 'sess_skip', slotLabel: 'NM', winner: 'team_one' });
       const undone = await manager.undo('sess_skip');
 
       expect(undone.wins).toEqual({ team_one: 0, team_two: 0 });
@@ -322,7 +322,7 @@ describe('automatic score races', () => {
       roomId: '900',
       firstTeamsSet: true,
       actions: [{
-        id: 'a1', kind: 'pick' as const, teamId: '0', slotLabel: 'NM1',
+        id: 'a1', kind: 'pick' as const, teamId: '0', slotLabel: 'NM',
         beatmapId: 101, byUserId: null, at: '2026-01-01T00:01:00.000Z',
       }],
       cursor: 1,
@@ -356,7 +356,7 @@ describe('automatic score races', () => {
         resolve([PlayerScoreSchema.parse({ userId: 1, username: 'R', score: 200 })]);
         await pending;
       },
-      skip: () => manager.skipScore({ sessionId: session.id, slotLabel: 'NM1', winner: 'team_one' }),
+      skip: () => manager.skipScore({ sessionId: session.id, slotLabel: 'NM', winner: 'team_one' }),
       current: () => store.getSession(session.id)!,
       close: () => { store.close(); rmSync(dir, { recursive: true, force: true }); },
     };
@@ -380,11 +380,11 @@ describe('automatic score races', () => {
     try {
       await game.manager.undo(game.session.id);
       await game.manager.applyAction({
-        sessionId: game.session.id, kind: 'pick', teamId: game.session.teamOneId, slotLabel: 'NM1',
+        sessionId: game.session.id, kind: 'pick', teamId: game.session.teamOneId, slotLabel: 'NM',
       });
       await game.release();
       expect(game.current().results).toHaveLength(0);
-      expect(game.current().currentSlotLabel).toBe('NM1');
+      expect(game.current().currentSlotLabel).toBe('NM');
       await game.skip();
       expect(game.current().wins.team_one).toBe(1);
     } finally {
@@ -411,7 +411,7 @@ describe('automatic score races', () => {
     const game = await pendingGame('referee_hub', true);
     try {
       await game.release();
-      await game.manager.selectBeatmap({ sessionId: game.session.id, slotLabel: 'NM1' });
+      await game.manager.selectBeatmap({ sessionId: game.session.id, slotLabel: 'NM' });
       await game.finish();
       expect(game.current().results).toHaveLength(1);
       await game.event('match_started');

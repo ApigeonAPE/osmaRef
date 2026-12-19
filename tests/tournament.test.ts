@@ -1,31 +1,41 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  BUILTIN_WIN_BY_RULE_ID,
+  MATCH_ID_PATTERN,
+  TOURNAMENT_DOCUMENT_TITLE,
+  TOURNAMENT_SCHEMA_VERSION,
+  TournamentDocumentSchema,
   TournamentSchema,
   buildRoomName,
   composeSlotLabel,
   createEmptyTournament,
+  createMatchId,
+  deriveBestOf,
   findSlotByLabel,
+  fromTournamentDocument,
   normalizeSlotLabel,
   parseTournament,
+  parseTournamentDocument,
   slotLabelSequence,
+  toTournamentDocument,
   validateTournamentReferences,
   type MappoolSlot,
 } from '@osmaref/contracts';
 
-function slot(overrides: Partial<MappoolSlot> & Pick<MappoolSlot, 'id' | 'label' | 'beatmapId'>): MappoolSlot {
+function stableSlot(overrides: Partial<MappoolSlot> & Pick<MappoolSlot, 'beatmapId'>): MappoolSlot {
   return {
     category: 'NM',
     beatmap: null,
     rulesetId: null,
     requiredMods: [],
-    allowedMods: [],
-    freestyle: false,
     freemod: false,
     ...overrides,
   };
 }
 
-function twoTeamMatch(id = 'm1') {
+function twoTeamMatch(id = 'k7m2p9x4') {
   return {
     id,
     type: 'match' as const,
@@ -39,413 +49,486 @@ function twoTeamMatch(id = 'm1') {
   };
 }
 
+function lobbyMatch(id = 'q4n8v2c5', teamIds = [0, 1]) {
+  return {
+    id,
+    type: 'lobby' as const,
+    groupId: null,
+    teamIds,
+    refereeIds: [],
+    scheduledAt: '2026-01-01T00:00:00.000Z',
+    result: { roomIds: [], activeRoomId: null, beatmaps: [] },
+    roomMode: 'head_to_head' as const,
+  };
+}
+
+describe('match ids', () => {
+  it('generates 8-character opaque match ids excluding l', () => {
+    const used = new Set<string>();
+    for (let i = 0; i < 200; i += 1) {
+      const id = createMatchId(used);
+      expect(id).toMatch(MATCH_ID_PATTERN);
+      expect(id).not.toContain('l');
+      used.add(id);
+    }
+    expect(used.size).toBe(200);
+  });
+});
+
 describe('room names', () => {
   it('uses the abbreviation and bracketed team names', () => {
     const tournament = createEmptyTournament('Test Cup');
     tournament.abbreviation = 'TC';
     tournament.teams = [
-      { id: 0, name: 'Alpha', captainUserId: null, members: [], seed: null },
-      { id: 1, name: 'Beta', captainUserId: null, members: [], seed: null },
+      { id: 0, name: 'Alpha', captainUserId: null, seed: null, members: [] },
+      { id: 1, name: 'Beta', captainUserId: null, seed: null, members: [] },
     ];
     const stage = tournament.stages[0]!;
-    const match = { ...twoTeamMatch('m1'), teamRedId: 0, teamBlueId: 1 };
-    expect(buildRoomName(tournament, stage, match)).toBe('TC: (Alpha) vs (Beta)');
+    expect(buildRoomName(tournament, stage, twoTeamMatch())).toBe('TC: (Alpha) vs (Beta)');
   });
 
   it('numbers lobby rooms within the stage', () => {
     const tournament = createEmptyTournament('Test Cup');
     tournament.abbreviation = 'TC';
     const stage = tournament.stages[0]!;
-    const lobby = (id: string) => ({
-      ...twoTeamMatch(id),
-      type: 'lobby' as const,
-      teamIds: [0, 1],
-    });
-    stage.matches = [lobby('l1'), twoTeamMatch('m1'), lobby('l2')];
+    stage.matches = [lobbyMatch('a1b2c3d4'), twoTeamMatch('b2c3d4e5'), lobbyMatch('c3d4e5f6')];
     expect(buildRoomName(tournament, stage, stage.matches[2]!)).toBe('TC: (Lobby) vs (#3)');
   });
 });
 
-describe('tournament schema', () => {
+describe('tournament schema v10', () => {
   it('accepts a freshly created tournament', () => {
     const tournament = createEmptyTournament('Test Cup');
     const parsed = TournamentSchema.safeParse(tournament);
-    if (!parsed.success) {
-      throw new Error(JSON.stringify(parsed.error.issues, null, 2));
-    }
     expect(parsed.success).toBe(true);
+    if (!parsed.success) throw new Error(JSON.stringify(parsed.error.issues, null, 2));
+    expect(parsed.data.version).toBe(TOURNAMENT_SCHEMA_VERSION);
+    expect(parsed.data.sync).toEqual({ status: 'local' });
     expect(parsed.data.platform).toBe('stable');
-    expect(parsed.data.stages[0]?.flow.phases.map((phase) => phase.action)).toEqual([
-      'ban',
-      'pick',
-    ]);
-    expect(parsed.data.stages[0]?.flow.phases[1]?.countPerTeam).toBe(4);
-    expect(parsed.data.teams[0]).not.toHaveProperty('color');
-    expect(parsed.data.teams.map((team) => team.id)).toEqual([0, 1]);
-    expect(parsed.data.mode).toBe('osu');
-    expect(parsed.data.teamSize).toBe(4);
+    expect(parsed.data.stages[0]?.flow?.phases.map((p) => p.action)).toEqual(['ban', 'pick']);
+    expect(parsed.data.stages[0]?.flow?.phases[1]?.countPerTeam).toBe(4);
+    expect(deriveBestOf(parsed.data.stages[0]!.flow)).toBe(9);
   });
 
-  it('rejects duplicate slot labels in one stage', () => {
-    const tournament = createEmptyTournament('Test Cup');
+  it('round-trips through portable TournamentDocument and strips local fields', () => {
+    const tournament = createEmptyTournament('Portable Cup');
     tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: 'NM1', beatmapId: 1 }),
-      slot({ id: 's2', label: 'nm1', beatmapId: 2 }),
+      stableSlot({
+        beatmapId: 12345,
+        category: 'NM',
+        beatmap: {
+          title: 'Track',
+          artist: 'Artist',
+          mapper: 'Mapper',
+          difficultyName: 'Insane',
+          beatmapsetId: 99,
+          coverUrl: 'osmaref-cover://cover/abc/12345.jpg',
+        },
+      }),
     ];
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
+    const doc = toTournamentDocument(tournament, []);
+    expect(doc.title).toBe(TOURNAMENT_DOCUMENT_TITLE);
+    expect(doc.version).toBe(10);
+    expect(doc).not.toHaveProperty('id');
+    expect(doc).not.toHaveProperty('revision');
+    expect(doc).not.toHaveProperty('createdAt');
+    expect(doc).not.toHaveProperty('updatedAt');
+    expect(doc.stages[0]?.slots[0]?.beatmap?.coverUrl).toBeUndefined();
+
+    const restored = fromTournamentDocument(doc, { id: 'ab12cd' });
+    expect(restored.id).toBe('ab12cd');
+    expect(restored.version).toBe(10);
+    expect(restored.stages[0]?.slots[0]?.beatmap?.title).toBe('Track');
   });
 
-  it('rejects freestyle slots that also declare allowed mods', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: 'FM1', category: 'FM', beatmapId: 1, allowedMods: ['HD'], freestyle: true }),
-    ];
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('rejects the same beatmap twice in one stage', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: 'NM1', beatmapId: 42 }),
-      slot({ id: 's2', label: 'NM2', beatmapId: 42 }),
-    ];
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('accepts a category without matching required mods', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: 'HD1', category: 'HD', beatmapId: 1 }),
-    ];
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-
-  it('accepts arbitrary category codes such as mania RC/LN/SV', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: 'RC1', category: 'RC', beatmapId: 1 }),
-      slot({ id: 's2', label: 'LN1', category: 'LN', beatmapId: 2 }),
-      slot({ id: 's3', label: 'SV1', category: 'SV', beatmapId: 3 }),
-    ];
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-
-  it('reports dangling team and group references with a path', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    const stage = tournament.stages[0]!;
-    stage.matches.push({
-      ...twoTeamMatch(),
-      groupId: 'missing_group',
-      teamBlueId: 99,
-    });
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/unknown group/);
-    expect(messages).toMatch(/unknown team 99/);
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('requires an odd bestOf on a stage', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.bestOf = 8;
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('requires a UTC timestamp on every match', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.matches.push({
-      ...twoTeamMatch(),
-      scheduledAt: '2026-01-01T08:00:00+08:00',
-    });
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('requires at least one team in a lobby fixture', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.matches.push({
-      ...twoTeamMatch(),
-      type: 'lobby',
-      teamIds: [],
-      roomMode: 'head_to_head',
-    });
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('accepts a lobby fixture with one or two teams', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.matches.push({
-      ...twoTeamMatch(),
-      type: 'lobby',
-      teamIds: [0],
-      roomMode: 'head_to_head',
-    });
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-    tournament.stages[0]!.matches[0] = {
-      ...twoTeamMatch(),
-      type: 'lobby',
-      teamIds: [0, 1],
-      roomMode: 'head_to_head',
-    };
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-
-  it('accepts a lobby fixture with three or more teams', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.teams.push({ id: 2, name: 'Team 3', captainUserId: null, members: [], seed: null });
-    tournament.stages[0]!.matches.push({
-      ...twoTeamMatch(),
-      type: 'lobby',
-      teamIds: [0, 1, 2],
-      roomMode: 'head_to_head',
-    });
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-
-  it('normalises slot labels for lookup', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: 'DT2', category: 'DT', beatmapId: 42, requiredMods: ['DT'] }),
-    ];
-    const stage = tournament.stages[0]!;
-    expect(normalizeSlotLabel(' dt2 ')).toBe('DT2');
-    expect(findSlotByLabel(stage, 'dt2')?.beatmapId).toBe(42);
-  });
-});
-
-describe('platform room options', () => {
-  it('rejects tag team modes on lazer', () => {
-    const tournament = createEmptyTournament('Lazer Cup');
-    tournament.platform = 'lazer';
-    tournament.stages[0]!.matches.push({
-      ...twoTeamMatch(),
-      roomMode: 'tag_coop',
-    });
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/not available on the lazer platform/);
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('ignores the room win condition on lazer', () => {
-    const tournament = createEmptyTournament('Lazer Cup');
-    tournament.platform = 'lazer';
-    tournament.stages[0]!.winCondition = 'score_v2';
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-    tournament.stages[0]!.winCondition = 'combo';
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-    tournament.stages[0]!.winCondition = 'accuracy';
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-
-  it('defaults a missing room win condition to Score', () => {
-    const tournament = createEmptyTournament('Lazer Cup');
-    tournament.platform = 'lazer';
-    const raw = JSON.parse(JSON.stringify(tournament)) as {
-      stages: { winCondition?: string }[];
-    };
-    delete raw.stages[0]!.winCondition;
-    const parsed = TournamentSchema.safeParse(raw);
-    expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    expect(parsed.data.stages[0]?.winCondition).toBe('score');
-  });
-
-  it('rejects documents from older schema versions', () => {
-    const tournament = createEmptyTournament('Lazer Cup');
-    expect(parseTournament({ ...tournament, schemaVersion: 6 }).success).toBe(false);
-  });
-
-  it('accepts all room options on stable', () => {
-    const tournament = createEmptyTournament('Stable Cup');
-    tournament.stages[0]!.winCondition = 'combo';
-    tournament.stages[0]!.matches.push({
-      ...twoTeamMatch(),
-      roomMode: 'tag_team_versus',
-    });
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-});
-
-describe('teams, groups and captains', () => {
-  it('requires the captain to belong to the roster', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.teams[0]!.captainUserId = 5;
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/not a member/);
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
-  });
-
-  it('accepts a captain from the roster and a numeric seed', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.teams[0] = {
-      id: 0,
-      name: 'Alpha',
-      captainUserId: 5,
-      members: [{ userId: 5, username: 'captain' }],
-      seed: 1,
-    };
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-
-  it('rejects duplicate team ids', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.teams[1] = { ...tournament.teams[1]!, id: 0 };
-    expect(validateTournamentReferences(tournament).length).toBeGreaterThan(0);
-  });
-
-  it('assigns a team to at most one group per stage', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    const stage = tournament.stages[0]!;
-    stage.type = 'group';
-    stage.groups = [
-      { id: 'g1', name: 'A', teamIds: [0] },
-      { id: 'g2', name: 'B', teamIds: [0] },
-    ];
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/multiple groups/);
-  });
-
-  it('rejects a match whose teams are outside its group', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    const stage = tournament.stages[0]!;
-    stage.type = 'group';
-    stage.groups = [{ id: 'g1', name: 'A', teamIds: [0] }];
-    stage.matches.push({
-      ...twoTeamMatch(),
-      groupId: 'g1',
-    });
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/outside group/);
-  });
-});
-
-describe('legacy documents', () => {
-  it('does not migrate any pre-v7 tournament', () => {
-    for (const schemaVersion of [1, 2, 3, 4, 5, 6]) {
-      const legacy = {
-        schemaVersion,
-        id: 'legacy',
-        name: 'Legacy Cup',
-        abbreviation: 'LC',
-        rounds: [],
-      };
-      expect(parseTournament(legacy).success).toBe(false);
+  it('validates the full example JSON files in examples/', () => {
+    for (const file of ['examples/tournament.sample.json', 'examples/tournament.from-bracket.json']) {
+      const raw = JSON.parse(readFileSync(resolve(process.cwd(), file), 'utf8')) as unknown;
+      const parsed = parseTournamentDocument(raw);
+      if (!parsed.success) {
+        throw new Error(`${file} failed validation:\n${JSON.stringify(parsed.error.issues, null, 2)}`);
+      }
+      expect(parsed.success).toBe(true);
     }
   });
-});
 
-describe('tournament abbreviations', () => {
-  it('stores the abbreviation in uppercase', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    const parsed = TournamentSchema.safeParse({ ...tournament, abbreviation: 'ab12' });
+  it('validates the full spec §12 JSON document with tracing, access, external, lobby and webhooks', () => {
+    const specDoc = {
+      title: 'osmaRef tournament',
+      version: 10,
+      name: 'osmaRef Invitational',
+      abbreviation: 'OI',
+      platform: 'stable',
+      mode: 'osu',
+      teamSize: 4,
+      sync: { status: 'tracing', remote: { provider: 'mayumi', id: 'OI26' } },
+      access: { owner: 9001, admins: [9002], referees: [9001, 9002, 9003] },
+      teams: [
+        {
+          id: 0,
+          name: 'Aster',
+          captainUserId: 1001,
+          seed: 1,
+          members: [
+            { userId: 1001, username: 'Aster' },
+            { userId: 1002, username: 'Birch' },
+          ],
+        },
+        {
+          id: 1,
+          name: 'Cedar',
+          captainUserId: 1003,
+          seed: 2,
+          members: [
+            { userId: 1003, username: 'Cedar' },
+            { userId: 1004, username: 'Dahlia' },
+          ],
+        },
+      ],
+      stages: [
+        {
+          name: 'Group Stage',
+          type: 'group',
+          winCondition: 'score_v2',
+          groups: [{ id: 0, name: 'Group A', teamIds: [0, 1] }],
+          slots: [
+            {
+              category: 'NM',
+              beatmapId: 1010101,
+              beatmap: {
+                title: 'Sample Track',
+                artist: 'Sample Artist',
+                mapper: 'Sample Mapper',
+                difficultyName: 'Insane',
+                beatmapsetId: 500001,
+              },
+            },
+            { category: 'HD', beatmapId: 1010102, requiredMods: ['HD'] },
+            { category: 'FM', beatmapId: 1010104, freemod: true },
+            { category: 'TB', beatmapId: 1010103 },
+          ],
+          flow: {
+            phases: [
+              { action: 'ban', countPerTeam: 1, order: 'abab' },
+              { action: 'pick', countPerTeam: 4, order: 'abab' },
+            ],
+            triggers: [
+              {
+                subject: 'red',
+                threshold: 4,
+                repeatEvery: 0,
+                grantTo: 'opponent',
+                action: 'protect',
+                count: 1,
+              },
+            ],
+          },
+          matches: [
+            {
+              id: 'k7m2p9x4',
+              type: 'match',
+              groupId: 0,
+              teamRedId: 0,
+              teamBlueId: 1,
+              roomMode: 'team_versus',
+              refereeIds: [9001],
+              scheduledAt: '2026-12-01T12:00:00.000Z',
+              result: {
+                scoreRed: 5,
+                scoreBlue: 3,
+                roomIds: [116000001],
+                activeRoomId: 116000001,
+                beatmaps: [
+                  {
+                    slotLabel: 'NM1',
+                    beatmapId: 1010101,
+                    winner: 'red',
+                    scores: [{ userId: 1001, username: 'Aster', score: 820000, passed: true }],
+                  },
+                ],
+              },
+              external: {
+                provider: 'mayumi',
+                stageName: 'Group Stage',
+                matchId: '8f14e45f-eaab-4c11-9d2a-1234567890ab',
+                lobbyName: null,
+                matchUrls: ['https://osu.ppy.sh/community/matches/116000001'],
+              },
+            },
+            {
+              id: 'q4n8v2c5',
+              type: 'lobby',
+              teamIds: [0, 1],
+              roomMode: 'head_to_head',
+              refereeIds: [],
+              scheduledAt: '2026-12-02T12:00:00.000Z',
+              result: { roomIds: [], activeRoomId: null, beatmaps: [] },
+            },
+          ],
+        },
+      ],
+      automation: { beatmap_completed: [{ type: 'result' }] },
+      webhooks: [
+        {
+          kind: 'discord',
+          name: 'Results',
+          url: 'https://discord.com/api/webhooks/000000000000000000/example-token',
+          triggers: ['beatmap_completed', 'match_finished'],
+        },
+      ],
+      winByRules: [],
+    };
+    const parsed = TournamentDocumentSchema.safeParse(specDoc);
+    if (!parsed.success) throw new Error(JSON.stringify(parsed.error.issues, null, 2));
     expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    expect(parsed.data.abbreviation).toBe('AB12');
+    expect(parsed.data.webhooks[0]?.url).toContain('example-token');
   });
 
-  it('rejects abbreviations longer than 10 characters', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    expect(
-      TournamentSchema.safeParse({ ...tournament, abbreviation: 'ABCDEFGHIJK' }).success,
-    ).toBe(false);
-    expect(
-      TournamentSchema.safeParse({ ...tournament, abbreviation: 'ABCDEFGHIJ' }).success,
-    ).toBe(true);
-  });
-
-  it('creates new tournaments with a short uppercase abbreviation', () => {
-    const tournament = createEmptyTournament('a rather long tournament name');
-    expect(tournament.abbreviation).toBe('A RATHER L');
-    expect(tournament.abbreviation.length).toBeLessThanOrEqual(10);
+  it('rejects documents from older versions (v7)', () => {
+    const legacy = { ...createEmptyTournament('Legacy'), schemaVersion: 7 };
+    expect(parseTournamentDocument(legacy).success).toBe(false);
+    expect(parseTournament({ ...createEmptyTournament('Old'), version: 7 }).success).toBe(false);
   });
 });
 
-describe('match flow phases', () => {
-  it('requires a pick phase and rejects empty flows', () => {
-    const tournament = createEmptyTournament('Phase Cup');
-    tournament.stages[0]!.flow.phases = [
+describe('cross-field validation rules (§11)', () => {
+  it('1. enforces unique team ids, member userIds, and captain membership', () => {
+    const t = createEmptyTournament('Teams');
+    t.teams = [
+      { id: 0, name: 'A', captainUserId: 99, seed: null, members: [{ userId: 1, username: 'a' }] },
+      { id: 0, name: 'B', captainUserId: null, seed: null, members: [{ userId: 2, username: 'b' }, { userId: 2, username: 'b2' }] },
+    ];
+    const messages = validateTournamentReferences(t).map((i) => i.message).join('\n');
+    expect(messages).toMatch(/duplicate team id/);
+    expect(messages).toMatch(/appears twice/);
+    expect(messages).toMatch(/not a member/);
+  });
+
+  it('2. forbids groups on knockout stages and requires match.groupId === null', () => {
+    const t = createEmptyTournament('KO');
+    (t.stages[0] as Record<string, unknown>)['groups'] = [{ id: 0, name: 'G', teamIds: [0] }];
+    t.stages[0]!.matches = [{ ...twoTeamMatch(), groupId: 0 }];
+    const messages = validateTournamentReferences(t).map((i) => i.message).join('\n');
+    expect(messages).toMatch(/knockout stages cannot define groups/);
+    expect(messages).toMatch(/must have groupId null/);
+    expect(TournamentSchema.safeParse(t).success).toBe(false);
+  });
+
+  it('3. enforces group id uniqueness and team assignment uniqueness in group stages', () => {
+    const t = createEmptyTournament('Group');
+    t.stages[0] = {
+      ...t.stages[0]!,
+      type: 'group',
+      groups: [
+        { id: 0, name: 'A', teamIds: [0, 0] },
+        { id: 0, name: 'B', teamIds: [0, 99] },
+      ],
+    };
+    const messages = validateTournamentReferences(t).map((i) => i.message).join('\n');
+    expect(messages).toMatch(/duplicate group id 0/);
+    expect(messages).toMatch(/appears twice in group/);
+    expect(messages).toMatch(/multiple groups/);
+    expect(messages).toMatch(/unknown team 99/);
+  });
+
+  it('4. enforces unique beatmapId and platform-specific slot mod fields', () => {
+    const stable = createEmptyTournament('Stable');
+    stable.stages[0]!.slots = [
+      stableSlot({ beatmapId: 42 }),
+      { category: 'HD', beatmapId: 42, beatmap: null, rulesetId: null, requiredMods: [], allowedMods: ['HD'], freestyle: true },
+    ];
+    const stableMsgs = validateTournamentReferences(stable).map((i) => i.message).join('\n');
+    expect(stableMsgs).toMatch(/appears twice/);
+    expect(stableMsgs).toMatch(/allowedMods is not allowed on the stable platform/);
+    expect(stableMsgs).toMatch(/freestyle is not allowed on the stable platform/);
+
+    const lazer = createEmptyTournament('Lazer');
+    lazer.platform = 'lazer';
+    delete lazer.stages[0]!.winCondition;
+    lazer.stages[0]!.slots = [
+      { category: 'FM', beatmapId: 1, beatmap: null, rulesetId: null, requiredMods: [], freemod: true, allowedMods: ['HD'], freestyle: true },
+    ];
+    const lazerMsgs = validateTournamentReferences(lazer).map((i) => i.message).join('\n');
+    expect(lazerMsgs).toMatch(/freemod is not allowed on the lazer platform/);
+    expect(lazerMsgs).toMatch(/freestyle slots cannot also declare allowed mods/);
+  });
+
+  it('4b. rejects osmaref-cover paths in portable documents', () => {
+    const t = createEmptyTournament('Cover');
+    t.stages[0]!.slots = [
+      stableSlot({
+        beatmapId: 10,
+        beatmap: {
+          title: 'Song',
+          artist: 'Art',
+          mapper: 'Map',
+          difficultyName: 'Diff',
+          beatmapsetId: 1,
+          coverUrl: 'osmaref-cover://cover/abc/10.jpg',
+        },
+      }),
+    ];
+    const docRaw = {
+      title: TOURNAMENT_DOCUMENT_TITLE,
+      version: TOURNAMENT_SCHEMA_VERSION,
+      name: t.name,
+      abbreviation: t.abbreviation,
+      platform: t.platform,
+      mode: t.mode,
+      teamSize: t.teamSize,
+      sync: t.sync,
+      teams: t.teams,
+      stages: t.stages,
+      webhooks: [],
+      winByRules: [],
+    };
+    expect(parseTournamentDocument(docRaw).success).toBe(false);
+  });
+
+  it('5. forbids winCondition on lazer stages', () => {
+    const t = createEmptyTournament('LazerWC');
+    t.platform = 'lazer';
+    t.stages[0]!.winCondition = 'score_v2';
+    expect(TournamentSchema.safeParse(t).success).toBe(false);
+    delete t.stages[0]!.winCondition;
+    expect(TournamentSchema.safeParse(t).success).toBe(true);
+  });
+
+  it('6 & 7. restricts flow === null to pure lobby stages and validates pick sum & trigger threshold', () => {
+    const lobbyStage = createEmptyTournament('LobbyStage');
+    lobbyStage.stages[0]!.flow = null;
+    lobbyStage.stages[0]!.matches = [lobbyMatch()];
+    expect(TournamentSchema.safeParse(lobbyStage).success).toBe(true);
+
+    lobbyStage.stages[0]!.matches = [twoTeamMatch()];
+    expect(TournamentSchema.safeParse(lobbyStage).success).toBe(false);
+
+    const overflow = createEmptyTournament('Overflow');
+    overflow.stages[0]!.flow = {
+      phases: [{ action: 'pick', countPerTeam: 10, order: 'abab' }, { action: 'pick', countPerTeam: 6, order: 'abab' }],
+      triggers: [],
+    };
+    expect(TournamentSchema.safeParse(overflow).success).toBe(false);
+
+    const badThreshold = createEmptyTournament('Threshold');
+    badThreshold.stages[0]!.flow = {
+      phases: [{ action: 'pick', countPerTeam: 2, order: 'abab' }],
+      triggers: [{ subject: 'red', threshold: 6, repeatEvery: 0, grantTo: 'opponent', action: 'ban', count: 1 }],
+    };
+    expect(TournamentSchema.safeParse(badThreshold).success).toBe(false);
+  });
+
+  it('8, 9, 10. enforces unique match ids, valid team modes, unique refs, valid group membership', () => {
+    const t = createEmptyTournament('Matches');
+    t.teams.push({ id: 2, name: 'Team 3', captainUserId: null, seed: null, members: [] });
+    t.stages[0] = {
+      ...t.stages[0]!,
+      type: 'group',
+      groups: [{ id: 0, name: 'Group A', teamIds: [0, 1] }],
+      matches: [
+        { ...twoTeamMatch('a1b2c3d4'), groupId: 0, teamRedId: 0, teamBlueId: 2, refereeIds: [1, 1] },
+        { ...twoTeamMatch('a1b2c3d4'), groupId: null, teamRedId: 0, teamBlueId: 0 },
+      ],
+    };
+    const messages = validateTournamentReferences(t).map((i) => i.message).join('\n');
+    expect(messages).toMatch(/duplicate match id/);
+    expect(messages).toMatch(/duplicate referee userId 1/);
+    expect(messages).toMatch(/outside group/);
+    expect(messages).toMatch(/more than once/);
+
+    t.platform = 'lazer';
+    delete t.stages[0]!.winCondition;
+    t.stages[0]!.matches = [{ ...twoTeamMatch(), roomMode: 'tag_team_versus' }];
+    expect(TournamentSchema.safeParse(t).success).toBe(false);
+  });
+
+  it('11 & 12. validates activeRoomId in roomIds, forbids lobby scores/winner, forbids score userId === 0', () => {
+    const badActive = createEmptyTournament('ActiveRoom');
+    badActive.stages[0]!.matches = [
       {
-        id: 'ban',
-        action: 'ban',
-        countPerTeam: 1,
-        phaseOrder: 'abab',
+        ...twoTeamMatch(),
+        result: { scoreRed: 1, scoreBlue: 0, roomIds: [100], activeRoomId: 200, beatmaps: [] },
       },
     ];
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/needs a pick phase/);
-    tournament.stages[0]!.flow.phases = [];
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
+    expect(TournamentSchema.safeParse(badActive).success).toBe(false);
+
+    const badZeroUser = createEmptyTournament('ZeroUser');
+    badZeroUser.stages[0]!.matches = [
+      {
+        ...twoTeamMatch(),
+        result: {
+          scoreRed: 1,
+          scoreBlue: 0,
+          roomIds: [],
+          activeRoomId: null,
+          beatmaps: [{ slotLabel: 'NM1', beatmapId: 1, winner: 'red', scores: [{ userId: 0, username: 'x', score: 100, passed: true }] }],
+        },
+      },
+    ];
+    expect(TournamentSchema.safeParse(badZeroUser).success).toBe(false);
+
+    const badLobby = createEmptyTournament('BadLobby');
+    badLobby.stages[0]!.matches = [
+      { ...lobbyMatch(), result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] } } as unknown as typeof badLobby.stages[0]['matches'][0],
+    ];
+    expect(TournamentSchema.safeParse(badLobby).success).toBe(false);
   });
 
-  it('accepts AABB ban phases', () => {
-    const tournament = createEmptyTournament('Phase Cup');
-    tournament.stages[0]!.flow.phases[0]!.phaseOrder = 'aabb';
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
+  it('13. enforces sync status and remote provider pairing', () => {
+    const tracingNoRemote = createEmptyTournament('S1');
+    tracingNoRemote.sync = { status: 'tracing' };
+    expect(TournamentSchema.safeParse(tracingNoRemote).success).toBe(false);
+
+    const tracingWrongProvider = createEmptyTournament('S2');
+    tracingWrongProvider.sync = { status: 'tracing', remote: { provider: 'osmaref', id: 'x' } };
+    expect(TournamentSchema.safeParse(tracingWrongProvider).success).toBe(false);
+
+    const syncWrongProvider = createEmptyTournament('S3');
+    syncWrongProvider.sync = { status: 'sync', remote: { provider: 'mayumi', id: 'x' } };
+    expect(TournamentSchema.safeParse(syncWrongProvider).success).toBe(false);
+
+    const localWithMayumi = createEmptyTournament('S4');
+    localWithMayumi.sync = { status: 'local', remote: { provider: 'mayumi', id: 'OI26' } };
+    expect(TournamentSchema.safeParse(localWithMayumi).success).toBe(true);
+  });
+
+  it('14. validates winByRules uniqueness, built-in conflict, and document reference completeness', () => {
+    const base = toTournamentDocument(createEmptyTournament('WinBy'));
+    base.stages[0]!.winByRuleId = 'custom:acc';
+    expect(parseTournamentDocument(base).success).toBe(false);
+
+    base.winByRules = [
+      { id: BUILTIN_WIN_BY_RULE_ID, name: 'Bad', scoreboard: true, source: 'export default () => null;' },
+    ];
+    expect(parseTournamentDocument(base).success).toBe(false);
+
+    base.winByRules = [
+      { id: 'custom:acc', name: 'Acc', scoreboard: true, source: 'export default () => null;' },
+    ];
+    expect(parseTournamentDocument(base).success).toBe(true);
+
+    base.winByRules.push({ id: 'custom:acc', name: 'Dup', scoreboard: true, source: 'export default () => null;' });
+    expect(parseTournamentDocument(base).success).toBe(false);
   });
 });
 
-describe('mappool slot labels', () => {
-  function withLabel(label: string) {
-    const tournament = createEmptyTournament('Label Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 'slot', label, beatmapId: 1 }),
-    ];
-    return TournamentSchema.safeParse(tournament).success;
-  }
-
-  it('accepts key-count labels such as 4K1', () => {
-    expect(withLabel('4K1')).toBe(true);
-    expect(withLabel('7K2')).toBe(true);
-  });
-
-  it('still rejects labels without a letter or with illegal characters', () => {
-    expect(withLabel('123')).toBe(false);
-    expect(withLabel('NM 1')).toBe(false);
-    expect(withLabel('A'.repeat(13))).toBe(false);
-  });
-
-  it('splits and composes sequence numbers', () => {
+describe('slot label helpers', () => {
+  it('derives labels, looks up slots and parses sequences', () => {
+    const stage = {
+      slots: [
+        stableSlot({ category: 'NM', beatmapId: 1 }),
+        stableSlot({ category: 'NM', beatmapId: 2 }),
+        stableSlot({ category: '4K', beatmapId: 3 }),
+        stableSlot({ category: 'TB', beatmapId: 4 }),
+      ],
+    };
+    expect(findSlotByLabel(stage, 'nm1')?.beatmapId).toBe(1);
+    expect(findSlotByLabel(stage, 'NM2')?.beatmapId).toBe(2);
+    expect(findSlotByLabel(stage, '4k')?.beatmapId).toBe(3);
+    expect(findSlotByLabel(stage, 'tb')?.beatmapId).toBe(4);
+    expect(normalizeSlotLabel(' hd 1 ')).toBe('HD 1');
     expect(slotLabelSequence('HB2')).toBe('2');
-    expect(slotLabelSequence('4K10')).toBe('10');
     expect(slotLabelSequence('TB')).toBe('');
-    expect(composeSlotLabel('HB', '2')).toBe('HB2');
-    expect(composeSlotLabel('4K', '10')).toBe('4K10');
-    expect(composeSlotLabel('TB', '3')).toBe('TB3');
-  });
-
-  it('accepts tiebreaker slots with a sequence number', () => {
-    const tournament = createEmptyTournament('Label Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: 'TB3', category: 'TB', beatmapId: 1 }),
-    ];
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).not.toMatch(/tiebreaker slots/);
-    expect(TournamentSchema.safeParse(tournament).success).toBe(true);
-  });
-
-  it('reports a blank slot created by the editor', () => {
-    const tournament = createEmptyTournament('Test Cup');
-    tournament.stages[0]!.slots = [
-      slot({ id: 's1', label: '', category: '', beatmapId: 0 }),
-    ];
-    const messages = validateTournamentReferences(tournament)
-      .map((issue) => issue.message)
-      .join('\n');
-    expect(messages).toMatch(/slot label is empty/);
-    expect(messages).toMatch(/slot category is empty/);
-    expect(messages).toMatch(/beatmap id must be a positive number/);
-    expect(TournamentSchema.safeParse(tournament).success).toBe(false);
+    expect(composeSlotLabel('NM', '3')).toBe('NM3');
   });
 });

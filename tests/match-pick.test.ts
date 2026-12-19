@@ -35,7 +35,7 @@ function makeLobby(
     teamIds: [0, 1],
     refereeIds,
     scheduledAt,
-    result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+    result: { roomIds: [], activeRoomId: null, beatmaps: [] },
     roomMode: 'head_to_head',
   };
 }

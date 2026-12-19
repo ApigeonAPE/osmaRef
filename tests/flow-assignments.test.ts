@@ -11,13 +11,11 @@ import {
 
 const at = '2026-01-01T00:00:00.000Z';
 
-function session(phaseOrder: 'abab' | 'aabb' | 'abba', repeatEvery = 0) {
+function session(order: 'abab' | 'aabb' | 'abba', repeatEvery = 0) {
   const flow: MatchFlow = {
-    id: 'flow',
-    name: 'Picks',
-    phases: [{ id: 'p', action: 'pick', countPerTeam: 2, phaseOrder }],
+    phases: [{ action: 'pick', countPerTeam: 2, order }],
     triggers: [{
-      id: 'b', subject: 'team_one', threshold: 1, action: 'ban',
+      subject: 'red', threshold: 1, action: 'ban',
       count: 2, repeatEvery, grantTo: 'opponent',
     }],
   };
@@ -43,7 +41,7 @@ function score(state: MatchSession, slotLabel: string, winner: TeamSide) {
 }
 
 function choose(state: MatchSession, teamId: string) {
-  return setFirstTeams(state, [{ stepId: 'p', teamId }]);
+  return setFirstTeams(state, [{ stepId: 'phase:0', teamId }]);
 }
 
 function order(state: MatchSession) {
@@ -89,7 +87,7 @@ describe('undo score triggers', () => {
     expect(otherWinner.queue).toEqual(initial.queue);
     const replay = score(otherWinner, 'NM2', 'team_one');
     expect(replay.queue.filter((item) => item.grantedByResultId === 'NM2')).toHaveLength(2);
-    expect(replay.triggerCounts).toEqual({ b: 1 });
+    expect(replay.triggerCounts).toEqual({ '0': 1 });
   });
 
   it('keeps grants when undoing a ban and removes only the latest repeat on score undo', () => {
@@ -98,10 +96,10 @@ describe('undo score triggers', () => {
     expect(undoLast(banned, at).queue).toEqual(first.queue);
     const ready = act(banned, 'NM3');
     const second = score(ready, 'NM4', 'team_one');
-    expect(second.triggerCounts).toEqual({ b: 2 });
+    expect(second.triggerCounts).toEqual({ '0': 2 });
     const undone = undoLast(second, at);
     expect(undone.queue).toEqual(ready.queue);
-    expect(undone.triggerCounts).toEqual({ b: 1 });
+    expect(undone.triggerCounts).toEqual({ '0': 1 });
     expect(score(undone, 'NM4', 'team_one').queue).toEqual(second.queue);
   });
 

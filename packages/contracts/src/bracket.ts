@@ -2,15 +2,13 @@ import { z } from 'zod';
 import { BUILTIN_WIN_BY_RULE_ID } from './winby';
 import {
   TournamentSchema,
-  assignSlotLabels,
   createEmptyTournament,
+  createMatchId,
   createTournamentId,
   emptyAutomationMessages,
   normalizeAbbreviation,
-  slugify,
   type FlowPhase,
   type MappoolSlot,
-  type Match,
   type MatchFlow,
   type Platform,
   type Stage,
@@ -23,26 +21,11 @@ import {
 /**
  * Import for osu! tournament client brackets (`bracket.json`).
  *
- * The bracket file is a snapshot of a whole tournament tree: many teams, a
- * pool per round and every scheduled match. osmaRef stores the same data as a
- * versioned tournament configuration, so this converter only maps what the
- * internal format can express:
- *
- * - teams and their rosters,
- * - rounds with a mappool and a pick/ban flow derived from `BestOf`/`BanCount`,
- * - matches with their round, teams and scheduled time.
- *
  * Historical match results (scores, pick/ban history, bracket progression and
- * seeding) have no field in the configuration. Scores are kept as a note on
- * the match; the rest is dropped because the client recomputes it while
- * refereeing.
+ * seeding) are mapped where the v10 tournament format supports them; bracket
+ * progression and pick/ban history are dropped.
  */
 
-/**
- * osu! tournament client bracket files are loosely typed: unfinished matches
- * have `null` team acronyms/scores, teams may omit a name, and pools can use
- * lower-case mod codes. Every optional field therefore accepts `null` too.
- */
 const BracketPlayerSchema = z
   .object({
     id: z.number().int().nullish(),
@@ -102,7 +85,6 @@ const BracketPickBanSchema = z
 const BracketMatchSchema = z
   .object({
     ID: z.number().int(),
-    /** `null` while the bracket has not decided who plays this match yet. */
     Team1Acronym: z.string().nullish(),
     Team1Score: z.number().nullish(),
     Team2Acronym: z.string().nullish(),
@@ -135,7 +117,6 @@ export const BracketSchema = z
 export type BracketDocument = z.infer<typeof BracketSchema>;
 type BracketRuleset = BracketDocument['Ruleset'];
 type BracketBeatmap = z.infer<typeof BracketBeatmapSchema>;
-type BracketMatch = z.infer<typeof BracketMatchSchema>;
 
 export interface BracketConversionOptions {
   /** Tournament name; defaults to "Imported bracket". */
@@ -165,10 +146,7 @@ const MODE_RULESET: Record<Exclude<TournamentMode, 'multi' | 'osu'>, RulesetId> 
 };
 
 /**
- * Converts an osu! tournament client bracket into an osmaRef tournament.
- *
- * Throws when the input is not a bracket or when the converted document would
- * not satisfy the tournament schema, so a broken import never reaches storage.
+ * Converts an osu! tournament client bracket into an osmaRef v10 tournament.
  */
 export function convertBracketToTournament(
   input: unknown,
@@ -188,8 +166,8 @@ export function convertBracketToTournament(
     normalizeAbbreviation(options.abbreviation ?? name) || 'BRK';
   tournament.mode = resolveTournamentMode(bracket.Ruleset, notes);
   tournament.teamSize = normalizeTeamSize(bracket.PlayersPerTeam, notes);
+  tournament.sync = { status: 'local' };
   tournament.revision = 1;
-  tournament.source = null;
 
   const teamLookup = new Map<string, number>();
   const teams: Team[] = [];
@@ -222,8 +200,8 @@ export function convertBracketToTournament(
       id,
       name: displayName.slice(0, 64),
       captainUserId: null,
-      members,
       seed: Number.isInteger(parsedSeed) && parsedSeed >= 0 ? parsedSeed : null,
+      members,
     });
     for (const alias of [raw.Acronym, raw.FlagName]) {
       const key = alias?.trim().toUpperCase();
@@ -231,39 +209,32 @@ export function convertBracketToTournament(
     }
   });
 
-  const usedStageIds = new Set<string>();
   const stages: Stage[] = [];
   const stageByMatchId = new Map<number, Stage>();
-  const stageStartTimes = new Map<string, number>();
+  const stageStartTimes = new Map<number, number>();
   (bracket.Rounds ?? []).forEach((raw, index) => {
     const stageName = ((raw.Name ?? '').trim() || `Stage ${index + 1}`).slice(0, 64);
-    const id = uniqueId(`stage_${slugify(stageName) || index + 1}`, usedStageIds);
     const bestOf = normalizeBestOf(raw.BestOf ?? undefined, stageName, notes);
     const bans = normalizeBans(raw.BanCount ?? undefined, stageName, notes);
     const stage: Stage = {
-      id,
       name: stageName,
-      order: index,
       type: 'knockout',
-      groups: [],
-      bestOf,
-      winCondition: tournament.platform === 'lazer' ? 'score' : 'score_v2',
+      ...(tournament.platform === 'stable' ? { winCondition: 'score_v2' as const } : {}),
       winByRuleId: BUILTIN_WIN_BY_RULE_ID,
-      slots: buildSlots(raw.Beatmaps ?? [], id, stageName, tournament.mode, tournament.platform, notes),
-      flow: buildFlow(id, stageName, bans, bestOf),
+      slots: buildSlots(raw.Beatmaps ?? [], stageName, tournament.mode, tournament.platform, notes),
+      flow: buildFlow(bans, bestOf),
       matches: [],
     };
     stages.push(stage);
 
     const start = raw.StartDate ? Date.parse(raw.StartDate) : Number.NaN;
-    if (Number.isFinite(start)) stageStartTimes.set(id, start);
+    if (Number.isFinite(start)) stageStartTimes.set(index, start);
     for (const matchId of raw.Matches ?? []) {
       if (!stageByMatchId.has(matchId)) stageByMatchId.set(matchId, stage);
     }
   });
 
   const usedMatchIds = new Set<string>();
-  /** Matches whose participants are still TBD (`null` acronyms). */
   const undecided: number[] = [];
   for (const raw of bracket.Matches) {
     const acronymOne = (raw.Team1Acronym ?? '').trim();
@@ -308,18 +279,17 @@ export function convertBracketToTournament(
       continue;
     }
 
-    const teamRed = teams.find((team) => team.id === teamOneId);
-    const teamBlue = teams.find((team) => team.id === teamTwoId);
-    if (!teamRed || !teamBlue) continue;
-
+    const matchId = createMatchId(usedMatchIds);
+    usedMatchIds.add(matchId);
     stage.matches.push({
-      id: uniqueId(`match_${raw.ID}`, usedMatchIds),
+      id: matchId,
       type: 'match',
       groupId: null,
       teamRedId: teamOneId,
       teamBlueId: teamTwoId,
       refereeIds: [],
       scheduledAt,
+      roomMode: 'team_versus',
       result: {
         scoreRed: Number.isInteger(raw.Team1Score) ? Math.max(0, raw.Team1Score!) : 0,
         scoreBlue: Number.isInteger(raw.Team2Score) ? Math.max(0, raw.Team2Score!) : 0,
@@ -327,8 +297,6 @@ export function convertBracketToTournament(
         activeRoomId: null,
         beatmaps: [],
       },
-      roomMode: 'team_versus',
-      notes: matchNote(raw).slice(0, 1000),
     });
   }
 
@@ -378,10 +346,10 @@ function normalizeTeamSize(value: number | null | undefined, notes: string[]): n
 
 function normalizeBestOf(value: number | undefined, stageName: string, notes: string[]): number {
   const raw = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 9;
-  let bestOf = Math.min(31, Math.max(1, raw));
+  let bestOf = Math.min(31, Math.max(3, raw));
   if (bestOf !== raw) {
     notes.push(
-      `Stage "${stageName}" has best-of ${raw}; ${bestOf} is used because the format allows 1–31.`,
+      `Stage "${stageName}" has best-of ${raw}; ${bestOf} is used because the format allows 3–31.`,
     );
   }
   if (bestOf % 2 === 0) {
@@ -396,7 +364,6 @@ function normalizeBestOf(value: number | undefined, stageName: string, notes: st
 
 function buildSlots(
   beatmaps: BracketBeatmap[],
-  stageId: string,
   stageName: string,
   mode: TournamentMode,
   platform: Platform,
@@ -427,8 +394,6 @@ function buildSlots(
 
     const slotRuleset = raw.BeatmapInfo?.Ruleset?.OnlineID;
     slots.push({
-      id: '',
-      label: '',
       category,
       beatmapId,
       beatmap: null,
@@ -442,13 +407,6 @@ function buildSlots(
     });
   }
 
-  // Labels come from categories: 1..n per category, a lone beatmap keeps the
-  // bare category (`TB`, not `TB1`). Ids follow the final label.
-  assignSlotLabels(slots);
-  const usedIds = new Set<string>();
-  for (const slot of slots) {
-    slot.id = uniqueId(`${stageId}_${slot.label.toLowerCase()}`, usedIds);
-  }
   return slots;
 }
 
@@ -463,60 +421,41 @@ function normalizeBans(banCount: number | undefined, stageName: string, notes: s
   return bans;
 }
 
-function buildFlow(
-  stageId: string,
-  stageName: string,
-  bans: number,
-  bestOf: number,
-): MatchFlow {
+function buildFlow(bans: number, bestOf: number): MatchFlow {
   const phases: FlowPhase[] = [];
   if (bans > 0) {
     phases.push({
-      id: `phase_ban_${stageId}`,
       action: 'ban',
       countPerTeam: bans,
-      phaseOrder: 'abab',
+      order: 'abab',
     });
   }
   phases.push({
-    id: `phase_pick_${stageId}`,
     action: 'pick',
-    countPerTeam: Math.max(1, Math.floor((bestOf - 1) / 2)),
-    phaseOrder: 'abab',
+    countPerTeam: Math.max(1, Math.min(15, Math.floor((bestOf - 1) / 2))),
+    order: 'abab',
   });
-  return { id: `flow_${stageId}`, name: `${stageName} flow`.slice(0, 64), phases, triggers: [] };
+  return { phases, triggers: [] };
 }
 
 function stageForDate(
   scheduledAt: string,
   stages: Stage[],
-  startTimes: Map<string, number>,
+  startTimes: Map<number, number>,
 ): Stage | undefined {
   const at = scheduledAt ? Date.parse(scheduledAt) : Number.NaN;
   if (!Number.isFinite(at)) return stages[0];
   let chosen: Stage | undefined;
   let chosenStart = Number.NEGATIVE_INFINITY;
-  for (const stage of stages) {
-    const start = startTimes.get(stage.id);
-    if (start === undefined || start > at) continue;
+  stages.forEach((stage, index) => {
+    const start = startTimes.get(index);
+    if (start === undefined || start > at) return;
     if (!chosen || start >= chosenStart) {
       chosen = stage;
       chosenStart = start;
     }
-  }
+  });
   return chosen ?? stages[0];
-}
-
-function matchNote(match: BracketMatch): string {
-  const parts = [`osu! bracket match #${match.ID}`];
-  const one = match.Team1Score;
-  const two = match.Team2Score;
-  if (typeof one === 'number' && typeof two === 'number' && (one > 0 || two > 0)) {
-    parts.push(`score ${one}-${two}`);
-  }
-  if (match.Completed) parts.push('completed');
-  parts.push(match.Losers ? 'losers bracket' : 'winners bracket');
-  return parts.join(', ');
 }
 
 function describeTeams(teamOne: string | null | undefined, teamTwo: string | null | undefined): string {
@@ -533,49 +472,21 @@ function lookupTeam(
   return key ? lookup.get(key) : undefined;
 }
 
-function modsForCategory(category: string, platform: Platform): {
-  requiredMods: string[];
-  allowedMods: string[];
-  freestyle: boolean;
-  freemod: boolean;
-} {
-  switch (category) {
-    case 'HD':
-      return { requiredMods: ['HD'], allowedMods: [], freestyle: false, freemod: false };
-    case 'HR':
-      return { requiredMods: ['HR'], allowedMods: [], freestyle: false, freemod: false };
-    case 'DT':
-      return { requiredMods: ['DT'], allowedMods: [], freestyle: false, freemod: false };
-    case 'FM':
-      return platform === 'stable'
-        ? { requiredMods: [], allowedMods: [], freestyle: false, freemod: true }
-        : { requiredMods: [], allowedMods: [], freestyle: true, freemod: false };
-    default:
-      return { requiredMods: [], allowedMods: [], freestyle: false, freemod: false };
+function modsForCategory(
+  category: string,
+  platform: Platform,
+): Pick<MappoolSlot, 'requiredMods' | 'allowedMods' | 'freestyle' | 'freemod'> {
+  const requiredMods =
+    category === 'HD' ? ['HD'] : category === 'HR' ? ['HR'] : category === 'DT' ? ['DT'] : [];
+  if (platform === 'stable') {
+    return { requiredMods, freemod: category === 'FM' };
   }
+  return { requiredMods, allowedMods: [], freestyle: category === 'FM' };
 }
 
-/**
- * Short pool code that can prefix a slot label.
- *
- * Key-count codes such as `4K`/`7K` are preserved: stripping the digit would
- * merge different key modes into one `K` pool.
- */
 function sanitizeCategory(raw: string): string {
   const cleaned = raw.replace(/[^A-Z0-9]/g, '').slice(0, 5);
   return /[A-Z]/.test(cleaned) ? cleaned : 'NM';
-}
-
-function uniqueId(base: string, used: Set<string>): string {
-  const safe = (base || 'item').slice(0, 120);
-  let candidate = safe;
-  let suffix = 2;
-  while (used.has(candidate)) {
-    candidate = `${safe}_${suffix}`;
-    suffix += 1;
-  }
-  used.add(candidate);
-  return candidate;
 }
 
 function formatIssues(error: z.ZodError): string {

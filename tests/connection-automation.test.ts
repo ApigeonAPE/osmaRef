@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   MatchSessionSchema,
   createEmptyTournament,
+  deriveBestOf,
   type DesktopEvent,
   type MatchSession,
   type Tournament,
@@ -153,20 +154,16 @@ describe('automatic messages in an IRC room', () => {
       const stage = tournament.stages[0]!;
       stage.slots = [
         {
-          id: 'slot',
-          label: 'NM1',
           category: 'NM',
           beatmapId: 111,
           beatmap: null,
           rulesetId: null,
           requiredMods: [],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
         },
       ];
       stage.matches.push({
-        id: 'm',
+        id: 'match001',
         type: 'match',
         groupId: null,
         teamRedId: 0,
@@ -183,7 +180,7 @@ describe('automatic messages in an IRC room', () => {
         {
           id: 's',
           tournamentId: tournament.id,
-          matchId: 'm',
+          matchId: 'match001',
           matchName: 'Alpha vs Beta',
           teamOneId: '0',
           teamTwoId: '1',
@@ -191,7 +188,7 @@ describe('automatic messages in an IRC room', () => {
           rulesetId: 0,
           matchType: 'team_versus',
           transport: 'irc',
-          bestOf: stage.bestOf,
+          bestOf: deriveBestOf(stage.flow),
           firstTeamsSet: true,
           now: '2026-01-01T00:00:00.000Z',
         },
@@ -217,11 +214,11 @@ describe('automatic messages in an IRC room', () => {
         sessionId: session.id,
         kind: 'ban',
         teamId: '0',
-        slotLabel: 'NM1',
+        slotLabel: 'NM',
       });
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      expect(send.mock.calls).toEqual([['#mp_123', 'NM1']]);
+      expect(send.mock.calls).toEqual([['#mp_123', 'NM']]);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -469,14 +466,10 @@ describe('automatic messages in an IRC room', () => {
       const stage = tournament.stages[0]!;
       stage.slots = [
         {
-          id: 'slot_nm1',
-          label: 'NM1',
           category: 'NM',
           beatmapId: 1111,
           rulesetId: 0,
           requiredMods: [],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
           beatmap: null,
         },
@@ -484,11 +477,11 @@ describe('automatic messages in an IRC room', () => {
       stage.matches = [
         {
           type: 'lobby',
-          id: 'match_lobby',
+          id: 'mobby001',
           groupId: null,
           refereeIds: [],
           scheduledAt: '2026-01-02T12:00:00.000Z',
-          result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+          result: { roomIds: [], activeRoomId: null, beatmaps: [] },
           teamIds: [0],
           roomMode: 'head_to_head',
         },
@@ -501,7 +494,7 @@ describe('automatic messages in an IRC room', () => {
       const session = MatchSessionSchema.parse({
         id: 'session-lobby',
         tournamentId: tournament.id,
-        matchId: 'match_lobby',
+        matchId: 'mobby001',
         tournamentRevision: tournament.revision,
         matchName: 'Lobby',
         matchKind: 'lobby',
@@ -532,16 +525,16 @@ describe('automatic messages in an IRC room', () => {
       internal.ircChat = { send };
       internal.channels.set(session.id, '#mp_123');
 
-      await manager.selectBeatmap({ sessionId: session.id, slotLabel: 'NM1' });
-      const selected = { ...session, currentSlotLabel: 'NM1', currentBeatmapId: 1111 };
+      await manager.selectBeatmap({ sessionId: session.id, slotLabel: 'NM' });
+      const selected = { ...session, currentSlotLabel: 'NM', currentBeatmapId: 1111 };
       internal.runAutomation(tournament, selected, 'beatmap_started');
       internal.runAutomation(tournament, selected, 'beatmap_completed');
       await new Promise((resolve) => setTimeout(resolve, 50));
 
-      expect(send).toHaveBeenCalledWith('#mp_123', 'NM1');
+      expect(send).toHaveBeenCalledWith('#mp_123', 'NM');
       // A single-team lobby has no opponent, so templates that reference the
       // blue side are dropped and the result has no team series line.
-      expect(send).toHaveBeenCalledWith('#mp_123', 'NM1 finished');
+      expect(send).toHaveBeenCalledWith('#mp_123', 'NM finished');
       expect(send.mock.calls.every(([, message]) => !message.includes('vs'))).toBe(true);
       expect(send.mock.calls.every(([, message]) => !message.includes('0 - 0'))).toBe(true);
     } finally {
@@ -580,78 +573,57 @@ describe('automatic messages in an IRC room', () => {
       const tournament = createEmptyTournament('Cup');
       const stage = tournament.stages[0]!;
       stage.flow = {
-        ...stage.flow,
         phases: [
-          { id: 'p-protect', action: 'protect', countPerTeam: 1, phaseOrder: 'abab' },
-          { id: 'p-ban', action: 'ban', countPerTeam: 1, phaseOrder: 'abab' },
-          { id: 'p-pick', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' },
+          { action: 'protect', countPerTeam: 1, order: 'abab' },
+          { action: 'ban', countPerTeam: 1, order: 'abab' },
+          { action: 'pick', countPerTeam: 1, order: 'abab' },
         ],
         triggers: [],
       };
       stage.slots = [
         {
-          id: 's1',
-          label: 'NM1',
           category: 'NM',
           beatmapId: 101,
           beatmap: null,
           rulesetId: null,
           requiredMods: [],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
         },
         {
-          id: 's2',
-          label: 'NM2',
           category: 'NM',
           beatmapId: 102,
           beatmap: null,
           rulesetId: null,
           requiredMods: [],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
         },
         {
-          id: 's3',
-          label: 'HD1',
           category: 'HD',
           beatmapId: 201,
           beatmap: null,
           rulesetId: null,
           requiredMods: ['HD'],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
         },
         {
-          id: 's4',
-          label: 'HR1',
           category: 'HR',
           beatmapId: 301,
           beatmap: null,
           rulesetId: null,
           requiredMods: ['HR'],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
         },
         {
-          id: 's5',
-          label: 'FM1',
           category: 'FM',
           beatmapId: 401,
           beatmap: null,
           rulesetId: 0,
           requiredMods: [],
-          allowedMods: [],
-          freestyle: false,
           freemod: true,
         },
       ];
       stage.matches.push({
-        id: 'm',
+        id: 'match002',
         type: 'match',
         groupId: null,
         teamRedId: 0,
@@ -667,7 +639,7 @@ describe('automatic messages in an IRC room', () => {
         {
           id: 's',
           tournamentId: tournament.id,
-          matchId: 'm',
+          matchId: 'match002',
           matchName: 'Alpha vs Beta',
           teamOneId: '0',
           teamTwoId: '1',
@@ -675,7 +647,7 @@ describe('automatic messages in an IRC room', () => {
           rulesetId: 0,
           matchType: 'team_versus',
           transport: 'irc',
-          bestOf: stage.bestOf,
+          bestOf: deriveBestOf(stage.flow),
           firstTeamsSet: true,
           now: '2026-01-01T00:00:00.000Z',
         },
@@ -691,11 +663,11 @@ describe('automatic messages in an IRC room', () => {
 
       await manager.applyAction({ sessionId: session.id, kind: 'protect', teamId: '0', slotLabel: 'NM1' });
       await manager.applyAction({ sessionId: session.id, kind: 'protect', teamId: '1', slotLabel: 'NM2' });
-      await manager.applyAction({ sessionId: session.id, kind: 'ban', teamId: '0', slotLabel: 'HD1' });
-      await manager.applyAction({ sessionId: session.id, kind: 'ban', teamId: '1', slotLabel: 'HR1' });
+      await manager.applyAction({ sessionId: session.id, kind: 'ban', teamId: '0', slotLabel: 'HD' });
+      await manager.applyAction({ sessionId: session.id, kind: 'ban', teamId: '1', slotLabel: 'HR' });
       expect(editBeatmap).not.toHaveBeenCalled();
 
-      await manager.applyAction({ sessionId: session.id, kind: 'pick', teamId: '0', slotLabel: 'FM1' });
+      await manager.applyAction({ sessionId: session.id, kind: 'pick', teamId: '0', slotLabel: 'FM' });
       expect(editBeatmap).toHaveBeenCalledTimes(1);
       expect(editBeatmap).toHaveBeenCalledWith('123', {
         beatmapId: 401,
@@ -771,48 +743,37 @@ describe('slot ruleset resolution (Keep mode)', () => {
       tournament.mode = 'multi';
       const stage = tournament.stages[0]!;
       stage.flow = {
-        ...stage.flow,
-        phases: [{ id: 'p-pick', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' }],
+        phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }],
         triggers: [],
       };
       stage.slots = [
         {
-          id: 's-mania',
-          label: 'NM1',
           category: 'NM',
           beatmapId: 501,
           beatmap: {
-            id: 501,
             title: 'Mania Map',
             artist: 'Artist',
             mapper: 'Mapper',
             difficultyName: '4K',
             mode: 'mania',
             beatmapsetId: 501,
-            beatmapUrl: 'https://osu.ppy.sh/b/501',
             coverUrl: 'https://assets.ppy.sh/501.jpg',
           },
           rulesetId: null,
           requiredMods: [],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
         },
         {
-          id: 's-taiko',
-          label: 'NM2',
           category: 'NM',
           beatmapId: 502,
           beatmap: null,
           rulesetId: null,
           requiredMods: [],
-          allowedMods: [],
-          freestyle: false,
           freemod: false,
         },
       ];
       stage.matches.push({
-        id: 'm1',
+        id: 'match003',
         type: 'match',
         groupId: null,
         teamRedId: 0,
@@ -828,7 +789,7 @@ describe('slot ruleset resolution (Keep mode)', () => {
         {
           id: 's1',
           tournamentId: tournament.id,
-          matchId: 'm1',
+          matchId: 'match003',
           matchName: 'Alpha vs Beta',
           teamOneId: '0',
           teamTwoId: '1',
@@ -836,7 +797,7 @@ describe('slot ruleset resolution (Keep mode)', () => {
           rulesetId: 0,
           matchType: 'team_versus',
           transport: 'irc',
-          bestOf: stage.bestOf,
+          bestOf: deriveBestOf(stage.flow),
           firstTeamsSet: true,
           now: '2026-01-01T00:00:00.000Z',
         },

@@ -1,4 +1,4 @@
-import type { BeatmapInfo, MappoolSlot, Platform } from '@osmaref/contracts';
+import type { BeatmapInfo, LabeledMappoolSlot, Platform } from '@osmaref/contracts';
 
 export interface RollReply {
   username: string;
@@ -21,10 +21,10 @@ export function parseRollReply(text: string, platform: Platform): RollReply | nu
 }
 
 /** Fisher–Yates shuffle; the random source is injectable so tests stay deterministic. */
-export function shuffleSlots(
-  slots: readonly MappoolSlot[],
+export function shuffleSlots<T>(
+  slots: readonly T[],
   random: () => number = Math.random,
-): MappoolSlot[] {
+): T[] {
   const shuffled = [...slots];
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const swap = Math.floor(random() * (index + 1));
@@ -40,7 +40,7 @@ export function shuffleSlots(
 /** One chat line per random-pool entry, numbered by its position in the shuffle. */
 export function formatRandomPickMessage(
   position: number,
-  slot: MappoolSlot,
+  slot: LabeledMappoolSlot,
   info?: BeatmapInfo | null,
 ): string {
   const title = info ? `${info.title} - ${info.artist}` : `Beatmap #${slot.beatmapId}`;

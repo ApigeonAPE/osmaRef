@@ -1,4 +1,5 @@
 import {
+  beatmapUrlFor,
   findSlotByLabel,
   findStageForMatch,
   findTeam,
@@ -97,8 +98,17 @@ function mappoolLink(
   for (const source of [session.configSnapshot, tournament]) {
     if (!source) continue;
     const stage = findStageForMatch(source, session.matchId);
-    const info = stage ? findSlotByLabel(stage, label)?.beatmap : undefined;
-    if (info && (info.title || info.artist)) return beatmapLink(info);
+    const slot = stage ? findSlotByLabel(stage, label) : undefined;
+    const info = slot?.beatmap;
+    if (slot && info && (info.title || info.artist)) {
+      return beatmapLink({
+        title: info.title,
+        artist: info.artist,
+        mapper: info.mapper,
+        difficultyName: info.difficultyName,
+        beatmapUrl: beatmapUrlFor(slot.beatmapId),
+      });
+    }
   }
   if (beatmapId === null) return label;
   return `[${label || `beatmap ${beatmapId}`} (${beatmapId})](https://osu.ppy.sh/b/${beatmapId})`;

@@ -1,4 +1,4 @@
-import type { BeatmapInfo, BeatmapLookupFailure, MappoolSlot, Platform } from '@osmaref/contracts';
+import type { BeatmapInfo, BeatmapLookupFailure, LabeledMappoolSlot } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
 import { Modal } from '../ui';
 import { MappoolSlotRow } from './MappoolSlotRow';
@@ -18,7 +18,7 @@ export function RandomPickDialog({
   onClose,
 }: {
   scope: RandomPickScope;
-  slots: MappoolSlot[];
+  slots: LabeledMappoolSlot[];
   prompt: string;
   beatmaps: Record<number, BeatmapInfo>;
   failures: Record<number, BeatmapLookupFailure>;
@@ -59,7 +59,7 @@ export function RandomPickDialog({
       <div className="pool-list random-pick-list">
         {slots.map((slot, index) => (
           <MappoolSlotRow
-            key={slot.id}
+            key={slot.beatmapId}
             slot={slot}
             info={beatmaps[slot.beatmapId]}
             failure={failures[slot.beatmapId]}

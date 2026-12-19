@@ -2,13 +2,17 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { dialog } from 'electron';
 import {
-  parseTournament as parseTournamentInput,
+  BUILTIN_WIN_BY_RULE_ID,
+  TOURNAMENT_SCHEMA_VERSION,
   convertBracketToTournament,
   convertMayumiToTournament,
   createEmptyTournament,
   createTournamentId,
+  fromTournamentDocument,
+  parseTournamentDocument,
+  toTournamentDocument,
   validateTournamentReferences,
-  TOURNAMENT_SCHEMA_VERSION,
+  type EmbeddedWinByRule,
   type ImportPreview,
   type Platform,
   type Tournament,
@@ -16,28 +20,28 @@ import {
 import type { AppStore } from './store';
 import type { AppLogger } from './logger';
 import type { MayumiClient } from './mayumi-client';
+import type { WinByStore } from './winby-store';
 
 export class TournamentImporter {
   constructor(
     private readonly store: AppStore,
     private readonly logger: AppLogger,
     private readonly mayumi: MayumiClient | null = null,
+    private readonly winby: WinByStore | null = null,
   ) {}
 
   async exportToFile(tournamentId: string): Promise<string | null> {
     const tournament = this.store.getTournament(tournamentId);
     if (!tournament) throw new Error('tournament not found');
+    const embeddedRules = this.collectEmbeddedWinByRules(tournament);
+    const document = toTournamentDocument(tournament, embeddedRules);
     const result = await dialog.showSaveDialog({
       title: 'Export tournament configuration',
       defaultPath: `${tournament.id}.json`,
       filters: [{ name: 'osmaRef tournament', extensions: ['json'] }],
     });
     if (result.canceled || !result.filePath) return null;
-    writeFileSync(
-      result.filePath,
-      JSON.stringify(stripLocalCovers(tournament), null, 2),
-      'utf8',
-    );
+    writeFileSync(result.filePath, JSON.stringify(document, null, 2), 'utf8');
     this.logger.runtime('info', 'tournament', `exported "${tournament.name}" to ${result.filePath}`);
     return result.filePath;
   }
@@ -51,9 +55,9 @@ export class TournamentImporter {
     const file = result.filePaths[0];
     if (result.canceled || !file) return null;
     const raw = this.readJson(file);
-    const tournament = this.readTournament(raw, file);
+    const { tournament, winByRules } = this.readDocument(raw, file);
     this.logger.runtime('info', 'tournament', `imported "${tournament.name}" from ${file}`);
-    return this.buildPreview('file', basename(file, '.json'), null, null, tournament);
+    return this.buildPreview('file', basename(file, '.json'), tournament, winByRules);
   }
 
   /**
@@ -91,19 +95,20 @@ export class TournamentImporter {
         `${tournament.stages.length} stages, ${matchCount} matches, ` +
         `${notes.length} notes)`,
     );
-    return this.buildPreview('file', remoteId, null, null, tournament, notes);
+    return this.buildPreview('file', remoteId, tournament, [], notes);
   }
 
   /**
    * Reads a tournament from Mayumi and converts it.
-   *
-   * The session is optional: without it the bracket configuration is skipped
-   * and best-of/bans fall back to the public draw or the defaults.
    */
   async importFromMayumi(abbreviation: string, platform: Platform): Promise<ImportPreview> {
     if (!this.mayumi) throw new Error('the Mayumi client is not available');
     const snapshot = await this.mayumi.fetchSnapshot(abbreviation);
     const { tournament, notes } = convertMayumiToTournament(snapshot, { platform });
+    tournament.sync = {
+      status: 'tracing',
+      remote: { provider: 'mayumi', id: abbreviation },
+    };
     const matchCount = tournament.stages.reduce((total, stage) => total + stage.matches.length, 0);
     this.logger.runtime(
       'info',
@@ -111,14 +116,7 @@ export class TournamentImporter {
       `converted Mayumi ${abbreviation} (${tournament.teams.length} teams, ` +
         `${tournament.stages.length} stages, ${matchCount} matches, ${notes.length} notes)`,
     );
-    return this.buildPreview(
-      'mayumi',
-      `mayumi:${abbreviation}`.slice(0, 200),
-      null,
-      null,
-      tournament,
-      notes,
-    );
+    return this.buildPreview('mayumi', abbreviation, tournament, [], notes);
   }
 
   /**
@@ -129,25 +127,43 @@ export class TournamentImporter {
    * with independent revisions.
    */
   apply(preview: ImportPreview): Tournament {
+    const now = new Date().toISOString();
+    const ruleIdMap = new Map<string, string>();
+    if (this.winby && preview.winByRules.length > 0) {
+      for (const rule of preview.winByRules) {
+        const effectiveId = this.winby.installEmbedded(rule);
+        if (effectiveId !== rule.id) ruleIdMap.set(rule.id, effectiveId);
+      }
+    }
+
+    const stages =
+      ruleIdMap.size > 0
+        ? preview.tournament.stages.map((stage) => {
+            const remapped = ruleIdMap.get(stage.winByRuleId);
+            return remapped ? { ...stage, winByRuleId: remapped } : stage;
+          })
+        : preview.tournament.stages;
+
     const name = uniqueTournamentName(
       preview.tournament.name,
       new Set(this.store.listTournaments().map((tournament) => tournament.name)),
     );
+    const sync =
+      preview.provider === 'mayumi'
+        ? {
+            status: 'tracing' as const,
+            remote: { provider: 'mayumi' as const, id: preview.remoteId },
+          }
+        : preview.tournament.sync;
     const next: Tournament = {
       ...preview.tournament,
       id: createTournamentId(),
       name,
-      source: {
-        provider: preview.provider,
-        remoteId: preview.remoteId,
-        remoteRevision: preview.remoteRevision,
-        etag: preview.etag,
-        importedAt: new Date().toISOString(),
-        // Mayumi tournaments are refreshed on every start until the user
-        // turns tracing off in the tournament basics page.
-        tracing: preview.provider === 'mayumi',
-      },
-      updatedAt: new Date().toISOString(),
+      sync,
+      stages,
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
     };
     const saved = this.store.saveTournament(next);
     this.logger.runtime(
@@ -164,10 +180,27 @@ export class TournamentImporter {
     return created;
   }
 
-  /**
-   * Reads a JSON document. Both the read error and the parser's own wording are
-   * unreadable in a toast, so the detail goes to the runtime log instead.
-   */
+  private collectEmbeddedWinByRules(tournament: Tournament): EmbeddedWinByRule[] {
+    const ruleIds = new Set<string>();
+    for (const stage of tournament.stages) {
+      if (stage.winByRuleId && stage.winByRuleId !== BUILTIN_WIN_BY_RULE_ID) {
+        ruleIds.add(stage.winByRuleId);
+      }
+    }
+    const rules: EmbeddedWinByRule[] = [];
+    for (const ruleId of ruleIds) {
+      const rule = this.winby?.get(ruleId);
+      if (!rule) throw new Error(`missing Win-by rule "${ruleId}"`);
+      rules.push({
+        id: rule.id,
+        name: rule.name,
+        scoreboard: rule.scoreboard,
+        source: rule.source,
+      });
+    }
+    return rules;
+  }
+
   private readJson(file: string): unknown {
     let text: string;
     try {
@@ -184,10 +217,12 @@ export class TournamentImporter {
     }
   }
 
-  /** Keeps the first issue for the toast and logs the full validation report. */
-  private readTournament(raw: unknown, file: string): Tournament {
+  private readDocument(
+    raw: unknown,
+    file: string,
+  ): { tournament: Tournament; winByRules: EmbeddedWinByRule[] } {
     try {
-      return parseTournament(raw);
+      return parseDocument(raw);
     } catch (error) {
       this.logger.runtime('warn', 'tournament', `import failed for ${file}: ${errorMessage(error)}`);
       throw new Error(summaryMessage(error));
@@ -197,13 +232,10 @@ export class TournamentImporter {
   private buildPreview(
     provider: ImportPreview['provider'],
     remoteId: string,
-    remoteRevision: string | null,
-    etag: string | null,
     tournament: Tournament,
+    winByRules: EmbeddedWinByRule[] = [],
     notes: string[] = [],
   ): ImportPreview {
-    const existing = this.store.getTournament(tournament.id);
-    const changed = !existing || existing.source?.remoteRevision !== remoteRevision;
     const issues = validateTournamentReferences(tournament).map((issue) => ({
       path: issue.path,
       message: issue.message,
@@ -211,33 +243,39 @@ export class TournamentImporter {
     return {
       provider,
       remoteId,
-      remoteRevision,
-      etag,
       tournament,
-      changed,
+      winByRules,
+      changed: true,
       issues,
       notes,
     };
   }
 }
 
-function parseTournament(raw: unknown): Tournament {  const version =
-    typeof raw === 'object' && raw !== null && 'schemaVersion' in raw
-      ? (raw as { schemaVersion?: unknown }).schemaVersion
-      : undefined;
-  if (typeof version === 'number' && version < TOURNAMENT_SCHEMA_VERSION) {
-    throw new Error(
-      `this file was exported by an older version (v${version}); ` +
-        `version ${TOURNAMENT_SCHEMA_VERSION} does not read it. ` +
-        'Re-import the original bracket or Mayumi data instead.',
-    );
+function parseDocument(raw: unknown): {
+  tournament: Tournament;
+  winByRules: EmbeddedWinByRule[];
+} {
+  if (typeof raw === 'object' && raw !== null) {
+    const record = raw as { schemaVersion?: unknown; version?: unknown };
+    const version =
+      typeof record.version === 'number'
+        ? record.version
+        : typeof record.schemaVersion === 'number'
+          ? record.schemaVersion
+          : undefined;
+    if (typeof version === 'number' && version < TOURNAMENT_SCHEMA_VERSION) {
+      throw new Error(
+        `this file was exported by an older version (v${version}); ` +
+          `version ${TOURNAMENT_SCHEMA_VERSION} does not read it. ` +
+          'Re-import the original bracket or Mayumi data instead.',
+      );
+    }
   }
-  const parsed = parseTournamentInput(raw);
+  const parsed = parseTournamentDocument(raw);
   if (!parsed.success) {
     if (looksLikeBracket(raw)) {
-      throw new Error(
-        'use "Import bracket.json"',
-      );
+      throw new Error('use "Import bracket.json"');
     }
     const details = parsed.error.issues
       .slice(0, 8)
@@ -245,34 +283,17 @@ function parseTournament(raw: unknown): Tournament {  const version =
       .join('\n');
     throw new Error(`tournament configuration is invalid:\n${details}`);
   }
-  return stripLocalCovers(parsed.data);
-}
-
-/**
- * Cover thumbnails live in a per-tournament folder on this machine. A saved
- * tournament may point at those files, but an exported or imported copy cannot:
- * clear the path so the receiving machine looks the cover up again.
- */
-function stripLocalCovers(tournament: Tournament): Tournament {
-  let changed = false;
-  const stages = tournament.stages.map((stage) => {
-    let stageChanged = false;
-    const slots = stage.slots.map((slot) => {
-      if (!slot.beatmap || !slot.beatmap.coverUrl.startsWith('osmaref-cover:')) return slot;
-      stageChanged = true;
-      return { ...slot, beatmap: { ...slot.beatmap, coverUrl: '' } };
-    });
-    if (!stageChanged) return stage;
-    changed = true;
-    return { ...stage, slots };
-  });
-  return changed ? { ...tournament, stages } : tournament;
+  return {
+    tournament: fromTournamentDocument(parsed.data),
+    winByRules: parsed.data.winByRules,
+  };
 }
 
 function looksLikeBracket(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
   return (
+    !('version' in record) &&
     !('schemaVersion' in record) &&
     Array.isArray(record['Rounds']) &&
     Array.isArray(record['Matches'])
@@ -283,7 +304,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Validation reports use one line per issue; only the first one fits a toast. */
 function summaryMessage(error: unknown): string {
   const first = errorMessage(error)
     .split('\n')
@@ -292,7 +312,6 @@ function summaryMessage(error: unknown): string {
   return first ?? 'the file could not be imported';
 }
 
-/** Appends a numeric suffix so repeated imports stay distinguishable. */
 function uniqueTournamentName(desired: string, taken: Set<string>): string {
   if (!taken.has(desired)) return desired;
   for (let index = 2; index < 1000; index += 1) {

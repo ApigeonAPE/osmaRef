@@ -198,7 +198,7 @@ async function bootstrap(): Promise<void> {
       }
     },
   });
-  const importer = new TournamentImporter(store, logger, mayumi);
+  const importer = new TournamentImporter(store, logger, mayumi, winby);
   const covers = new CoverCache(join(userData, 'covers'), appFetch);
   covers.register();
 

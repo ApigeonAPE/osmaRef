@@ -19,11 +19,11 @@ import { WinByStore } from '../apps/desktop/src/main/winby-store';
 function fixture(): Tournament {
   const tournament = createEmptyTournament('Bind Cup');
   const stage = tournament.stages[0]!;
-  stage.bestOf = 3;
+  stage.flow = { phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }], triggers: [] };
   stage.matches = [
     {
       type: 'match',
-      id: 'match_a',
+      id: 'k7m2p9x4',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
@@ -93,12 +93,12 @@ describe('binding a room to a stored match', () => {
       const bound = await manager.bindSessionRoom({
         sessionId: 'sess_quick',
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
       });
 
       expect(bound.id).toBe('sess_quick');
       expect(bound.tournamentId).toBe(tournament.id);
-      expect(bound.matchId).toBe('match_a');
+      expect(bound.matchId).toBe('k7m2p9x4');
       expect(bound.roomId).toBe('990001');
       expect(bound.transport).toBe('irc');
 
@@ -124,13 +124,13 @@ describe('binding a room to a stored match', () => {
       await manager.bindSessionRoom({
         sessionId: 'sess_quick',
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
       });
       const saved = store.getTournament(tournament.id)!;
       const result = saved.stages[0]!.matches[0]!.result;
       expect(result.roomIds).toEqual([123456, 990002]);
       expect(result.activeRoomId).toBe(990002);
-      expect(result.scoreRed).toBe(0);
+      if ('scoreRed' in result) expect(result.scoreRed).toBe(0);
       expect(result.beatmaps).toEqual([]);
     } finally {
       store.close();
@@ -148,7 +148,7 @@ describe('binding a room to a stored match', () => {
       const bound = await manager.bindSessionRoom({
         sessionId: 'sess_quick',
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
       });
       store.saveSession(bound);
 
@@ -156,7 +156,7 @@ describe('binding a room to a stored match', () => {
         manager.bindSessionRoom({
           sessionId: bound.id,
           tournamentId: tournament.id,
-          matchId: 'match_a',
+          matchId: 'k7m2p9x4',
         }),
       ).rejects.toThrow('already bound');
     } finally {

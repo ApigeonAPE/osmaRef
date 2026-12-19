@@ -4,19 +4,16 @@ import {
   parseRollReply,
   shuffleSlots,
 } from '@osmaref/domain';
-import type { BeatmapInfo, MappoolSlot } from '@osmaref/contracts';
+import type { BeatmapInfo, LabeledMappoolSlot } from '@osmaref/contracts';
 
-function slot(label: string, beatmapId: number): MappoolSlot {
+function slot(label: string, beatmapId: number): LabeledMappoolSlot {
   return {
-    id: `slot-${label}`,
     label,
     category: 'NM',
     beatmapId,
     beatmap: null,
     rulesetId: 0,
     requiredMods: [],
-    allowedMods: [],
-    freestyle: false,
     freemod: false,
   };
 }
@@ -58,8 +55,8 @@ describe('random pick ordering', () => {
   it('keeps every slot exactly once', () => {
     const shuffled = shuffleSlots(slots, () => 0.5);
     expect(shuffled).toHaveLength(slots.length);
-    expect(new Set(shuffled.map((entry) => entry.id))).toEqual(
-      new Set(slots.map((entry) => entry.id)),
+    expect(new Set(shuffled.map((entry) => entry.beatmapId))).toEqual(
+      new Set(slots.map((entry) => entry.beatmapId)),
     );
   });
 

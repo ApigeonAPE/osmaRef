@@ -1,14 +1,17 @@
 import { z } from 'zod';
 import { BUILTIN_WIN_BY_RULE_ID } from './winby';
 import {
-  assignSlotLabels,
   createEmptyTournament,
+  createMatchId,
   normalizeAbbreviation,
-  slugify,
+  type LobbyFixture,
+  type LobbyFixtureResult,
   type Match,
+  type MatchDirection,
+  type MatchFixture,
+  type MatchFixtureResult,
   type MatchFlow,
-  type MatchResult,
-  type MappoolBeatmapInfo,
+  type MappoolBeatmapMeta,
   type MappoolSlot,
   type Platform,
   type RulesetId,
@@ -250,21 +253,14 @@ function slotMods(
   category: string,
   platform: Platform,
 ): Pick<MappoolSlot, 'requiredMods' | 'allowedMods' | 'freestyle' | 'freemod'> {
-  switch (category) {
-    case 'HD':
-      return { requiredMods: ['HD'], allowedMods: [], freestyle: false, freemod: false };
-    case 'HR':
-      return { requiredMods: ['HR'], allowedMods: [], freestyle: false, freemod: false };
-    case 'DT':
-    case 'NC':
-      return { requiredMods: [category], allowedMods: [], freestyle: false, freemod: false };
-    case 'FM':
-      return platform === 'stable'
-        ? { requiredMods: [], allowedMods: [], freestyle: false, freemod: true }
-        : { requiredMods: [], allowedMods: [], freestyle: true, freemod: false };
-    default:
-      return { requiredMods: [], allowedMods: [], freestyle: false, freemod: false };
+  const requiredMods =
+    category === 'HD' || category === 'HR' || category === 'DT' || category === 'NC'
+      ? [category]
+      : [];
+  if (platform === 'stable') {
+    return { requiredMods, freemod: category === 'FM' };
   }
+  return { requiredMods, allowedMods: [], freestyle: category === 'FM' };
 }
 
 /** Key-count and mode pools carry their own ruleset; otherwise the tournament mode decides. */
@@ -277,25 +273,21 @@ function slotRuleset(category: string, mode: TournamentMode): RulesetId | null {
   return MODE_RULESET[mode];
 }
 
-function buildFlow(stageId: string, stageName: string, bans: number, bestOf: number): MatchFlow {
+function buildFlow(bans: number, bestOf: number): MatchFlow {
   const phases: MatchFlow['phases'] = [];
   if (bans > 0) {
     phases.push({
-      id: `phase_ban_${stageId}`.slice(0, 128),
       action: 'ban',
       countPerTeam: bans,
-      phaseOrder: 'abab',
+      order: 'abab',
     });
   }
   phases.push({
-    id: `phase_pick_${stageId}`.slice(0, 128),
     action: 'pick',
-    countPerTeam: Math.max(1, Math.floor((bestOf - 1) / 2)),
-    phaseOrder: 'abab',
+    countPerTeam: Math.max(1, Math.min(15, Math.floor((bestOf - 1) / 2))),
+    order: 'abab',
   });
   return {
-    id: `flow_${stageId}`.slice(0, 128),
-    name: `${stageName} flow`.slice(0, 64),
     phases,
     triggers: [],
   };
@@ -303,24 +295,12 @@ function buildFlow(stageId: string, stageName: string, bans: number, bestOf: num
 
 function normalizeBestOf(value: number | null | undefined, stageName: string, notes: string[]): number {
   const requested = Math.round(value ?? 9);
-  let bestOf = Number.isFinite(requested) ? Math.min(31, Math.max(1, requested)) : 9;
+  let bestOf = Number.isFinite(requested) ? Math.min(31, Math.max(3, requested)) : 9;
   if (bestOf % 2 === 0) bestOf += 1;
   if (bestOf !== requested) {
     notes.push(`Stage "${stageName}" best-of ${requested} was adjusted to ${bestOf}.`.slice(0, 500));
   }
   return bestOf;
-}
-
-function uniqueId(base: string, used: Set<string>): string {
-  const safe = (slugify(base) || 'item').slice(0, 120);
-  let candidate = safe;
-  let suffix = 2;
-  while (used.has(candidate)) {
-    candidate = `${safe}_${suffix}`.slice(0, 128);
-    suffix += 1;
-  }
-  used.add(candidate);
-  return candidate;
 }
 
 function key(value: string | null | undefined): string {
@@ -347,13 +327,20 @@ export function convertMayumiToTournament(
   const name = (info.name ?? '').trim().slice(0, 120) || 'Mayumi tournament';
 
   const tournament = createEmptyTournament(name, now);
-  tournament.name = name;
-  tournament.abbreviation =
+  const abbreviation =
     normalizeAbbreviation(info.abbreviation ?? '') || normalizeAbbreviation(name) || 'MYM';
+  tournament.name = name;
+  tournament.abbreviation = abbreviation;
   tournament.platform = options.platform;
   tournament.mode = mayumiMode(info.mode);
+  tournament.sync = {
+    status: 'tracing',
+    remote: {
+      provider: 'mayumi',
+      id: (info.abbreviation ?? '').trim() || abbreviation,
+    },
+  };
   tournament.revision = 1;
-  tournament.source = null;
   tournament.teams = [];
   tournament.stages = [];
   tournament.webhooks = [];
@@ -491,7 +478,6 @@ export function convertMayumiToTournament(
     );
   }
 
-  const usedStageIds = new Set<string>();
   const usedMatchIds = new Set<string>();
   const stages: Stage[] = [];
 
@@ -556,8 +542,7 @@ export function convertMayumiToTournament(
     return new Date(parsed).toISOString();
   };
 
-  keptStageNames.forEach((stageName, order) => {
-    const id = uniqueId(`stage_${stageName}`, usedStageIds);
+  keptStageNames.forEach((stageName) => {
     const lobbyStage = isLobbyStage(stageName) && !hasTeamConfig;
     const bestOf = lobbyStage ? 1 : normalizeBestOf(drawBestOf.get(stageName), stageName, notes);
     // Mayumi only publishes ban counts behind its login wall.
@@ -586,47 +571,23 @@ export function convertMayumiToTournament(
         }
         usedBeatmaps.add(beatmapId);
         slots.push({
-          id: '',
-          label: '',
           category,
           beatmapId,
           beatmap: {
-            id: beatmapId,
             title: (map.map_name ?? '').slice(0, 200),
             artist: '',
             mapper: (map.mapper ?? '').slice(0, 100),
             difficultyName: (map.diff_name ?? '').slice(0, 100),
             beatmapsetId: null,
-            beatmapUrl: '',
-            coverUrl: '',
           },
           rulesetId: slotRuleset(category, tournament.mode),
           ...slotMods(category, options.platform),
         });
       }
     }
-    assignSlotLabels(slots);
-    const usedSlotIds = new Set<string>();
-    for (const slot of slots) {
-      slot.id = uniqueId(`${id}_${slot.label}`, usedSlotIds);
-    }
-
-    const stage: Stage = {
-      id,
-      name: stageName.slice(0, 64),
-      order,
-      type: 'knockout',
-      groups: [],
-      bestOf,
-      winCondition: options.platform === 'lazer' ? 'score' : 'score_v2',
-      winByRuleId: BUILTIN_WIN_BY_RULE_ID,
-      slots,
-      flow: buildFlow(id, stageName, bans, bestOf),
-      matches: [],
-    };
-    stages.push(stage);
 
     const scheduled = schedule.find((entry) => entry.stage_name.trim() === stageName);
+    const matches: Match[] = [];
 
     for (const raw of scheduled?.match_info ?? []) {
       const label = `Match "${raw.match_id}" in stage "${stageName}"`;
@@ -645,25 +606,31 @@ export function convertMayumiToTournament(
         notes.push(`${label} uses the same team on both sides; it was skipped.`.slice(0, 500));
         continue;
       }
-      let scoreRed = Math.round(raw.team1_score ?? 0);
-      let scoreBlue = Math.round(raw.team2_score ?? 0);
-      if (scoreRed < 0 || scoreBlue < 0) {
-        notes.push(`${label} records a forfeit (${scoreRed}:${scoreBlue}); it was stored as 0:0.`.slice(0, 500));
-        scoreRed = Math.max(0, scoreRed);
-        scoreBlue = Math.max(0, scoreBlue);
+      const rawRed = Math.round(raw.team1_score ?? 0);
+      const rawBlue = Math.round(raw.team2_score ?? 0);
+      let scoreRed = rawRed;
+      let scoreBlue = rawBlue;
+      let forfeit: MatchDirection | undefined;
+      if (rawRed < 0 || rawBlue < 0) {
+        if (rawRed < 0 && rawBlue >= 0) forfeit = 'red';
+        else if (rawBlue < 0 && rawRed >= 0) forfeit = 'blue';
+        notes.push(`${label} records a forfeit (${rawRed}:${rawBlue}); it was stored as ${Math.max(0, rawRed)}:${Math.max(0, rawBlue)}.`.slice(0, 500));
+        scoreRed = Math.max(0, rawRed);
+        scoreBlue = Math.max(0, rawBlue);
       }
-      const notes2 = [`Mayumi match ${raw.match_id}`];
-      if (raw.is_winner_bracket === false) notes2.push('losers bracket');
       const roomId = roomIdFromLinks(raw.match_url);
-      const match: Match = {
+      const id = createMatchId(usedMatchIds);
+      usedMatchIds.add(id);
+      const match: MatchFixture = {
         type: 'match',
-        id: uniqueId(`m_${stageName}_${raw.match_id}`, usedMatchIds),
+        id,
         groupId: null,
         refereeIds: refereeIdsOf(raw.referee),
         scheduledAt: scheduledAtOf(raw.datetime, label),
         result: {
           scoreRed: Math.max(0, scoreRed),
           scoreBlue: Math.max(0, scoreBlue),
+          ...(forfeit !== undefined ? { forfeit } : {}),
           roomIds: roomId === null ? [] : [roomId],
           activeRoomId: roomId,
           beatmaps: [],
@@ -671,8 +638,7 @@ export function convertMayumiToTournament(
         teamRedId: one,
         teamBlueId: two,
         roomMode: 'team_versus',
-        notes: notes2.join(', ').slice(0, 1000),
-        source: {
+        external: {
           provider: 'mayumi',
           stageName: stageName.slice(0, 200),
           matchId: raw.match_id,
@@ -680,7 +646,7 @@ export function convertMayumiToTournament(
           matchUrls: (raw.match_url ?? []).filter((url): url is string => Boolean(url)),
         },
       };
-      stage.matches.push(match);
+      matches.push(match);
     }
 
     for (const raw of scheduled?.lobby_info ?? []) {
@@ -696,23 +662,22 @@ export function convertMayumiToTournament(
         continue;
       }
       const roomId = roomIdFromLinks(raw.match_url);
-      const match: Match = {
+      const id = createMatchId(usedMatchIds);
+      usedMatchIds.add(id);
+      const match: LobbyFixture = {
         type: 'lobby',
-        id: uniqueId(`l_${stageName}_${raw.match_id}`, usedMatchIds),
+        id,
         groupId: null,
         refereeIds: refereeIdsOf(raw.referee),
         scheduledAt: scheduledAtOf(raw.datetime, label),
         result: {
-          scoreRed: 0,
-          scoreBlue: 0,
           roomIds: roomId === null ? [] : [roomId],
           activeRoomId: roomId,
           beatmaps: [],
         },
         teamIds,
         roomMode: 'head_to_head',
-        notes: `Mayumi lobby ${raw.lobby_name ?? raw.match_id}`.slice(0, 1000),
-        source: {
+        external: {
           provider: 'mayumi',
           stageName: stageName.slice(0, 200),
           matchId: raw.match_id,
@@ -720,8 +685,19 @@ export function convertMayumiToTournament(
           matchUrls: (raw.match_url ?? []).filter((url): url is string => Boolean(url)),
         },
       };
-      stage.matches.push(match);
+      matches.push(match);
     }
+
+    const stage: Stage = {
+      name: stageName.slice(0, 64),
+      type: 'knockout',
+      ...(options.platform === 'stable' ? { winCondition: 'score_v2' as const } : {}),
+      winByRuleId: BUILTIN_WIN_BY_RULE_ID,
+      slots,
+      flow: lobbyStage ? null : buildFlow(bans, bestOf),
+      matches,
+    };
+    stages.push(stage);
   });
 
   tournament.stages = stages;
@@ -773,36 +749,17 @@ function nameKey(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase();
 }
 
-/** Ids the merged stage already uses, so generated ids never collide. */
-function uniqueIdFrom(desired: string, used: Set<string>): string {
-  const safe = (slugify(desired) || 'item').slice(0, 120);
-  if (!used.has(safe)) {
-    used.add(safe);
-    return safe;
-  }
-  for (let suffix = 2; suffix < 1000; suffix += 1) {
-    const candidate = `${safe}_${suffix}`.slice(0, 128);
-    if (!used.has(candidate)) {
-      used.add(candidate);
-      return candidate;
-    }
-  }
-  const fallback = `${safe}_${Date.now().toString(36)}`.slice(0, 128);
-  used.add(fallback);
-  return fallback;
-}
-
 function sameMayumiMatch(left: Match, right: Match): boolean {
-  if (left.source?.provider !== 'mayumi' || right.source?.provider !== 'mayumi') return false;
-  return left.source.matchId === right.source.matchId;
+  if (left.external?.provider !== 'mayumi' || right.external?.provider !== 'mayumi') return false;
+  return left.external.matchId === right.external.matchId;
 }
 
 /** Every name a stage is known by: its own name and the Mayumi stage names of its matches. */
 function stageKeyNames(stage: Stage): string[] {
   const names = new Set<string>();
   for (const match of stage.matches) {
-    if (match.source?.provider !== 'mayumi') continue;
-    const stageName = match.source.stageName.trim();
+    if (match.external?.provider !== 'mayumi') continue;
+    const stageName = match.external.stageName.trim();
     if (stageName) names.add(nameKey(stageName));
   }
   const local = nameKey(stage.name);
@@ -874,75 +831,106 @@ function mergeTeams(local: readonly Team[], incoming: readonly Team[]): MergedTe
 }
 
 function mergeBeatmap(
-  local: MappoolBeatmapInfo | null,
-  remote: MappoolBeatmapInfo | null,
-): MappoolBeatmapInfo | null {
-  if (!local) return remote;
+  local: MappoolBeatmapMeta | null | undefined,
+  remote: MappoolBeatmapMeta | null | undefined,
+): MappoolBeatmapMeta | null {
+  if (!local) return remote ?? null;
   if (!remote) return local;
-  if (local.id !== remote.id) return remote;
+  const coverUrl = local.coverUrl || remote.coverUrl;
+  const mode = remote.mode || local.mode;
   return {
-    ...remote,
     title: remote.title || local.title,
     artist: local.artist || remote.artist,
     mapper: remote.mapper || local.mapper,
     difficultyName: remote.difficultyName || local.difficultyName,
-    ...(remote.mode || local.mode ? { mode: remote.mode || local.mode } : {}),
+    ...(mode ? { mode } : {}),
     beatmapsetId: local.beatmapsetId ?? remote.beatmapsetId,
-    beatmapUrl: local.beatmapUrl || remote.beatmapUrl,
-    coverUrl: local.coverUrl || remote.coverUrl,
+    ...(coverUrl ? { coverUrl } : {}),
   };
 }
 
 /**
  * The pool belongs to Mayumi: slots follow the remote list even when it is
  * empty, so a withdrawn pool clears the local stage. Beatmaps that survive keep
- * their local id, note and mods so picks and edits stay attached.
+ * their local mods and metadata cache so edits and covers stay attached.
  */
 function mergeSlots(
   local: readonly MappoolSlot[],
   incoming: readonly MappoolSlot[],
-  stageId: string,
+  platform: Platform,
 ): MappoolSlot[] {
-  const used = new Set<string>();
   return incoming.map((slot) => {
     const existing = local.find((entry) => entry.beatmapId === slot.beatmapId);
     const sameCategory =
       existing !== undefined &&
       existing.category.trim().toUpperCase() === slot.category.trim().toUpperCase();
-    const id = existing
-      ? uniqueIdFrom(existing.id, used)
-      : uniqueIdFrom(`${stageId}_${slot.label}`, used);
-    return {
-      ...slot,
-      id,
-      note: existing?.note,
-      rulesetId: sameCategory ? existing.rulesetId : slot.rulesetId,
-      requiredMods: sameCategory ? existing.requiredMods : slot.requiredMods,
-      allowedMods: sameCategory ? existing.allowedMods : slot.allowedMods,
-      freestyle: sameCategory ? existing.freestyle : slot.freestyle,
-      freemod: sameCategory ? existing.freemod : slot.freemod,
-      beatmap: mergeBeatmap(existing?.beatmap ?? null, slot.beatmap),
+    const source = sameCategory ? existing : slot;
+    const base: MappoolSlot = {
+      category: slot.category,
+      beatmapId: slot.beatmapId,
+      rulesetId: source.rulesetId,
+      requiredMods: [...source.requiredMods],
+      beatmap: mergeBeatmap(existing?.beatmap, slot.beatmap),
     };
+    if (platform === 'stable') {
+      base.freemod = source.freemod ?? false;
+      return base;
+    }
+    base.allowedMods = [...(source.allowedMods ?? [])];
+    base.freestyle = source.freestyle ?? false;
+    return base;
   });
 }
 
-/** Score fields prefer whichever side actually recorded a result. */
-function mergeResult(local: MatchResult | undefined, incoming: MatchResult): MatchResult {
-  if (!local) return incoming;
+function mergeRoomLinks(
+  local: { roomIds: number[]; activeRoomId: number | null } | undefined,
+  incoming: { roomIds: number[]; activeRoomId: number | null },
+): { roomIds: number[]; activeRoomId: number | null } {
   const roomIds: number[] = [];
-  for (const id of [...local.roomIds, ...incoming.roomIds]) {
+  for (const id of [...(local?.roomIds ?? []), ...incoming.roomIds]) {
     if (!roomIds.includes(id)) roomIds.push(id);
   }
+  const preferred = local?.activeRoomId ?? incoming.activeRoomId;
+  const activeRoomId =
+    preferred !== null && roomIds.includes(preferred)
+      ? preferred
+      : (roomIds[roomIds.length - 1] ?? null);
+  return { roomIds, activeRoomId };
+}
+
+/** Score fields prefer whichever side actually recorded a result. */
+function mergeMatchResult(
+  local: MatchFixtureResult | undefined,
+  incoming: MatchFixtureResult,
+): MatchFixtureResult {
+  if (!local) return incoming;
+  const { roomIds, activeRoomId } = mergeRoomLinks(local, incoming);
   const localScored =
     local.scoreRed > 0 || local.scoreBlue > 0 || local.beatmaps.length > 0;
   const remoteScored = incoming.scoreRed > 0 || incoming.scoreBlue > 0;
   const useRemote = remoteScored || !localScored;
+  const forfeit = useRemote
+    ? (incoming.forfeit ?? local.forfeit)
+    : (local.forfeit ?? incoming.forfeit);
   return {
     scoreRed: useRemote ? incoming.scoreRed : local.scoreRed,
     scoreBlue: useRemote ? incoming.scoreBlue : local.scoreBlue,
+    ...(forfeit !== undefined ? { forfeit } : {}),
     roomIds,
-    activeRoomId: local.activeRoomId ?? incoming.activeRoomId,
-    // Per-beatmap details only exist locally.
+    activeRoomId,
+    beatmaps: local.beatmaps,
+  };
+}
+
+function mergeLobbyResult(
+  local: LobbyFixtureResult | undefined,
+  incoming: LobbyFixtureResult,
+): LobbyFixtureResult {
+  if (!local) return incoming;
+  const { roomIds, activeRoomId } = mergeRoomLinks(local, incoming);
+  return {
+    roomIds,
+    activeRoomId,
     beatmaps: local.beatmaps,
   };
 }
@@ -951,7 +939,7 @@ function mergeMatch(
   local: Match | undefined,
   incoming: Match,
   teamIds: readonly number[],
-  groupIds: ReadonlySet<string>,
+  groupIds: ReadonlySet<number>,
   usedMatchIds: Set<string>,
 ): Match {
   const remap = (id: number): number => teamIds[id] ?? id;
@@ -960,32 +948,37 @@ function mergeMatch(
 
   const mapped = participants(incoming).map(remap);
   const normalized = [...new Set(mapped)];
-  const result = mergeResult(local?.result, incoming.result);
+  const id = local ? local.id : createMatchId(usedMatchIds);
+  usedMatchIds.add(id);
   const base = {
-    id: local ? local.id : uniqueIdFrom(incoming.id, usedMatchIds),
-    groupId: local?.groupId && groupIds.has(local.groupId) ? local.groupId : null,
+    id,
+    groupId: local?.groupId !== null && local?.groupId !== undefined && groupIds.has(local.groupId)
+      ? local.groupId
+      : null,
     refereeIds: incoming.refereeIds,
     scheduledAt: incoming.scheduledAt,
-    result,
-    notes: incoming.notes,
-    source: incoming.source,
+    ...(incoming.external ? { external: incoming.external } : {}),
     roomMode: local?.roomMode ?? incoming.roomMode,
   };
 
   if (incoming.type === 'lobby') {
+    const localLobby = local?.type === 'lobby' ? local.result : undefined;
     return {
       ...base,
       type: 'lobby',
       teamIds: normalized.length > 0 ? normalized : incoming.teamIds,
+      result: mergeLobbyResult(localLobby, incoming.result),
     };
   }
+  const localMatch = local?.type === 'match' ? local.result : undefined;
+  const result = mergeMatchResult(localMatch, incoming.result);
   if (normalized.length < 2) {
-    // Cannot happen for a converted match, but keep the local shape valid.
     return {
       ...base,
       type: 'match',
       teamRedId: remap(incoming.teamRedId),
       teamBlueId: remap(incoming.teamBlueId),
+      result,
     };
   }
   return {
@@ -993,6 +986,7 @@ function mergeMatch(
     type: 'match',
     teamRedId: normalized[0]!,
     teamBlueId: normalized[1]!,
+    result,
   };
 }
 
@@ -1001,17 +995,17 @@ function mergeStage(
   incoming: Stage,
   teamIds: readonly number[],
   usedMatchIds: Set<string>,
-  usedStageIds: Set<string>,
+  platform: Platform,
 ): Stage {
   const teamIdSet = new Set(teamIds);
-  const stageId = local ? local.id : uniqueIdFrom(incoming.id, usedStageIds);
-
-  const groups = local
-    ? local.groups.map((group) => ({
-        ...group,
-        teamIds: [...new Set(group.teamIds.filter((id) => teamIdSet.has(id)))],
-      }))
-    : incoming.groups;
+  const isGroup = local ? local.type === 'group' : incoming.type === 'group';
+  const groups = isGroup
+    ? (local && local.type === 'group' ? local.groups : incoming.type === 'group' ? incoming.groups : [])
+        .map((group) => ({
+          ...group,
+          teamIds: [...new Set(group.teamIds.filter((id) => teamIdSet.has(id)))],
+        }))
+    : [];
   const groupIds = new Set(groups.map((group) => group.id));
 
   const matches = incoming.matches.map((match) =>
@@ -1024,20 +1018,28 @@ function mergeStage(
     ),
   );
 
-  return {
-    ...incoming,
-    id: stageId,
+  const winCondition =
+    platform === 'stable'
+      ? (local?.winCondition ?? incoming.winCondition ?? 'score_v2')
+      : undefined;
+  const base = {
     name: incoming.name,
-    order: incoming.order,
-    // Everything the public API cannot describe stays local once it exists.
-    type: local ? local.type : incoming.type,
-    groups,
-    bestOf: local ? local.bestOf : incoming.bestOf,
-    winCondition: local ? local.winCondition : incoming.winCondition,
+    ...(winCondition !== undefined ? { winCondition } : {}),
     winByRuleId: local ? local.winByRuleId : incoming.winByRuleId,
     flow: local ? local.flow : incoming.flow,
-    slots: mergeSlots(local?.slots ?? [], incoming.slots, stageId),
+    slots: mergeSlots(local?.slots ?? [], incoming.slots, platform),
     matches,
+  };
+  if (isGroup) {
+    return {
+      ...base,
+      type: 'group',
+      groups,
+    };
+  }
+  return {
+    ...base,
+    type: 'knockout',
   };
 }
 
@@ -1077,14 +1079,14 @@ function contentSignature(tournament: Tournament): string {
 /**
  * Merges the current Mayumi snapshot into a local tournament.
  *
- * The result keeps every local id (tournament, teams, stages, slots, matches)
- * so room sessions and saved scores stay attached, and reports `changed: false`
- * when Mayumi has nothing new; the caller then skips the write entirely.
+ * Keeps local ids (tournament, teams, matches) so room sessions and saved
+ * scores stay attached, and reports `changed: false` when Mayumi has nothing
+ * new; the caller then skips the write entirely.
  */
 export function mergeMayumiSnapshot(
   existing: Tournament,
   snapshot: MayumiSnapshot,
-  options: MayumiMergeOptions = {},
+  _options: MayumiMergeOptions = {},
 ): MayumiMergeResult {
   const converted = convertMayumiToTournament(snapshot, { platform: existing.platform });
   const notes = [...converted.notes];
@@ -1092,24 +1094,24 @@ export function mergeMayumiSnapshot(
   const mergedTeams = mergeTeams(existing.teams, incoming.teams);
 
   const usedMatchIds = idSet(existing.stages);
-  const usedStages = new Set<string>();
-  const usedStageIds = new Set<string>(existing.stages.map((stage) => stage.id));
+  const usedStageIndices = new Set<number>();
   const stages = incoming.stages.map((stage) => {
     const names = stageKeyNames(stage);
-    const local =
-      existing.stages.find(
-        (entry) => !usedStages.has(entry.id) && stageKeyNames(entry).some((name) => names.includes(name)),
-      ) ?? null;
-    if (local) usedStages.add(local.id);
-    return mergeStage(local, stage, mergedTeams.ids, usedMatchIds, usedStageIds);
+    const localIndex = existing.stages.findIndex(
+      (entry, index) =>
+        !usedStageIndices.has(index) && stageKeyNames(entry).some((name) => names.includes(name)),
+    );
+    const local = localIndex >= 0 ? existing.stages[localIndex]! : null;
+    if (localIndex >= 0) usedStageIndices.add(localIndex);
+    return mergeStage(local, stage, mergedTeams.ids, usedMatchIds, existing.platform);
   });
 
-  for (const stage of existing.stages) {
-    if (usedStages.has(stage.id)) continue;
+  existing.stages.forEach((stage, index) => {
+    if (usedStageIndices.has(index)) return;
     notes.push(
       `Stage "${stage.name}" is no longer published on Mayumi; it was removed.`.slice(0, 500),
     );
-  }
+  });
 
   const merged: Tournament = {
     ...existing,
@@ -1119,9 +1121,6 @@ export function mergeMayumiSnapshot(
     teamSize: incoming.teamSize,
     teams: mergedTeams.teams,
     stages,
-    source: existing.source
-      ? { ...existing.source, importedAt: (options.now ?? new Date()).toISOString() }
-      : existing.source,
   };
 
   const changed = contentSignature(merged) !== contentSignature(existing);

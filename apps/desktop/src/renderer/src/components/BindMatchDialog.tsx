@@ -49,31 +49,40 @@ export function BindMatchDialog({
 
   const initial = useMemo(() => {
     const current = tournaments.find((tournament) => tournament.id === session.tournamentId);
-    const currentStage = current?.stages.find((stage) =>
-      stage.matches.some((match) => match.id === session.matchId),
-    );
-    if (current && currentStage) {
-      return { tournamentId: current.id, stageId: currentStage.id, matchId: session.matchId };
+    const currentStageIndex = current
+      ? current.stages.findIndex((stage) =>
+          stage.matches.some((match) => match.id === session.matchId),
+        )
+      : -1;
+    if (current && currentStageIndex >= 0) {
+      return {
+        tournamentId: current.id,
+        stageIndex: currentStageIndex,
+        matchId: session.matchId,
+      };
     }
     const first = tournaments.find((tournament) =>
       tournament.stages.some((stage) => stage.matches.length > 0),
     );
-    const firstStage = first?.stages.find((stage) => stage.matches.length > 0);
+    const firstStageIndex = first
+      ? first.stages.findIndex((stage) => stage.matches.length > 0)
+      : -1;
+    const firstStage = first && firstStageIndex >= 0 ? first.stages[firstStageIndex] : undefined;
     return {
       tournamentId: first?.id ?? '',
-      stageId: firstStage?.id ?? '',
+      stageIndex: firstStageIndex,
       matchId: firstStage?.matches[0]?.id ?? '',
     };
   }, [tournaments, session.tournamentId, session.matchId]);
 
   const [tournamentId, setTournamentId] = useState(initial.tournamentId);
-  const [stageId, setStageId] = useState(initial.stageId);
+  const [stageIndex, setStageIndex] = useState(initial.stageIndex);
   const [matchId, setMatchId] = useState(initial.matchId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const tournament = tournaments.find((entry) => entry.id === tournamentId);
-  const stage = tournament?.stages.find((entry) => entry.id === stageId);
+  const stage = stageIndex >= 0 ? tournament?.stages[stageIndex] : undefined;
   const selected = stage?.matches.find((entry) => entry.id === matchId);
   const hasMplink = selected ? selected.result.activeRoomId !== null : false;
 
@@ -168,9 +177,12 @@ export function BindMatchDialog({
             disabled={alreadyBound || busy}
             onChange={(event) => {
               const next = tournaments.find((entry) => entry.id === event.target.value);
-              const nextStage = next?.stages.find((entry) => entry.matches.length > 0);
+              const nextStageIndex = next
+                ? next.stages.findIndex((entry) => entry.matches.length > 0)
+                : -1;
+              const nextStage = next && nextStageIndex >= 0 ? next.stages[nextStageIndex] : undefined;
               setTournamentId(event.target.value);
-              setStageId(nextStage?.id ?? '');
+              setStageIndex(nextStageIndex);
               setMatchId(nextStage?.matches[0]?.id ?? '');
               setError(null);
             }}
@@ -184,17 +196,18 @@ export function BindMatchDialog({
         </Field>
         <Field label={t('Stage')}>
           <select
-            value={stageId}
+            value={stageIndex >= 0 ? String(stageIndex) : ''}
             disabled={alreadyBound || busy || !tournament}
             onChange={(event) => {
-              const next = tournament?.stages.find((entry) => entry.id === event.target.value);
-              setStageId(event.target.value);
+              const nextIndex = event.target.value === '' ? -1 : Number(event.target.value);
+              const next = nextIndex >= 0 ? tournament?.stages[nextIndex] : undefined;
+              setStageIndex(nextIndex);
               setMatchId(next?.matches[0]?.id ?? '');
               setError(null);
             }}
           >
-            {(tournament?.stages ?? []).map((entry) => (
-              <option key={entry.id} value={entry.id}>
+            {(tournament?.stages ?? []).map((entry, index) => (
+              <option key={`${entry.name}-${index}`} value={String(index)}>
                 {entry.name}
               </option>
             ))}

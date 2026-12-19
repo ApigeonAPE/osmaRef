@@ -1,298 +1,198 @@
 {
-  "schemaVersion": 7,
-  "id": "revsv0",
+  "title": "osmaRef tournament",
+  "version": 10,
   "name": "osmaRef Invitational",
   "abbreviation": "OI",
   "platform": "stable",
   "mode": "osu",
   "teamSize": 4,
+  "sync": {
+    "status": "local"
+  },
+  "access": {
+    "owner": 9001,
+    "admins": [9002],
+    "referees": [9001, 9002, 9003]
+  },
   "teams": [
     {
       "id": 0,
       "name": "Aster",
       "captainUserId": 1001,
+      "seed": 1,
       "members": [
-        {
-          "userId": 1001,
-          "username": "Aster"
-        },
-        {
-          "userId": 1002,
-          "username": "Birch"
-        }
-      ],
-      "seed": 1
+        { "userId": 1001, "username": "Aster" },
+        { "userId": 1002, "username": "Birch" }
+      ]
     },
     {
       "id": 1,
       "name": "Cedar",
       "captainUserId": 1003,
+      "seed": 2,
       "members": [
-        {
-          "userId": 1003,
-          "username": "Cedar"
-        },
-        {
-          "userId": 1004,
-          "username": "Dahlia"
-        }
-      ],
-      "seed": 2
+        { "userId": 1003, "username": "Cedar" },
+        { "userId": 1004, "username": "Dahlia" }
+      ]
     },
     {
       "id": 2,
       "name": "Elm",
       "captainUserId": 1005,
+      "seed": null,
       "members": [
-        {
-          "userId": 1005,
-          "username": "Elm"
-        }
-      ],
-      "seed": null
+        { "userId": 1005, "username": "Elm" }
+      ]
     }
   ],
   "stages": [
     {
-      "id": "stage_group",
       "name": "Group Stage",
-      "order": 0,
       "type": "group",
+      "winCondition": "score_v2",
       "groups": [
-        {
-          "id": "group_a",
-          "name": "Group A",
-          "teamIds": [
-            0,
-            1
-          ]
-        },
-        {
-          "id": "group_b",
-          "name": "Group B",
-          "teamIds": [
-            2
-          ]
-        }
+        { "id": 0, "name": "Group A", "teamIds": [0, 1] },
+        { "id": 1, "name": "Group B", "teamIds": [2] }
       ],
-      "bestOf": 9,
       "slots": [
         {
-          "id": "slot_nm1",
-          "label": "NM1",
           "category": "NM",
           "beatmapId": 1010101,
-          "rulesetId": null,
-          "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": {
+            "title": "Sample Track",
+            "artist": "Sample Artist",
+            "mapper": "Sample Mapper",
+            "difficultyName": "Insane",
+            "beatmapsetId": 500001
+          }
         },
         {
-          "id": "slot_hd1",
-          "label": "HD1",
           "category": "HD",
           "beatmapId": 1010102,
-          "rulesetId": null,
-          "requiredMods": [
-            "HD"
-          ],
-          "allowedMods": [],
-          "freestyle": false
+          "requiredMods": ["HD"]
         },
         {
-          "id": "slot_tb",
-          "label": "TB",
+          "category": "FM",
+          "beatmapId": 1010104,
+          "freemod": true
+        },
+        {
           "category": "TB",
-          "beatmapId": 1010103,
-          "rulesetId": null,
-          "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmapId": 1010103
         }
       ],
       "flow": {
-        "id": "flow_group",
-        "name": "Ban, pick",
         "phases": [
-          {
-            "id": "phase_ban",
-            "action": "ban",
-            "countPerTeam": 1,
-            "phaseOrder": "abab"
-          },
-          {
-            "id": "phase_pick",
-            "action": "pick",
-            "countPerTeam": 4,
-            "phaseOrder": "abab"
-          }
+          { "action": "ban", "countPerTeam": 1, "order": "abab" },
+          { "action": "pick", "countPerTeam": 4, "order": "abab" }
         ],
         "triggers": []
       },
-      "scoringScheme": {
-        "id": "score_main",
-        "name": "Score V2",
-        "winCondition": "score_v2",
-        "aggregation": "sum",
-        "modMultipliers": {}
-      },
       "matches": [
         {
-          "id": "match_group_1",
-          "groupId": "group_a",
-          "refereeIds": [
-            9001
-          ],
+          "id": "k7m2p9x4",
+          "type": "match",
+          "groupId": 0,
+          "teamRedId": 0,
+          "teamBlueId": 1,
+          "roomMode": "team_versus",
+          "refereeIds": [9001],
           "scheduledAt": "2026-12-01T12:00:00.000Z",
           "result": {
             "scoreRed": 5,
-            "scoreBlue": 3
-          },
-          "winCondition": "score_v2",
-          "type": "match",
-          "teamRedId": 0,
-          "teamBlueId": 1,
-          "roomMode": "team_versus"
+            "scoreBlue": 3,
+            "roomIds": [116000001],
+            "activeRoomId": 116000001,
+            "beatmaps": [
+              {
+                "slotLabel": "NM1",
+                "beatmapId": 1010101,
+                "winner": "red",
+                "scores": [
+                  { "userId": 1001, "username": "Aster", "score": 820000, "passed": true }
+                ]
+              }
+            ]
+          }
         },
         {
-          "id": "match_group_lobby",
+          "id": "q4n8v2c5",
+          "type": "lobby",
           "groupId": null,
+          "teamIds": [0, 1, 2],
+          "roomMode": "head_to_head",
           "refereeIds": [],
           "scheduledAt": "2026-12-02T12:00:00.000Z",
           "result": {
-            "scoreRed": 0,
-            "scoreBlue": 0
-          },
-          "winCondition": "score",
-          "type": "lobby",
-          "teamIds": [
-            0,
-            1,
-            2
-          ],
-          "roomMode": "head_to_head"
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         }
       ]
     },
     {
-      "id": "stage_knockout",
       "name": "Knockout",
-      "order": 1,
       "type": "knockout",
-      "groups": [],
-      "bestOf": 11,
+      "winCondition": "score_v2",
       "slots": [
-        {
-          "id": "slot_nm1_ko",
-          "label": "NM1",
-          "category": "NM",
-          "beatmapId": 2020201,
-          "rulesetId": null,
-          "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
-        },
-        {
-          "id": "slot_dt1_ko",
-          "label": "DT1",
-          "category": "DT",
-          "beatmapId": 2020202,
-          "rulesetId": null,
-          "requiredMods": [
-            "DT"
-          ],
-          "allowedMods": [],
-          "freestyle": false
-        },
-        {
-          "id": "slot_tb_ko",
-          "label": "TB",
-          "category": "TB",
-          "beatmapId": 2020203,
-          "rulesetId": null,
-          "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
-        }
+        { "category": "NM", "beatmapId": 2020201 },
+        { "category": "DT", "beatmapId": 2020202, "requiredMods": ["DT"] },
+        { "category": "TB", "beatmapId": 2020203 }
       ],
       "flow": {
-        "id": "flow_knockout",
-        "name": "Protect, ban, pick",
         "phases": [
-          {
-            "id": "phase_protect_ko",
-            "action": "protect",
-            "countPerTeam": 1,
-            "phaseOrder": "abab"
-          },
-          {
-            "id": "phase_ban_ko",
-            "action": "ban",
-            "countPerTeam": 1,
-            "phaseOrder": "abab"
-          },
-          {
-            "id": "phase_pick_ko",
-            "action": "pick",
-            "countPerTeam": 5,
-            "phaseOrder": "abab"
-          }
+          { "action": "protect", "countPerTeam": 1, "order": "abab" },
+          { "action": "ban", "countPerTeam": 1, "order": "abab" },
+          { "action": "pick", "countPerTeam": 5, "order": "abab" }
         ],
         "triggers": [
           {
-            "id": "trigger_match_point",
-            "subject": "team_one",
+            "subject": "red",
             "threshold": 5,
-            "repeatEvery": null,
+            "repeatEvery": 0,
             "grantTo": "opponent",
             "action": "protect",
             "count": 1
           }
         ]
       },
-      "scoringScheme": {
-        "id": "score_knockout",
-        "name": "Score V2",
-        "winCondition": "score_v2",
-        "aggregation": "sum",
-        "modMultipliers": {}
-      },
       "matches": [
         {
-          "id": "match_final",
+          "id": "r3t6y8u9",
+          "type": "match",
           "groupId": null,
-          "refereeIds": [
-            9001,
-            9002
-          ],
+          "teamRedId": 0,
+          "teamBlueId": 2,
+          "roomMode": "team_versus",
+          "refereeIds": [9001, 9002],
           "scheduledAt": "2026-12-10T12:00:00.000Z",
           "result": {
             "scoreRed": 0,
-            "scoreBlue": 0
-          },
-          "winCondition": "score_v2",
-          "type": "match",
-          "teamRedId": 0,
-          "teamBlueId": 2,
-          "roomMode": "team_versus"
+            "scoreBlue": 0,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         }
       ]
     }
   ],
   "automation": {
-    "match_created": [],
-    "beatmap_started": [],
     "beatmap_completed": [
       {
         "type": "chat",
         "template": "{{team_red}} {{score_red}} - {{score_blue}} {{team_blue}} ({{slot}})"
       }
-    ],
-    "match_finished": [],
-    "action_applied": []
+    ]
   },
-  "revision": 1,
-  "createdAt": "2026-11-01T00:00:00.000Z",
-  "updatedAt": "2026-11-01T00:00:00.000Z",
-  "source": null
+  "webhooks": [
+    {
+      "kind": "discord",
+      "name": "Results",
+      "url": "https://discord.com/api/webhooks/000000000000000000/example-token",
+      "triggers": ["beatmap_completed", "match_finished"]
+    }
+  ],
+  "winByRules": []
 }
