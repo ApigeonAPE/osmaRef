@@ -199,7 +199,7 @@ export const zhCN: Record<string, string> = {
   'Authorize with osu!': '授权 osu! 账号',
   'IRC connected': 'IRC 已连接',
   'Advanced IRC settings': 'IRC 高级设置',
-  'Store IRC message history': '保存 IRC 房间消息历史',
+  'Save IRC chat': '保存 IRC 聊天',
   'New message': '新消息',
   'Restore defaults': '恢复默认',
   'IRC settings restored': 'IRC 设置已恢复默认',

@@ -430,7 +430,7 @@ export function SettingsPage() {
               onChange={(event) => void toggleStoreIrcHistory(event.target.checked)}
             />
             <span className="switch-track" />
-            {t('Store IRC message history')}
+            {t('Save IRC chat')}
           </label>
           <details className="advanced-settings">
             <summary>{t('Advanced IRC settings')}</summary>

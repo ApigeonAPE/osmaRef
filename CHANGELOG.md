@@ -47,3 +47,15 @@
 ## Other changes
 
 * Some visual changes by @ApigeonAPE
+
+:: v0.8.0
+
+## New features
+
+- Check if players are in right slots | by @ApigeonAPE
+- Resume saved message when `Save IRC chat` enabled | by @ApigeonAPE
+- Sync most changes from tournament after created match room | by @ApigeonAPE
+
+## Other changes
+
+- Some visual changes | by @ApigeonAPE
