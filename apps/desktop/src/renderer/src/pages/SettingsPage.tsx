@@ -328,7 +328,7 @@ export function SettingsPage() {
         </div>
       </Section>
 
-      <Section title={t('Chat appearance')}>
+      <Section title={t('Chat panel')}>
         <div className="form-grid">
           <Field label={t('Font family')}>
             <input
@@ -360,6 +360,15 @@ export function SettingsPage() {
               }
             />
           </Field>
+          <label className="switch wide">
+            <input
+              type="checkbox"
+              checked={settings.showIncorrectSlotWarning}
+              onChange={(event) => patch('showIncorrectSlotWarning', event.target.checked)}
+            />
+            <span className="switch-track" />
+            {t('Show incorrect slot warning')}
+          </label>
         </div>
       </Section>
 
@@ -407,13 +416,22 @@ export function SettingsPage() {
       </Section>
 
         <Section
-          title={t('Bancho IRC')}
+          title={t('IRC')}
           actions={
             <button type="button" className="ghost small" onClick={() => void restoreIrcDefaults()}>
               {t('Restore defaults')}
             </button>
           }
         >
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={settings.storeIrcMessageHistory}
+              onChange={(event) => void toggleStoreIrcHistory(event.target.checked)}
+            />
+            <span className="switch-track" />
+            {t('Save IRC chat')}
+          </label>
           <details className="advanced-settings">
             <summary>{t('Advanced IRC settings')}</summary>
             <div className="form-grid">
@@ -582,16 +600,6 @@ export function SettingsPage() {
               <option value="warn">{t('Warn')}</option>
               <option value="error">{t('Error')}</option>
             </select>
-          </Field>
-          <Field label={t('Store IRC message history')}>
-            <span className="switch">
-              <input
-                type="checkbox"
-                checked={settings.storeIrcMessageHistory}
-                onChange={(event) => void toggleStoreIrcHistory(event.target.checked)}
-              />
-              <span className="switch-track" />
-            </span>
           </Field>
         </div>
       </Section>

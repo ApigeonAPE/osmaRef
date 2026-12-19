@@ -1,11 +1,21 @@
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { IrcChannelRecord } from '@osmaref/contracts';
+import { basename, join } from 'node:path';
+import { IrcChannelRecordSchema, type IrcChannelRecord } from '@osmaref/contracts';
 
 /** One channel file rotates after this many bytes. */
 export const MAX_IRC_LOG_BYTES = 8 * 1024 * 1024;
+/** Maximum number of recent history messages read for chat backfill. */
+export const MAX_IRC_HISTORY_READ = 500;
+/** Chunk size used when reading channel logs backwards from the tail. */
+const TAIL_CHUNK_BYTES = 64 * 1024;
 /** Kept as `<channel>.ndjson.1` and `.2`. */
 const ROTATIONS = 2;
+
+export interface IrcChannelLogEntry {
+  /** Stable identifier derived from `<fileName>:<byteOffset>`. */
+  id: string;
+  record: IrcChannelRecord;
+}
 
 /** Turns `#mp_123` into a filename stem that survives every filesystem. */
 export function channelFileStem(channel: string): string {
@@ -58,6 +68,37 @@ export class IrcChannelLog {
   /** Resolves once every queued write has finished; used by tests and shutdown. */
   idle(): Promise<void> {
     return this.queue;
+  }
+
+  /**
+   * Reads up to `limit` most recent PRIVMSG records for `channel`, walking
+   * backwards from the active file into rotated `.1` / `.2` files.
+   */
+  async readRecent(channel: string, limit: number): Promise<IrcChannelLogEntry[]> {
+    const safeLimit = Math.max(0, Math.min(MAX_IRC_HISTORY_READ, Math.floor(limit)));
+    if (safeLimit === 0) return [];
+    await this.idle();
+
+    const baseFile = channelFilePath(this.dir, channel);
+    const channelLower = channel.toLowerCase();
+    const candidates = [baseFile];
+    for (let i = 1; i <= ROTATIONS; i += 1) {
+      candidates.push(`${baseFile}.${i}`);
+    }
+
+    const collected: IrcChannelLogEntry[] = [];
+    for (const file of candidates) {
+      if (collected.length >= safeLimit) break;
+      const entries = await readRecentFromFile(
+        file,
+        basename(file),
+        channelLower,
+        safeLimit - collected.length,
+      );
+      collected.push(...entries);
+    }
+
+    return collected.reverse();
   }
 
   private async rotateIfNeeded(file: string): Promise<void> {
@@ -205,4 +246,82 @@ export async function readChannelLogAll(
     records: parseNdjsonLines(rawNdjson),
     rawNdjson,
   };
+}
+
+function parseChannelHistoryLine(
+  lineBuf: Buffer,
+  fileName: string,
+  byteOffset: number,
+  channelLower: string,
+): IrcChannelLogEntry | null {
+  const trimmed = lineBuf.toString('utf8').trim();
+  if (!trimmed) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const parsed = IrcChannelRecordSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const record = parsed.data;
+  if (record.command !== 'PRIVMSG') return null;
+  if (record.channel.toLowerCase() !== channelLower) return null;
+  return {
+    id: `${fileName}:${byteOffset}`,
+    record,
+  };
+}
+
+/** Reads matching PRIVMSG entries backwards from a single file (newest first). */
+async function readRecentFromFile(
+  filePath: string,
+  fileName: string,
+  channelLower: string,
+  limit: number,
+): Promise<IrcChannelLogEntry[]> {
+  if (limit <= 0) return [];
+  let handle: Awaited<ReturnType<typeof open>> | null = null;
+  const found: IrcChannelLogEntry[] = [];
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile() || info.size === 0) return [];
+    let pos = info.size;
+    let carry: Buffer = Buffer.alloc(0);
+    handle = await open(filePath, 'r');
+
+    while (pos > 0 && found.length < limit) {
+      const readSize = Math.min(TAIL_CHUNK_BYTES, pos);
+      pos -= readSize;
+      const chunk = Buffer.alloc(readSize);
+      const { bytesRead } = await handle.read(chunk, 0, readSize, pos);
+      if (bytesRead === 0) break;
+      const slice = bytesRead === readSize ? chunk : chunk.subarray(0, bytesRead);
+      const combined = carry.length > 0 ? Buffer.concat([slice, carry]) : slice;
+
+      let lineEnd = combined.length;
+      for (let i = combined.length - 1; i >= 0; i -= 1) {
+        if (combined[i] !== 0x0a) continue;
+        const lineBuf = combined.subarray(i + 1, lineEnd);
+        const lineStartOffset = pos + i + 1;
+        lineEnd = i;
+        const entry = parseChannelHistoryLine(lineBuf, fileName, lineStartOffset, channelLower);
+        if (entry) {
+          found.push(entry);
+          if (found.length >= limit) return found;
+        }
+      }
+      carry = combined.subarray(0, lineEnd);
+    }
+
+    if (carry.length > 0 && found.length < limit) {
+      const entry = parseChannelHistoryLine(carry, fileName, 0, channelLower);
+      if (entry) found.push(entry);
+    }
+  } catch {
+    // Missing or unreadable rotated file stops reading this file only.
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+  return found;
 }

@@ -468,9 +468,9 @@
   opacity: 0.72;
 }
 
-.pool-row.action-pick, .pool-row.action-ban, .pool-row.action-protect {
-  border-width: 2px;
-  padding: 6px 9px;
+.pool-row.action-pick, .pool-row.action-ban, .pool-row.action-protect, .pool-row.current {
+  border-width: 3px;
+  padding: 5px 8px;
 }
 
 .pool-row.current {
@@ -478,11 +478,11 @@
 }
 
 .pool-row.team-one {
-  border-color: var(--team-red-strong);
+  border-color: var(--team-red-text);
 }
 
 .pool-row.team-two {
-  border-color: var(--team-blue-strong);
+  border-color: var(--team-blue-text);
 }
 
 .pool-overlay {
@@ -502,20 +502,20 @@
   opacity: 0.95;
 }
 
-.pool-row.team-one .pool-overlay {
+.pool-overlay.team-one {
   color: var(--team-red-solid);
 }
 
-.pool-row.team-two .pool-overlay {
+.pool-overlay.team-two {
   color: var(--team-blue-solid);
 }
 
-.pool-row.action-ban .pool-overlay-icon {
+.pool-overlay.overlay-ban .pool-overlay-icon {
   -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_forbid.svg') center / contain no-repeat;
   mask: url('@assets/HarmonyOS_Icons/ic_public_forbid.svg') center / contain no-repeat;
 }
 
-.pool-row.action-protect .pool-overlay-icon {
+.pool-overlay.overlay-protect .pool-overlay-icon {
   -webkit-mask: url('@assets/HarmonyOS_Icons/ic_privacy_statement.svg') center / contain no-repeat;
   mask: url('@assets/HarmonyOS_Icons/ic_privacy_statement.svg') center / contain no-repeat;
 }

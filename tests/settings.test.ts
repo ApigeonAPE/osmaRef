@@ -78,4 +78,15 @@ describe('appearance settings', () => {
     }
     expect(SettingsPatchSchema.safeParse({ accent: 'red' }).success).toBe(false);
   });
+
+  it('defaults incorrect slot warning to true and validates boolean patches', () => {
+    expect(DEFAULT_SETTINGS.showIncorrectSlotWarning).toBe(true);
+    expect(
+      SettingsPatchSchema.parse({ showIncorrectSlotWarning: false }).showIncorrectSlotWarning,
+    ).toBe(false);
+    expect(
+      SettingsPatchSchema.parse({ showIncorrectSlotWarning: true }).showIncorrectSlotWarning,
+    ).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ showIncorrectSlotWarning: 'yes' }).success).toBe(false);
+  });
 });

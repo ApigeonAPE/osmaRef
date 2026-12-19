@@ -162,6 +162,7 @@ const api: DesktopApi = {
     applyAction: (input) => invoke<MatchSession>(IPC.sessionsApplyAction, input),
     skipScore: (input) => invoke<MatchSession>(IPC.sessionsSkipScore, input),
     syncMatch: (sessionId: string) => invoke<MatchSession>(IPC.sessionsSyncMatch, sessionId),
+    syncConfig: (sessionId: string) => invoke<MatchSession>(IPC.sessionsSyncConfig, sessionId),
     undo: (id) => invoke<MatchSession>(IPC.sessionsUndo, id),
     adjustScore: (input) => invoke<MatchSession>(IPC.sessionsAdjustScore, input),
     setFirstTeams: (input) => invoke<MatchSession>(IPC.sessionsSetFirstTeams, input),

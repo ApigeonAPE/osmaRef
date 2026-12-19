@@ -16,11 +16,14 @@ import {
   type Platform,
 } from '@osmaref/contracts';
 import {
+  checkPlayerSlot,
   formatRandomPickMessage,
   parseRollReply,
   shuffleSlots,
   type RollReply,
+  type SlotCheckContext,
 } from '@osmaref/domain';
+import { formatSlotIssue } from '../slot-warning';
 import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
 import { useI18n } from '../i18n';
@@ -286,6 +289,31 @@ export function WorkbenchPage({
   const pending = session && !directSelection ? session.queue[session.cursor] ?? null : null;
   const lastAction = session?.actions.at(-1) ?? null;
   const room = session ? model.snapshots[session.id] ?? null : null;
+  const slotCheckContext = useMemo<SlotCheckContext | null>(() => {
+    if (!session || !tournament || isChatOnly || isQuickRoom || !settings.showIncorrectSlotWarning) {
+      return null;
+    }
+    const redMembers =
+      tournament.teams.find((team) => String(team.id) === session.teamOneId)?.members ?? [];
+    const blueMembers =
+      tournament.teams.find((team) => String(team.id) === session.teamTwoId)?.members ?? [];
+    return {
+      matchKind: session.matchKind,
+      isQuickRoom,
+      teamSize: tournament.teamSize,
+      matchType: room?.matchType ?? session.matchType,
+      transport: session.transport,
+      redMembers,
+      blueMembers,
+    };
+  }, [
+    session,
+    tournament,
+    isChatOnly,
+    isQuickRoom,
+    settings.showIncorrectSlotWarning,
+    room?.matchType,
+  ]);
   const hasPlaylistHead = Boolean(session && !isChatOnly && room && roomOpen);
 
   useEffect(() => {
@@ -1221,12 +1249,17 @@ export function WorkbenchPage({
                             const kickArmed = Boolean(
                               canKick && player && kickTargetUserId === player.userId,
                             );
+                            const slotIssueText =
+                              player && slotCheckContext
+                                ? formatSlotIssue(checkPlayerSlot(player, slotCheckContext), t)
+                                : null;
                             return (
                               <div
                                 key={key}
+                                title={slotIssueText ?? undefined}
                                 className={`player-row${showPlayerSlots ? ' slotted' : ''}${
                                   canKick ? ' kickable' : ''
-                                }${
+                                }${slotIssueText ? ' slot-issue' : ''}${
                                   player
                                     ? ` ${player.team ?? 'none'}${
                                         player.status === 'ready'
@@ -1395,6 +1428,7 @@ export function WorkbenchPage({
                   slots={isChatOnly ? undefined : pool?.slots}
                   onSelectSlot={applySlot}
                   slotHint={slotHint}
+                  slotCheckContext={slotCheckContext}
                 />
               </div>
 
@@ -1714,13 +1748,16 @@ export function WorkbenchPage({
                           slot={slot}
                           info={info}
                           failure={failure}
-                                          action={action}
+                          action={action}
+                          protectedBy={protectedSlot ? (protector ?? null) : undefined}
                           current={Boolean(current)}
                           actionable={actionable}
                           teamOneId={session.teamOneId}
                           teamTwoId={session.teamTwoId}
                           title={`beatmap ${slot.beatmapId}${
                             action ? `, ${action.kind} by ${teamName(action.teamId)}` : ''
+                          }${
+                            used && protectedSlot ? `, protect by ${teamName(protector)}` : ''
                           }${failure ? `, ${failure.message}` : ''}`}
                           onActivate={() => applySlot(slot)}
                           onContextMenu={(event) => {
@@ -2027,6 +2064,12 @@ export function WorkbenchPage({
             setBindOpen(false);
             await model.refreshSessions();
             await model.refreshTournaments();
+          }}
+          onSync={async () => {
+            await window.osmaRef.sessions.syncConfig(session.id);
+            setBindOpen(false);
+            await model.refreshSessions();
+            toast.success(t('Synced tournament config'));
           }}
         />
       ) : null}

@@ -61,6 +61,7 @@ import {
   correctionConflictMessage,
   createSession,
   diffRoomSnapshots,
+  diffSessionConfig,
   evaluateWinBy,
   automationActionsFor,
   expandAutomationMessages,
@@ -71,6 +72,7 @@ import {
   recordResult as recordSessionResult,
   reopenRoomSession,
   setFirstTeams as setSessionFirstTeams,
+  syncSessionConfig as syncRoomSessionConfig,
   undoLast,
 } from '@osmaref/domain';
 import {
@@ -91,8 +93,10 @@ import {
   mergeScores,
   mplinkGames,
   buildAutomationEmbeds,
+  displayNameFromNick,
   payloadFromEmbeds,
   sendDiscordWebhook,
+  unwrapCtcpAction,
   type DiscordEmbed,
   type DiscordWebhookStyle,
   scoresDiffer,
@@ -110,7 +114,7 @@ import type { ServerClient } from './server-client';
 import type { SettingsStore } from './settings';
 import { formatErrorDetails, type AppLogger } from './logger';
 import type { WinByStore } from './winby-store';
-import type { IrcChannelLog } from './irc-log';
+import { MAX_IRC_HISTORY_READ, type IrcChannelLog, type IrcChannelLogEntry } from './irc-log';
 import { runWinBy } from './winby';
 const MODE_RULESETS: Record<Exclude<TournamentMode, 'multi'>, number> = {
   osu: 0,
@@ -693,7 +697,7 @@ export class ConnectionManager {
     const transport = kind === 'irc' ? this.irc : this.hub;
     if (!transport) {
       throw new Error(
-        kind === 'irc' ? 'connect to Bancho IRC first' : 'connect to the Referee Hub first',
+        kind === 'irc' ? 'connect to IRC first' : 'connect to the Referee Hub first',
       );
     }
 
@@ -796,7 +800,7 @@ export class ConnectionManager {
       input.transport === 'irc' ? this.irc : this.hub;
     if (!transport) {
       throw new Error(
-        input.transport === 'irc' ? 'connect to Bancho IRC first' : 'connect to the Referee Hub first',
+        input.transport === 'irc' ? 'connect to IRC first' : 'connect to the Referee Hub first',
       );
     }
     const name = input.name.trim() || 'Quick room';
@@ -855,7 +859,7 @@ export class ConnectionManager {
     const kind = input.transport;
     const transport = kind === 'irc' ? this.irc : this.hub;
     if (!transport) {
-      throw new Error(kind === 'irc' ? 'connect to Bancho IRC first' : 'connect to the Referee Hub first');
+      throw new Error(kind === 'irc' ? 'connect to IRC first' : 'connect to the Referee Hub first');
     }
 
     let roomId: string;
@@ -1222,7 +1226,7 @@ export class ConnectionManager {
     const rulesetId = resolvePlaylistRuleset(beatmap.mode, input.rulesetId);
     if (session.transport === 'irc') {
       const transport = this.irc;
-      if (!transport) throw new Error('connect to Bancho IRC first');
+      if (!transport) throw new Error('connect to IRC first');
       await transport.editBeatmap(session.roomId, {
         beatmapId: input.beatmapId,
         rulesetId,
@@ -1314,7 +1318,7 @@ export class ConnectionManager {
     if (!transport) {
       throw new Error(
         session.transport === 'irc'
-          ? 'connect to Bancho IRC first'
+          ? 'connect to IRC first'
           : 'connect to the Referee Hub first',
       );
     }
@@ -1983,6 +1987,46 @@ export class ConnectionManager {
     return committed;
   }
 
+  /** Pulls the latest stored tournament configuration into an open session. */
+  async syncSessionConfig(sessionId: string): Promise<MatchSession> {
+    const session = this.requireSession(sessionId);
+    if (this.isQuickSession(session) || session.chatOnly) {
+      throw new Error('quick rooms and chat channels cannot sync tournament configuration');
+    }
+    if (!isRoomOpen(session)) {
+      throw new DomainError(
+        'SESSION_NOT_ACTIVE',
+        `cannot sync configuration for a ${session.closedAt !== null ? 'closed' : session.status} session`,
+      );
+    }
+    const tournament = this.store.getTournament(session.tournamentId);
+    if (!tournament) throw new Error('tournament not found');
+    const stage = findStageForMatch(tournament, session.matchId);
+    const match = stage?.matches.find((entry) => entry.id === session.matchId);
+    if (!stage || !match) throw new Error('match not found');
+
+    const diff = diffSessionConfig(session, tournament);
+    const winByRule = this.winby.get(stage.winByRuleId);
+    const winBy = winByRule ? winBySnapshot(winByRule) : null;
+    const now = new Date().toISOString();
+    const synced = syncRoomSessionConfig(session, this.snapshotFor(tournament), winBy, now);
+    const projected = this.updateSnapshotResult(synced);
+
+    this.persistSession(projected);
+    this.appendEvent(projected, 'room_settings_changed', 'synced tournament configuration', {
+      revision: tournament.revision,
+      changes: diff.changedSections,
+    });
+    this.emit({ type: 'session_updated', session: projected });
+    this.emitState();
+    this.log(
+      'info',
+      'room',
+      `synced tournament configuration for match ${projected.matchId} (revision ${tournament.revision})`,
+    );
+    return projected;
+  }
+
   async undo(sessionId: string): Promise<MatchSession> {
     const session = this.requireSession(sessionId);
     if (!isRoomOpen(session)) {
@@ -2135,9 +2179,111 @@ export class ConnectionManager {
 
   async chatHistory(sessionId: string, limit = 100): Promise<ChatMessage[]> {
     const session = this.requireSession(sessionId);
-    const target = this.chatTargetFor(session);
-    const history = await target.transport.history(target.channelId, limit);
-    return history.map((message) => this.toChatMessage(message, sessionId, session.transport));
+    if (session.transport !== 'irc') {
+      const target = this.chatTargetFor(session);
+      const history = await target.transport.history(target.channelId, limit);
+      return history.map((message) => this.toChatMessage(message, sessionId, session.transport));
+    }
+    const safeLimit = Math.max(0, Math.min(MAX_IRC_HISTORY_READ, Math.floor(limit)));
+    if (safeLimit === 0) return [];
+    const channelId = this.ircChannelForSession(session);
+    if (!channelId) return [];
+
+    const memHistory = this.ircChat
+      ? (await this.ircChat.history(channelId, safeLimit)).map((message) =>
+          this.toChatMessage(message, sessionId, 'irc'),
+        )
+      : [];
+    if (memHistory.length >= safeLimit) return memHistory;
+    if (!this.ircLog || !this.settings.get().storeIrcMessageHistory) return memHistory;
+
+    const entries = await this.ircLog.readRecent(channelId, safeLimit + memHistory.length);
+    if (entries.length === 0) return memHistory;
+
+    const deduped = this.dedupeIrcLogEntries(entries);
+    const diskMessages = deduped.map((entry) => this.ircLogEntryToChatMessage(entry, sessionId));
+    const dropped = new Set<number>();
+    for (const mem of memHistory) {
+      const memAt = Date.parse(mem.at);
+      const memUser = normalizeIrcNick(mem.username);
+      const memText = unwrappedChatText(mem.text);
+      for (let i = 0; i < diskMessages.length; i += 1) {
+        if (dropped.has(i)) continue;
+        const disk = diskMessages[i]!;
+        if (
+          disk.self === mem.self &&
+          normalizeIrcNick(disk.username) === memUser &&
+          unwrappedChatText(disk.text) === memText &&
+          Math.abs(Date.parse(disk.at) - memAt) <= 2000
+        ) {
+          dropped.add(i);
+          break;
+        }
+      }
+    }
+    const remaining = diskMessages.filter((_, index) => !dropped.has(index));
+    if (remaining.length === 0) return memHistory;
+    return [...remaining, ...memHistory]
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .slice(-safeLimit);
+  }
+
+  private ircChannelForSession(session: MatchSession): string | null {
+    const mapped = this.channels.get(session.id);
+    if (mapped) return mapped;
+    if (!session.roomId) return null;
+    return session.chatOnly || session.roomId.startsWith('#')
+      ? session.roomId
+      : `#mp_${session.roomId}`;
+  }
+
+  private dedupeIrcLogEntries(entries: IrcChannelLogEntry[]): IrcChannelLogEntry[] {
+    const recentSelf = new Map<string, { out: number[]; in: number[] }>();
+    const kept: IrcChannelLogEntry[] = [];
+    for (const entry of entries) {
+      const { record } = entry;
+      const self = record.direction === 'out' || record.self || this.isSelfNick(record.nick);
+      if (!self) {
+        kept.push(entry);
+        continue;
+      }
+      const key = unwrappedChatText(record.text);
+      const at = Date.parse(record.at);
+      const bucket = recentSelf.get(key) ?? { out: [], in: [] };
+      const prune = (times: number[]) => times.filter((time) => Math.abs(at - time) < 30_000);
+      bucket.out = prune(bucket.out);
+      bucket.in = prune(bucket.in);
+      const opposite = record.direction === 'out' ? bucket.in : bucket.out;
+      if (opposite.length > 0) {
+        opposite.shift();
+        if (bucket.out.length === 0 && bucket.in.length === 0) recentSelf.delete(key);
+        else recentSelf.set(key, bucket);
+        continue;
+      }
+      (record.direction === 'out' ? bucket.out : bucket.in).push(at);
+      recentSelf.set(key, bucket);
+      kept.push(entry);
+    }
+    return kept;
+  }
+
+  private ircLogEntryToChatMessage(entry: IrcChannelLogEntry, sessionId: string): ChatMessage {
+    const { record } = entry;
+    const self = record.direction === 'out' || record.self || this.isSelfNick(record.nick);
+    const unwrapped = unwrapCtcpAction(record.text);
+    return {
+      id: `hist:${entry.id}`,
+      channelId: record.channel,
+      sessionId,
+      userId: self ? (this.serverUser?.userId ?? null) : null,
+      username: displayNameFromNick(record.nick),
+      text: unwrapped ? unwrapped.text : record.text,
+      at: record.at,
+      self,
+      system: false,
+      action: unwrapped !== null || record.action,
+      source: 'irc',
+    };
   }
 
   getRoomSnapshot(sessionId: string): RoomSnapshot | null {
@@ -2233,6 +2379,7 @@ export class ConnectionManager {
     this.socket?.close();
     await this.hub?.disconnect();
     await this.irc?.disconnect();
+    await this.ircLog?.idle();
   }
 
   // --- transport events ----------------------------------------------------
@@ -3149,8 +3296,9 @@ export class ConnectionManager {
 
   private chatTargetFor(session: MatchSession): ChatTarget {
     const channelId =
-      this.channels.get(session.id) ??
-      (session.transport === 'irc' && session.roomId ? `#mp_${session.roomId}` : null);
+      session.transport === 'irc'
+        ? this.ircChannelForSession(session)
+        : (this.channels.get(session.id) ?? null);
     if (!channelId) throw new Error('this session has no chat channel yet');
 
     const transport = session.transport === 'irc' ? this.ircChat : this.webChat;
@@ -4020,6 +4168,14 @@ export function sanitizeSnapshot(snapshot: RoomSnapshot): RoomSnapshot {
 
 function normalizePlayerName(value: string): string {
   return value.replace(/_/g, ' ').trim().toLowerCase();
+}
+
+function normalizeIrcNick(value: string): string {
+  return value.replace(/ /g, '_').toLowerCase();
+}
+
+function unwrappedChatText(value: string): string {
+  return unwrapCtcpAction(value)?.text ?? value;
 }
 
 /** Multiplayer room id, or null for chat-only sessions and lobby channels. */

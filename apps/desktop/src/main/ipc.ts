@@ -262,6 +262,9 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.sessionsApplyAction, (input) =>
     ctx.connections.applyAction(parse(ApplyActionInputSchema, input, 'apply action')),
   );
+  handle(IPC.sessionsSyncConfig, (sessionId) =>
+    ctx.connections.syncSessionConfig(parse(z.string().min(1).max(128), sessionId, 'session id')),
+  );
   handle(IPC.sessionsSyncMatch, async (sessionId) => {
     const session = await ctx.connections.syncMatch(String(sessionId));
     if (session.committedAt === null) return session;

@@ -215,7 +215,7 @@ export function recordResult(
 const INCOMPLETE_FLOW = 'flow ended before a team reached the required wins';
 
 /** Decide the outcome from the score, even when the scheduled picks have run out. */
-function resolveOutcome(next: MatchSession, grantTriggers: boolean): MatchSession {
+export function resolveOutcome(next: MatchSession, grantTriggers: boolean): MatchSession {
   const target = requiredWins(next.bestOf);
   next.needsReview = next.needsReview.filter((reason) => reason !== INCOMPLETE_FLOW);
   if (next.wins.team_one >= target || next.wins.team_two >= target) {

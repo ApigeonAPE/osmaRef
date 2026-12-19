@@ -379,4 +379,186 @@ describe('ConnectionManager IRC wire messages', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('backfills IRC history from disk when disconnected and respects storeIrcMessageHistory', async () => {
+    const on = await setup(true);
+    try {
+      on.ircLog.append({
+        at: '2026-01-01T00:00:01.000Z',
+        channel: '#mp_123',
+        direction: 'in',
+        command: 'PRIVMSG',
+        nick: 'Some_Player',
+        target: '#mp_123',
+        text: 'hello',
+        action: false,
+        self: false,
+      });
+      on.ircLog.append({
+        at: '2026-01-01T00:00:02.000Z',
+        channel: '#mp_123',
+        direction: 'in',
+        command: 'PRIVMSG',
+        nick: 'BanchoBot',
+        target: '#mp_123',
+        text: '\u0001ACTION waves\u0001',
+        action: true,
+        self: false,
+      });
+      on.ircLog.append({
+        at: '2026-01-01T00:00:03.000Z',
+        channel: '#mp_123',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: '!mp settings',
+        action: false,
+        self: true,
+      });
+      on.ircLog.append({
+        at: '2026-01-01T00:00:04.000Z',
+        channel: '#mp_123',
+        direction: 'in',
+        command: 'NOTICE',
+        nick: 'BanchoBot',
+        target: '#mp_123',
+        text: 'ignored notice',
+        action: false,
+        self: false,
+      });
+      await on.ircLog.idle();
+
+      const beforeEvents = on.store.listEvents('session-1').filter((e) => e.type === 'chat_message');
+      const history = await on.manager.chatHistory('session-1', 10);
+      expect(history.map((m) => ({ user: m.username, text: m.text, action: m.action, self: m.self }))).toEqual([
+        { user: 'Some Player', text: 'hello', action: false, self: false },
+        { user: 'BanchoBot', text: 'waves', action: true, self: false },
+        { user: 'Me', text: '!mp settings', action: false, self: true },
+      ]);
+      expect(history.every((m) => m.id.startsWith('hist:'))).toBe(true);
+      // Backfill must not write duplicate lobby log events.
+      const afterEvents = on.store.listEvents('session-1').filter((e) => e.type === 'chat_message');
+      expect(afterEvents).toHaveLength(beforeEvents.length);
+
+      // chatOnly channels keep `#` in roomId and resolve to the matching file.
+      on.store.saveSession(
+        MatchSessionSchema.parse({
+          id: 'session-chat',
+          tournamentId: 'tournament-1',
+          matchId: 'match-chat',
+          tournamentRevision: 1,
+          matchName: '#osu',
+          teamOneId: 'team-a',
+          teamTwoId: 'team-b',
+          transport: 'irc',
+          status: 'active',
+          bestOf: 9,
+          roomId: '#osu',
+          roomName: '#osu',
+          chatOnly: true,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        }),
+      );
+      on.ircLog.append({
+        at: '2026-01-01T00:00:05.000Z',
+        channel: '#osu',
+        direction: 'in',
+        command: 'PRIVMSG',
+        nick: 'Other',
+        target: '#osu',
+        text: 'public hi',
+        action: false,
+        self: false,
+      });
+      await on.ircLog.idle();
+      expect((await on.manager.chatHistory('session-chat', 10)).map((m) => m.text)).toEqual(['public hi']);
+    } finally {
+      on.store.close();
+      rmSync(on.dir, { recursive: true, force: true });
+    }
+
+    // Even when a file exists on disk, turning the setting off disables backfill.
+    const off = await setup(false);
+    try {
+      off.ircLog.append({
+        at: '2026-01-01T00:00:01.000Z',
+        channel: '#mp_123',
+        direction: 'in',
+        command: 'PRIVMSG',
+        nick: 'Some_Player',
+        target: '#mp_123',
+        text: 'old message',
+        action: false,
+        self: false,
+      });
+      await off.ircLog.idle();
+      expect(await off.manager.chatHistory('session-1', 10)).toEqual([]);
+    } finally {
+      off.store.close();
+      rmSync(off.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('deduplicates in-memory messages against disk copies 1:1 while keeping repeated lines across restarts', async () => {
+    const { dir, store, manager, internal, ircLog } = await setup(true);
+    try {
+      const client = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'Me',
+        password: 'token',
+      });
+      const ircChat = new IrcChatTransport(client, 'Me');
+      (manager as unknown as { ircChat: IrcChatTransport }).ircChat = ircChat;
+
+      // Older message from a previous process with identical text "gg".
+      ircLog.append({
+        at: '2026-01-01T00:00:00.000Z',
+        channel: '#mp_123',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: 'gg',
+        action: false,
+        self: true,
+      });
+      await ircLog.idle();
+
+      // Current process sends "gg" twice in a row.
+      internal.onWireMessage({
+        at: '2026-01-01T00:05:00.000Z',
+        channel: '#mp_123',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: 'gg',
+        action: false,
+      });
+      internal.onWireMessage({
+        at: '2026-01-01T00:05:01.000Z',
+        channel: '#mp_123',
+        direction: 'out',
+        command: 'PRIVMSG',
+        nick: 'Me',
+        target: '#mp_123',
+        text: 'gg',
+        action: false,
+      });
+      await ircLog.idle();
+
+      const history = await manager.chatHistory('session-1', 10);
+      expect(history).toHaveLength(3);
+      expect(history[0]?.id.startsWith('hist:')).toBe(true);
+      expect(history[1]?.id.startsWith('out:')).toBe(true);
+      expect(history[2]?.id.startsWith('out:')).toBe(true);
+      expect(history.map((m) => m.text)).toEqual(['gg', 'gg', 'gg']);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

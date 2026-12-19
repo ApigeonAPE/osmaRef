@@ -25,6 +25,7 @@ export function BeatmapRow({
   info,
   failure,
   action,
+  protectedBy,
   current = false,
   played = false,
   actionable = false,
@@ -48,6 +49,7 @@ export function BeatmapRow({
   info?: BeatmapInfo;
   failure?: BeatmapLookupFailure;
   action?: BeatmapRowAction | null;
+  protectedBy?: string | null;
   current?: boolean;
   played?: boolean;
   actionable?: boolean;
@@ -60,13 +62,24 @@ export function BeatmapRow({
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
 }) {
   const { t } = useI18n();
-  const teamClass =
-    action?.teamId && action.teamId === teamOneId
+  const teamClassFor = (teamId: string | null | undefined) =>
+    teamId && teamId === teamOneId
       ? ' team-one'
-      : action?.teamId && action.teamId === teamTwoId
+      : teamId && teamId === teamTwoId
         ? ' team-two'
         : '';
+  const teamClass = teamClassFor(action?.teamId);
   const actionClass = action ? ` action-${action.kind}` : '';
+  const overlay: { kind: 'ban' | 'protect' | 'pick'; teamId: string | null } | null =
+    action?.kind === 'ban'
+      ? { kind: 'ban', teamId: action.teamId }
+      : protectedBy !== undefined
+        ? { kind: 'protect', teamId: protectedBy }
+        : action?.kind === 'protect'
+          ? { kind: 'protect', teamId: action.teamId }
+          : action?.kind === 'pick'
+            ? { kind: 'pick', teamId: action.teamId }
+            : null;
   const hasMods = requiredMods.length > 0 || allowedMods.length > 0 || freemod || freestyle;
 
   return (
@@ -149,9 +162,12 @@ export function BeatmapRow({
         {hasMods ? null : <span className="mod-chip">NM</span>}
         {trailing ?? null}
       </div>
-      {action && action.kind !== 'pick' ? (
-        <span className="pool-overlay" aria-hidden="true">
-          <span className="pool-overlay-icon" />
+      {overlay ? (
+        <span
+          className={`pool-overlay overlay-${overlay.kind}${teamClassFor(overlay.teamId)}`}
+          aria-hidden="true"
+        >
+          {overlay.kind !== 'pick' ? <span className="pool-overlay-icon" /> : null}
         </span>
       ) : null}
     </div>

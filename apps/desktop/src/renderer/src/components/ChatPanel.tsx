@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatMessage, MappoolSlot } from '@osmaref/contracts';
+import { checkBanchoSlotMessage, type SlotCheckContext } from '@osmaref/domain';
 import { buildSlotMatcher } from '../chat-slots';
+import { formatSlotIssue } from '../slot-warning';
 import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { useSettings } from '../settings';
@@ -13,12 +15,14 @@ export function ChatPanel({
   slots,
   onSelectSlot,
   slotHint,
+  slotCheckContext,
 }: {
   sessionId: string;
   transport: 'irc' | 'referee_hub';
   slots?: MappoolSlot[];
   onSelectSlot?: (slot: MappoolSlot) => void;
   slotHint?: (slot: MappoolSlot) => string;
+  slotCheckContext?: SlotCheckContext | null;
 }) {
   const model = useModel();
   const { t } = useI18n();
@@ -83,6 +87,13 @@ export function ChatPanel({
     }
     return all.filter((message) => !paired.has(message.id)).slice(-200);
   }, [history, model.messages, sessionId]);
+
+  const lastHistoryIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i]!.id.startsWith('hist:')) return i;
+    }
+    return -1;
+  }, [messages]);
 
   useEffect(() => {
     stickToBottom.current = true;
@@ -167,49 +178,71 @@ export function ChatPanel({
         }}
       >
         {messages.length === 0 ? <p className="muted small pad">{t('No messages yet.')}</p> : null}
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`chat-line${message.system ? ' system' : ''}${
-              message.username === 'BanchoBot' ? ' bot' : ''
-            }${message.self ? ' self' : ''}`}
-            style={{
-              fontFamily: settings.chatFontFamily,
-              fontSize: `${settings.chatFontSize}px`,
-              lineHeight: settings.chatLineHeight,
-            }}
-          >
-            <span style={{ minWidth: 0 }}>
-              <span className="chat-time">{formatTime(message.at)}</span>{' '}
-              <span className="chat-author">
-                &lt;{message.system ? 'osmaRef' : message.username}&gt;:
-              </span>{' '}
-              <span className="chat-text">
-                {message.action ? (
-                  <ActionText text={message.text} />
-                ) : message.system || !onSelectSlot ? (
-                  message.text
-                ) : (
-                  splitText(message.text).map((part, index) =>
-                    part.type === 'slot' ? (
-                      <button
-                        key={index}
-                        type="button"
-                        className="chat-slot"
-                        title={slotHint?.(part.slot)}
-                        onClick={() => onSelectSlot(part.slot)}
-                      >
-                        {part.text}
-                      </button>
-                    ) : (
-                      <span key={index}>{part.text}</span>
-                    ),
-                  )
-                )}
+        {messages.map((message, index) => {
+          const slotResult =
+            slotCheckContext &&
+            !message.action &&
+            !message.system &&
+            message.username === 'BanchoBot'
+              ? checkBanchoSlotMessage(message.text, slotCheckContext)
+              : null;
+          const slotWarning = slotResult ? formatSlotIssue(slotResult, t) : null;
+          return (
+          <Fragment key={message.id}>
+            <div
+              className={`chat-line${message.system ? ' system' : ''}${
+                message.username === 'BanchoBot' ? ' bot' : ''
+              }${message.self ? ' self' : ''}`}
+              style={{
+                fontFamily: settings.chatFontFamily,
+                fontSize: `${settings.chatFontSize}px`,
+                lineHeight: settings.chatLineHeight,
+              }}
+            >
+              <span style={{ minWidth: 0 }}>
+                <span className="chat-time">{formatTime(message.at)}</span>{' '}
+                <span className="chat-author">
+                  &lt;{message.system ? 'osmaRef' : message.username}&gt;:
+                </span>{' '}
+                <span className="chat-text">
+                  {message.action ? (
+                    <ActionText text={message.text} />
+                  ) : message.system || !onSelectSlot ? (
+                    message.text
+                  ) : (
+                    splitText(message.text).map((part, partIndex) =>
+                      part.type === 'slot' ? (
+                        <button
+                          key={partIndex}
+                          type="button"
+                          className="chat-slot"
+                          title={slotHint?.(part.slot)}
+                          onClick={() => onSelectSlot(part.slot)}
+                        >
+                          {part.text}
+                        </button>
+                      ) : (
+                        <span key={partIndex}>{part.text}</span>
+                      ),
+                    )
+                  )}
+                  {slotWarning ? (
+                    <>
+                      {' '}
+                      <span className="chat-slot-warning">{slotWarning}</span>
+                    </>
+                  ) : null}
+                </span>
               </span>
-            </span>
-          </div>
-        ))}
+            </div>
+            {index === lastHistoryIndex ? (
+              <div className="chat-history-divider" role="separator">
+                <span>{t('New message')}</span>
+              </div>
+            ) : null}
+          </Fragment>
+          );
+        })}
       </div>
 
       {error ? <div className="banner error small">{error}</div> : null}

@@ -112,4 +112,59 @@ describe('IRC channel log', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('reads recent PRIVMSG entries backwards across rotated files and skips NOTICE/bad/colliding lines', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-irc-tail-'));
+    try {
+      const log = new IrcChannelLog(dir, undefined, 340);
+      for (let i = 0; i < 6; i += 1) {
+        log.append({
+          ...record(`msg-${i}`, '#mp_777'),
+          at: `2026-01-01T00:00:0${i}.000Z`,
+        });
+      }
+      log.append({
+        ...record('server notice', '#mp_777'),
+        command: 'NOTICE',
+        at: '2026-01-01T00:00:09.000Z',
+      });
+      await log.idle();
+
+      const recent = await log.readRecent('#mp_777', 3);
+      expect(recent.map((e) => e.record.text)).toEqual(['msg-3', 'msg-4', 'msg-5']);
+      expect(recent[0]?.id).toMatch(/^mp_777\.ndjson(?:\.\d)?:\d+$/);
+
+      // Corrupt line + colliding channel stem should be ignored.
+      const file = channelFilePath(dir, '#mp_777');
+      writeFileSync(
+        file,
+        `${readFileSync(file, 'utf8')}{bad json\n${JSON.stringify(record('other', '#mp?777'))}\n`,
+        'utf8',
+      );
+      const after = await log.readRecent('#mp_777', 2);
+      expect(after.map((e) => e.record.text)).toEqual(['msg-4', 'msg-5']);
+
+      // Limit 0 and missing channel return empty arrays.
+      expect(await log.readRecent('#mp_777', 0)).toEqual([]);
+      expect(await log.readRecent('#mp_does_not_exist', 10)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves multi-byte UTF-8 lines across tail chunk boundaries', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-irc-utf8-'));
+    try {
+      const log = new IrcChannelLog(dir);
+      const longText = `开头${'中'.repeat(30_000)}结尾`;
+      log.append(record(longText, '#mp_utf8'));
+      log.append(record('你好世界', '#mp_utf8'));
+      await log.idle();
+
+      const recent = await log.readRecent('#mp_utf8', 2);
+      expect(recent.map((e) => e.record.text)).toEqual([longText, '你好世界']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
