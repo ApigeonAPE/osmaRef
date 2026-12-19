@@ -14,6 +14,7 @@ import {
   buildActionQueue,
   renderTemplate,
   protectedSlotLabels,
+  resolveOutcome,
   usedSlotLabels,
 } from '@osmaref/domain';
 import {
@@ -854,5 +855,100 @@ describe('manual score and first teams', () => {
     expect(state.queue[1]?.side).toBe('team_one');
     expect(state.queue[2]?.side).toBe('team_one');
     expect(state.queue[3]?.side).toBe('team_two');
+  });
+
+  it('does not crash when resolveOutcome fires triggers with empty results', () => {
+    const triggerFlow: MatchFlow = {
+      phases: [{ action: 'pick', countPerTeam: 2, order: 'abab' }],
+      triggers: [
+        { subject: 'red', threshold: 1, repeatEvery: 0, grantTo: 'opponent', action: 'ban', count: 1 },
+      ],
+    };
+    const base = createSession(
+      {
+        id: 'empty_res_trigger',
+        tournamentId: 't',
+        matchId: 'm',
+        matchName: 'm',
+        teamOneId: TEAM_ONE,
+        teamTwoId: TEAM_TWO,
+        tournamentRevision: 1,
+        rulesetId: 0,
+        matchType: 'team_versus',
+        transport: 'irc',
+        bestOf: 5,
+        now: at(0),
+      },
+      triggerFlow,
+    );
+    const updated = resolveOutcome({ ...base, wins: { team_one: 1, team_two: 0 } }, true);
+    expect(updated.queue[0]?.stepId).toBe('trigger:0');
+    expect(updated.queue[0]?.grantedByResultId).toBeUndefined();
+  });
+
+  it('keeps lobby phase and ignores wins/needsReview on undoLast and amendResult', () => {
+    const base = createSession(
+      {
+        id: 'lobby_ops',
+        tournamentId: 't',
+        matchId: 'm_lobby',
+        matchName: 'Lobby',
+        matchKind: 'lobby',
+        participantIds: [TEAM_ONE],
+        teamOneId: TEAM_ONE,
+        teamTwoId: '0',
+        tournamentRevision: 1,
+        rulesetId: 0,
+        matchType: 'head_to_head',
+        transport: 'irc',
+        bestOf: 1,
+        now: at(0),
+      },
+      null,
+    );
+    const withAction = {
+      ...base,
+      actions: [
+        {
+          id: 'a1',
+          kind: 'pick' as const,
+          direct: true,
+          teamId: null,
+          slotLabel: 'NM',
+          beatmapId: 100,
+          byUserId: null,
+          at: at(1),
+        },
+      ],
+      results: [
+        {
+          id: 'r1',
+          slotLabel: 'NM',
+          beatmapId: 100,
+          scores: [],
+          winner: null,
+          teamMapScores: { team_one: null, team_two: null },
+          source: 'irc' as const,
+          recordedAt: at(2),
+          winByRuleId: null,
+          needsReview: false,
+        },
+      ],
+    };
+    const undone = undoLast(withAction, at(3));
+    expect(undone.phase).toBe('lobby');
+
+    const amended = amendResult(
+      withAction,
+      'r1',
+      {
+        ...withAction.results[0]!,
+        winner: 'team_one',
+        needsReview: true,
+      },
+      at(3),
+    );
+    expect(amended.wins).toEqual({ team_one: 0, team_two: 0 });
+    expect(amended.needsReview).toEqual([]);
   });
 });

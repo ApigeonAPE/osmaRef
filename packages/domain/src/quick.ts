@@ -58,7 +58,10 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
     groupId: null,
     teamRedId: 0,
     teamBlueId: 1,
-    refereeIds: options.referee ? [options.referee.userId] : [],
+    refereeIds:
+      options.referee && Number.isInteger(options.referee.userId) && options.referee.userId > 0
+        ? [options.referee.userId]
+        : [],
     scheduledAt: now,
     result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
     roomMode: options.matchType,
@@ -99,7 +102,7 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
   const tournament: Tournament = {
     version: TOURNAMENT_SCHEMA_VERSION,
     id: `adhoc_${suffix}`,
-    name: options.name,
+    name: (options.name ?? '').trim().slice(0, 120) || 'Quick room',
     abbreviation: 'QUICK',
     platform,
     mode,
@@ -121,7 +124,7 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
 }
 
 export function normalizeBestOf(value: number): number {
-  const rounded = Number.isFinite(value) ? Math.round(value) : 1;
-  const clamped = Math.min(31, Math.max(1, rounded));
+  const rounded = Number.isFinite(value) ? Math.round(value) : 3;
+  const clamped = Math.min(31, Math.max(3, rounded));
   return clamped % 2 === 0 ? Math.min(31, clamped + 1) : clamped;
 }

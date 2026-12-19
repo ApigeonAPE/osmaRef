@@ -126,7 +126,13 @@ describe('osu! tournament bracket import', () => {
       beatmaps: [],
     });
     expect(matchTwo.roomMode).toBe('team_versus');
-    expect(tournament.stages[1]!.matches.length).toBeGreaterThan(0);
+    expect(tournament.stages[1]!.matches).toHaveLength(2);
+    expect(
+      tournament.stages[1]!.matches.map((m) => (m.type === 'match' ? [m.teamRedId, m.teamBlueId] : [])),
+    ).toEqual([
+      [0, 3],
+      [1, 2],
+    ]);
   });
 });
 
@@ -368,5 +374,18 @@ describe('bracket files produced by the osu! client', () => {
     delete (source as { PlayersPerTeam?: number }).PlayersPerTeam;
     const { tournament } = convertBracketToTournament(source);
     expect(tournament.teamSize).toBe(4);
+  });
+
+  it('treats whitespace-only Seed as null and falls back from non-positive OnlineID', () => {
+    const source = document();
+    (source.Teams[0] as unknown as { Seed?: string }).Seed = '   ';
+    (source.Rounds[0]!.Beatmaps as unknown as Record<string, unknown>[])[0] = {
+      ID: 777001,
+      Mods: 'NM',
+      BeatmapInfo: { OnlineID: 0 },
+    };
+    const { tournament } = convertBracketToTournament(source);
+    expect(tournament.teams[0]!.seed).toBeNull();
+    expect(tournament.stages[0]!.slots[0]!.beatmapId).toBe(777001);
   });
 });

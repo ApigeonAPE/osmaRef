@@ -186,4 +186,61 @@ describe('Win-by rules', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('validates and installs embedded rules idempotently and atomically', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-winby-emb-'));
+    try {
+      const store = new WinByStore(dir);
+      const srcA =
+        '// @name Rule A\n// @scoreboard enable\nexport default function () { return "red"; }';
+      const srcB =
+        '// @name Rule B\n// @scoreboard disable\nexport default function () { return "blue"; }';
+      const ruleA = { id: 'emb_a', name: 'Rule A', scoreboard: true, source: srcA };
+
+      // First install preserves id.
+      expect(store.installEmbedded(ruleA)).toBe('emb_a');
+      // Identical reinstall is idempotent.
+      expect(store.installEmbedded(ruleA)).toBe('emb_a');
+      expect(store.list()).toHaveLength(2);
+
+      // Same id with changed metadata remaps to a new id.
+      const remapped = store.installEmbedded({ ...ruleA, scoreboard: false, source: srcA.replace('enable', 'disable') });
+      expect(remapped).not.toBe('emb_a');
+      expect(store.list()).toHaveLength(3);
+
+      // Rejects built-in collision, missing directives, and metadata mismatch.
+      expect(() =>
+        store.installEmbedded({ ...ruleA, id: BUILTIN_WIN_BY_RULE_ID }),
+      ).toThrow(/built-in/);
+      expect(() =>
+        store.installEmbedded({ id: 'no_hdr', name: 'NoHdr', scoreboard: true, source: 'export default () => null;' }),
+      ).toThrow(/@name/);
+      expect(() =>
+        store.installEmbedded({ id: 'bad_meta', name: 'Wrong', scoreboard: true, source: srcA }),
+      ).toThrow(/metadata/);
+
+      // Batch install leaves no orphan rule when a later rule fails to compile.
+      const before = store.list().length;
+      expect(() =>
+        store.installEmbeddedBatch([
+          { id: 'batch_ok', name: 'Rule B', scoreboard: false, source: srcB },
+          {
+            id: 'batch_bad',
+            name: 'Bad',
+            scoreboard: true,
+            source: '// @name Bad\n// @scoreboard enable\nimport fs from "node:fs"; export default () => null;',
+          },
+        ]),
+      ).toThrow();
+      expect(store.list()).toHaveLength(before);
+      expect(store.get('batch_ok')).toBeNull();
+
+      // Persistence survives reopening.
+      const reopened = new WinByStore(dir);
+      expect(reopened.get('emb_a')?.name).toBe('Rule A');
+      expect(reopened.get(remapped)?.scoreboard).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

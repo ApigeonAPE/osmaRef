@@ -254,6 +254,16 @@ export function amendResult(
     entryIndex === index ? result : entry,
   );
 
+  // Lobby sessions do not track team wins or review flags.
+  if (session.matchKind === 'lobby') {
+    return MatchSessionSchema.parse({
+      ...session,
+      results,
+      committedAt: null,
+      updatedAt: at,
+    });
+  }
+
   const wins = {
     team_one: Math.max(
       0,
@@ -280,7 +290,7 @@ export function amendResult(
 
   // A correction can arrive after the referee synced the original result.
   const next = { ...session, results, wins, needsReview, committedAt: null, updatedAt: at };
-  if (session.matchKind === 'lobby' || !isRoomOpen(session)) {
+  if (!isRoomOpen(session)) {
     return MatchSessionSchema.parse(next);
   }
 
@@ -350,7 +360,7 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
     next.triggerCounts = triggered.counts;
   }
   if (status === 'active' && next.matchKind === 'match') return resolveOutcome(next, false);
-  if (status === 'active') next.phase = nextPhase(next);
+  if (status === 'active') next.phase = next.matchKind === 'lobby' ? 'lobby' : nextPhase(next);
   return MatchSessionSchema.parse(next);
 }
 
@@ -380,12 +390,13 @@ function applyScoreTriggers(session: MatchSession): {
 
     const side =
       trigger.grantTo === 'subject' ? subjectSide : oppositeSide(subjectSide);
+    const lastResultId = session.results.at(-1)?.id;
     for (let round = fired; round < desired; round += 1) {
       for (let index = 1; index <= trigger.count; index += 1) {
         granted.push({
           id: `${session.id}:trigger:${triggerKey}:${round}:${index}`,
           stepId: `trigger:${triggerKey}`,
-          grantedByResultId: session.results.at(-1)!.id,
+          ...(lastResultId ? { grantedByResultId: lastResultId } : {}),
           kind: trigger.action,
           side,
           index,

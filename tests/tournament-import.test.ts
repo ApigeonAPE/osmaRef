@@ -360,4 +360,80 @@ describe('tournament imports and exports (v10)', () => {
     const saved = importer.apply(prev!);
     expect(saved.sync).toEqual({ status: 'local', remote: { provider: 'mayumi', id: 'SK26' } });
   });
+
+  it('throws when exporting a tournament referencing a missing Win-by rule', async () => {
+    const { importer, tournaments } = makeImporter(true);
+    const t = createEmptyTournament('Missing Rule');
+    t.stages[0]!.winByRuleId = 'custom:missing';
+    tournaments.set(t.id, t);
+    await expect(importer.exportToFile(t.id)).rejects.toThrow(/missing Win-by rule/);
+  });
+
+  it('installs embedded v10 winByRules end-to-end on importFromFile -> apply', async () => {
+    const dir = tempDir();
+    const { importer, winby } = makeImporter(true);
+
+    const base = createEmptyTournament('Embedded Rule Cup');
+    base.stages[0]!.winByRuleId = 'ext_rule_1';
+    const doc = toTournamentDocument(base, [
+      {
+        id: 'ext_rule_1',
+        name: 'Ext Rule',
+        scoreboard: true,
+        source: '// @name Ext Rule\n// @scoreboard enable\nexport default () => "red";',
+      },
+    ]);
+    const filePath = join(dir, 'v10-emb.json');
+    writeFileSync(filePath, JSON.stringify(doc), 'utf8');
+    mockOpen.mockResolvedValueOnce({ canceled: false, filePaths: [filePath] });
+
+    const previewRes = await importer.importFromFile();
+    expect(previewRes).not.toBeNull();
+    expect(previewRes!.winByRules).toHaveLength(1);
+    const saved = importer.apply(previewRes!);
+    expect(saved.stages[0]!.winByRuleId).toBe('ext_rule_1');
+    expect(winby?.get('ext_rule_1')?.name).toBe('Ext Rule');
+  });
+
+  it('suggests Import bracket.json and formats ZodError cleanly on invalid v7 files', async () => {
+    const dir = tempDir();
+    const { importer } = makeImporter(true);
+
+    const bracketPath = join(dir, 'bracket.json');
+    writeFileSync(bracketPath, JSON.stringify({ Rounds: [], Matches: [] }), 'utf8');
+    mockOpen.mockResolvedValueOnce({ canceled: false, filePaths: [bracketPath] });
+    await expect(importer.importFromFile()).rejects.toThrow('use "Import bracket.json"');
+
+    const badV7Path = join(dir, 'bad-v7.json');
+    writeFileSync(
+      badV7Path,
+      JSON.stringify({
+        schemaVersion: 7,
+        name: 'Bad V7',
+        abbreviation: 'BV7',
+        platform: 'stable',
+        mode: 'osu',
+        teams: [],
+        stages: [
+          {
+            id: 's1',
+            name: 'S1',
+            order: 0,
+            type: 'knockout',
+            groups: [],
+            bestOf: 3,
+            winCondition: 'score_v2',
+            winByRuleId: 'builtin:higher-score',
+            slots: [],
+            flow: { id: 'f1', name: 'F', phases: [{ id: 'p1', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' }], triggers: [] },
+            matches: [],
+          },
+        ],
+        webhooks: [{ kind: 'discord', name: 'Bad', url: 'http://insecure.example.com', triggers: [] }],
+      }),
+      'utf8',
+    );
+    mockOpen.mockResolvedValueOnce({ canceled: false, filePaths: [badV7Path] });
+    await expect(importer.importFromFile()).rejects.toThrow(/webhooks|https/i);
+  });
 });

@@ -145,16 +145,20 @@ describe('room snapshots', () => {
         winner: 'team_one',
       });
 
-      const snapshotResult = after.configSnapshot!.stages[0]!.matches[0]!.result;
-      if ('scoreRed' in snapshotResult) expect(snapshotResult.scoreRed).toBe(1);
-      expect(snapshotResult.activeRoomId).toBe(900);
-      expect(snapshotResult.roomIds).toEqual([900]);
+      const snapshotMatch = after.configSnapshot!.stages[0]!.matches[0]!;
+      expect(snapshotMatch.type).toBe('match');
+      if (snapshotMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(snapshotMatch.result.scoreRed).toBe(1);
+      expect(snapshotMatch.result.activeRoomId).toBe(900);
+      expect(snapshotMatch.result.roomIds).toEqual([900]);
       expect(after.committedAt).toBeNull();
 
       const stored = store.getTournament(tournament.id)!;
-      const storedResult = stored.stages[0]!.matches[0]!.result;
-      if ('scoreRed' in storedResult) expect(storedResult.scoreRed).toBe(0);
-      expect(storedResult.roomIds).toEqual([]);
+      const storedMatch = stored.stages[0]!.matches[0]!;
+      expect(storedMatch.type).toBe('match');
+      if (storedMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(storedMatch.result.scoreRed).toBe(0);
+      expect(storedMatch.result.roomIds).toEqual([]);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -171,18 +175,20 @@ describe('room snapshots', () => {
 
       expect(finished.status).toBe('finished');
       expect(finished.committedAt).toBeNull();
-      const storedRes = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
-      if ('scoreRed' in storedRes) expect(storedRes.scoreRed).toBe(0);
+      const storedMatch = store.getTournament(tournament.id)!.stages[0]!.matches[0]!;
+      expect(storedMatch.type).toBe('match');
+      if (storedMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(storedMatch.result.scoreRed).toBe(0);
 
       const synced = await manager.syncMatch('sess_snapshot');
       expect(synced.committedAt).not.toBeNull();
-      const result = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
-      if ('scoreRed' in result) {
-        expect(result.scoreRed).toBe(2);
-        expect(result.scoreBlue).toBe(0);
-      }
-      expect(result.activeRoomId).toBe(900);
-      expect(result.beatmaps).toHaveLength(2);
+      const syncedMatch = store.getTournament(tournament.id)!.stages[0]!.matches[0]!;
+      expect(syncedMatch.type).toBe('match');
+      if (syncedMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(syncedMatch.result.scoreRed).toBe(2);
+      expect(syncedMatch.result.scoreBlue).toBe(0);
+      expect(syncedMatch.result.activeRoomId).toBe(900);
+      expect(syncedMatch.result.beatmaps).toHaveLength(2);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -285,14 +291,18 @@ describe('room snapshots', () => {
 
       await finishMatch(manager);
       await manager.syncMatch('sess_snapshot');
-      const beforeUndo = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
-      if ('scoreRed' in beforeUndo) expect(beforeUndo.scoreRed).toBe(2);
+      const beforeMatch = store.getTournament(tournament.id)!.stages[0]!.matches[0]!;
+      expect(beforeMatch.type).toBe('match');
+      if (beforeMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(beforeMatch.result.scoreRed).toBe(2);
 
       const undone = await manager.undo('sess_snapshot');
       expect(undone.wins.team_one).toBe(1);
-      const result = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
-      if ('scoreRed' in result) expect(result.scoreRed).toBe(1);
-      expect(result.beatmaps).toHaveLength(1);
+      const afterMatch = store.getTournament(tournament.id)!.stages[0]!.matches[0]!;
+      expect(afterMatch.type).toBe('match');
+      if (afterMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(afterMatch.result.scoreRed).toBe(1);
+      expect(afterMatch.result.beatmaps).toHaveLength(1);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -314,8 +324,10 @@ describe('room snapshots', () => {
       expect(undone.wins.team_one).toBe(1);
       expect(store.getSession(session.id)!.committedAt).toBeNull();
       await manager.syncMatch(session.id);
-      const afterSync = store.getTournament(tournament.id)!.stages[0]!.matches[0]!.result;
-      if ('scoreRed' in afterSync) expect(afterSync.scoreRed).toBe(1);
+      const afterMatch = store.getTournament(tournament.id)!.stages[0]!.matches[0]!;
+      expect(afterMatch.type).toBe('match');
+      if (afterMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(afterMatch.result.scoreRed).toBe(1);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

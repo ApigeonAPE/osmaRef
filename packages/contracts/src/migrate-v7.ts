@@ -6,6 +6,7 @@ import {
   computeSlotLabels,
   createMatchId,
   createTournamentId,
+  deriveBestOf,
   emptyAutomationMessages,
   normalizeRoomMode,
   type EmbeddedWinByRule,
@@ -307,19 +308,33 @@ export function migrateV7TournamentToV10(
     if (teamId === null || !teamName || validTeamIds.has(teamId)) continue;
     validTeamIds.add(teamId);
     const members: Array<{ userId: number; username: string }> = [];
+    const seenMemberIds = new Set<number>();
     if (Array.isArray(entry['members'])) {
       for (const m of entry['members']) {
         if (!isRecord(m)) continue;
         const userId = asPositiveInt(m['userId']);
         if (userId === null) continue;
+        if (seenMemberIds.has(userId)) {
+          notes.push(`Team "${teamName}": skipped duplicate member ${userId}.`);
+          continue;
+        }
+        seenMemberIds.add(userId);
         const username = typeof m['username'] === 'string' ? m['username'].slice(0, 64) : '';
         members.push({ userId, username });
       }
     }
+    const rawCaptain = asPositiveInt(entry['captainUserId']);
+    let captainUserId = rawCaptain;
+    if (rawCaptain !== null && !seenMemberIds.has(rawCaptain)) {
+      notes.push(
+        `Team "${teamName}": cleared captain ${rawCaptain} because they are not in members.`,
+      );
+      captainUserId = null;
+    }
     teams.push({
       id: teamId,
       name: teamName.slice(0, 64),
-      captainUserId: asPositiveInt(entry['captainUserId']),
+      captainUserId,
       members,
       seed: asNonNegativeInt(entry['seed']),
     });
@@ -347,7 +362,9 @@ export function migrateV7TournamentToV10(
     const groupIdMap = new Map<string, number>();
     const usedGroupIds = new Set<number>();
     const groups: Array<{ id: number; name: string; teamIds: number[] }> = [];
+    const groupTeamSets = new Map<number, Set<number>>();
     if (stageType === 'group' && Array.isArray(rawStage['groups'])) {
+      const assignedTeams = new Set<number>();
       for (const g of rawStage['groups']) {
         if (!isRecord(g)) continue;
         const oldGroupId = typeof g['id'] === 'string' ? g['id'] : String(g['id'] ?? '');
@@ -366,13 +383,30 @@ export function migrateV7TournamentToV10(
         }
         usedGroupIds.add(newGroupId);
         if (oldGroupId) groupIdMap.set(oldGroupId, newGroupId);
-        const groupTeamIds = Array.isArray(g['teamIds'])
-          ? g['teamIds'].filter(
-              (tid): tid is number =>
-                typeof tid === 'number' && Number.isInteger(tid) && validTeamIds.has(tid),
-            )
-          : [];
+        const groupTeamIds: number[] = [];
+        const localSeen = new Set<number>();
+        if (Array.isArray(g['teamIds'])) {
+          for (const tid of g['teamIds']) {
+            if (typeof tid !== 'number' || !Number.isInteger(tid) || !validTeamIds.has(tid)) {
+              continue;
+            }
+            if (localSeen.has(tid)) {
+              notes.push(`Stage "${stageName}" group "${groupName}": skipped duplicate team ${tid}.`);
+              continue;
+            }
+            if (assignedTeams.has(tid)) {
+              notes.push(
+                `Stage "${stageName}" group "${groupName}": removed team ${tid} because it is already in another group.`,
+              );
+              continue;
+            }
+            localSeen.add(tid);
+            assignedTeams.add(tid);
+            groupTeamIds.push(tid);
+          }
+        }
         groups.push({ id: newGroupId, name: groupName, teamIds: groupTeamIds });
+        groupTeamSets.set(newGroupId, localSeen);
       }
     }
 
@@ -489,19 +523,36 @@ export function migrateV7TournamentToV10(
     const rawTriggers = rawFlow && Array.isArray(rawFlow['triggers']) ? rawFlow['triggers'] : [];
 
     const phases: FlowPhase[] = [];
+    let totalPicks = 0;
     for (const p of rawPhases) {
       if (!isRecord(p)) continue;
       const action: FlowAction = VALID_FLOW_ACTIONS.has(p['action'] as FlowAction)
         ? (p['action'] as FlowAction)
         : 'pick';
-      const countPerTeam = Math.max(1, Math.min(15, asPositiveInt(p['countPerTeam']) ?? 1));
+      let countPerTeam = Math.max(1, Math.min(15, asPositiveInt(p['countPerTeam']) ?? 1));
+      const oldPhaseId = asNonEmptyString(p['id']);
+      if (action === 'pick') {
+        const remaining = 15 - totalPicks;
+        if (remaining <= 0) {
+          notes.push(
+            `Stage "${stageName}": dropped extra pick phase because total picks per team cannot exceed 15.`,
+          );
+          continue;
+        }
+        if (countPerTeam > remaining) {
+          notes.push(
+            `Stage "${stageName}": clamped pick phase countPerTeam from ${countPerTeam} to ${remaining}.`,
+          );
+          countPerTeam = remaining;
+        }
+        totalPicks += countPerTeam;
+      }
       const rawOrder = p['phaseOrder'] ?? p['order'];
       const order: FlowPhaseOrder = VALID_FLOW_ORDERS.has(rawOrder as FlowPhaseOrder)
         ? (rawOrder as FlowPhaseOrder)
         : 'abab';
       const index = phases.length;
       phases.push({ action, countPerTeam, order });
-      const oldPhaseId = asNonEmptyString(p['id']);
       if (oldPhaseId) phaseIdToStepId.set(oldPhaseId, `phase:${index}`);
     }
 
@@ -528,6 +579,18 @@ export function migrateV7TournamentToV10(
         `Stage "${stageName}": added missing pick phase (${picks} per team) derived from bestOf ${rawBestOf}.`,
       );
       flow = { phases, triggers };
+    }
+
+    if (flow) {
+      const derivedBestOf = deriveBestOf(flow);
+      flow.triggers.forEach((trigger, index) => {
+        if (trigger.threshold > derivedBestOf) {
+          notes.push(
+            `Stage "${stageName}" trigger #${index + 1}: clamped threshold from ${trigger.threshold} to derived bestOf ${derivedBestOf}.`,
+          );
+          trigger.threshold = derivedBestOf;
+        }
+      });
     }
 
     const stageContext: V7StageMigrationContext = {
@@ -562,12 +625,23 @@ export function migrateV7TournamentToV10(
           : typeof m['groupId'] === 'number'
             ? String(m['groupId'])
             : null;
-      const groupId =
+      let groupId =
         stageType === 'group' && rawGroupId !== null ? (groupIdMap.get(rawGroupId) ?? null) : null;
 
-      const refereeIds = Array.isArray(m['refereeIds'])
-        ? m['refereeIds'].filter((id): id is number => asPositiveInt(id) !== null)
-        : [];
+      const refereeIds: number[] = [];
+      const seenRefs = new Set<number>();
+      if (Array.isArray(m['refereeIds'])) {
+        for (const id of m['refereeIds']) {
+          const valid = asPositiveInt(id);
+          if (valid === null) continue;
+          if (seenRefs.has(valid)) {
+            notes.push(`Stage "${stageName}" match "${oldId || newId}": skipped duplicate referee ${valid}.`);
+            continue;
+          }
+          seenRefs.add(valid);
+          refereeIds.push(valid);
+        }
+      }
       const scheduledAt = asUtcTimestamp(m['scheduledAt'], now);
       const external = migrateExternal(m['source']);
       const rawResult = isRecord(m['result']) ? m['result'] : {};
@@ -576,24 +650,47 @@ export function migrateV7TournamentToV10(
         rawResult['activeRoomId'],
       );
       const rawBeatmaps = Array.isArray(rawResult['beatmaps']) ? rawResult['beatmaps'] : [];
+      const remapSlotLabel = (rawLabel: unknown): string => {
+        const label = typeof rawLabel === 'string' ? rawLabel : '';
+        const mapped = slotLabelMap.get(label) ?? label;
+        return mapped.slice(0, 16);
+      };
 
       if (m['type'] === 'lobby') {
-        const teamIds = Array.isArray(m['teamIds'])
-          ? m['teamIds'].filter(
-              (tid): tid is number =>
-                typeof tid === 'number' && Number.isInteger(tid) && validTeamIds.has(tid),
-            )
-          : [];
+        const teamIds: number[] = [];
+        const seenLobbyTeams = new Set<number>();
+        if (Array.isArray(m['teamIds'])) {
+          for (const tid of m['teamIds']) {
+            if (typeof tid !== 'number' || !Number.isInteger(tid) || !validTeamIds.has(tid)) {
+              continue;
+            }
+            if (seenLobbyTeams.has(tid)) {
+              notes.push(`Stage "${stageName}" lobby "${oldId || newId}": skipped duplicate team ${tid}.`);
+              continue;
+            }
+            seenLobbyTeams.add(tid);
+            teamIds.push(tid);
+          }
+        }
         if (teamIds.length === 0) {
           notes.push(`Stage "${stageName}": skipped lobby "${oldId || newId}" with no valid teams.`);
           continue;
+        }
+        if (groupId !== null) {
+          const groupMembers = groupTeamSets.get(groupId);
+          if (!groupMembers || teamIds.some((tid) => !groupMembers.has(tid))) {
+            notes.push(
+              `Stage "${stageName}" lobby "${oldId || newId}": cleared groupId ${groupId} because not all teams belong to that group.`,
+            );
+            groupId = null;
+          }
         }
         const roomMode = normalizeRoomMode(
           typedPlatform,
           (asNonEmptyString(m['roomMode']) as MatchType | null) ?? 'head_to_head',
         );
         const beatmaps = rawBeatmaps.filter(isRecord).map((bm) => ({
-          slotLabel: typeof bm['slotLabel'] === 'string' ? bm['slotLabel'].slice(0, 16) : '',
+          slotLabel: remapSlotLabel(bm['slotLabel']),
           beatmapId: asPositiveInt(bm['beatmapId']),
           scores: migrateScores(bm['scores']),
         }));
@@ -620,12 +717,27 @@ export function migrateV7TournamentToV10(
           notes.push(`Stage "${stageName}": skipped match "${oldId || newId}" with invalid team reference.`);
           continue;
         }
+        if (teamRedId === teamBlueId) {
+          notes.push(
+            `Stage "${stageName}": skipped match "${oldId || newId}" with identical red and blue teams.`,
+          );
+          continue;
+        }
+        if (groupId !== null) {
+          const groupMembers = groupTeamSets.get(groupId);
+          if (!groupMembers || !groupMembers.has(teamRedId) || !groupMembers.has(teamBlueId)) {
+            notes.push(
+              `Stage "${stageName}" match "${oldId || newId}": cleared groupId ${groupId} because not all teams belong to that group.`,
+            );
+            groupId = null;
+          }
+        }
         const roomMode = normalizeRoomMode(
           typedPlatform,
           (asNonEmptyString(m['roomMode']) as MatchType | null) ?? 'team_versus',
         );
         const beatmaps = rawBeatmaps.filter(isRecord).map((bm) => ({
-          slotLabel: typeof bm['slotLabel'] === 'string' ? bm['slotLabel'].slice(0, 16) : '',
+          slotLabel: remapSlotLabel(bm['slotLabel']),
           beatmapId: asPositiveInt(bm['beatmapId']),
           winner: mapBeatmapWinner(bm['winner']),
           scores: migrateScores(bm['scores']),
@@ -723,7 +835,7 @@ export function migrateV7SessionToV10(
   const tournamentId = typeof session['tournamentId'] === 'string' ? session['tournamentId'] : '';
   const oldMatchId = typeof session['matchId'] === 'string' ? session['matchId'] : '';
   const tournamentCtx = tournamentContexts.get(tournamentId);
-  let effectiveCtx: V7TournamentMigrationContext | undefined = tournamentCtx;
+  let snapshotCtx: V7TournamentMigrationContext | undefined;
 
   // 1. Migrate embedded configSnapshot if it is still v7.
   if (isV7TournamentInput(session['configSnapshot'])) {
@@ -732,28 +844,35 @@ export function migrateV7SessionToV10(
       existingMatchIdMap: tournamentCtx?.matchIdMap,
     });
     session['configSnapshot'] = migratedSnapshot.tournament;
-    effectiveCtx = effectiveCtx ?? migratedSnapshot.context;
+    snapshotCtx = migratedSnapshot.context;
     changed = true;
   }
 
-  // 2. Remap matchId to the new 8-char id.
-  const mappedMatchId = effectiveCtx?.matchIdMap.get(oldMatchId);
+  // 2. Remap matchId: prefer the parent tournament map, fall back to snapshot map.
+  const mappedMatchId =
+    tournamentCtx?.matchIdMap.get(oldMatchId) ?? snapshotCtx?.matchIdMap.get(oldMatchId);
   if (mappedMatchId && mappedMatchId !== oldMatchId) {
     session['matchId'] = mappedMatchId;
     changed = true;
   }
 
-  const stageCtx = effectiveCtx?.stageByOldMatchId.get(oldMatchId);
+  // Stage queue/triggers/slotLabels correspond to the frozen configSnapshot first.
+  const stageCtx =
+    snapshotCtx?.stageByOldMatchId.get(oldMatchId) ??
+    tournamentCtx?.stageByOldMatchId.get(oldMatchId);
 
   // 3. Migrate flowTriggers (remove id, team_one/two -> red/blue, null repeatEvery -> 0).
   const sessionTriggerIdToIndex = new Map<string, string>();
   if (Array.isArray(session['flowTriggers'])) {
     const nextTriggers: FlowTrigger[] = [];
-    for (let index = 0; index < session['flowTriggers'].length; index += 1) {
-      const entry = session['flowTriggers'][index];
-      if (!isRecord(entry)) continue;
+    for (const entry of session['flowTriggers']) {
+      if (!isRecord(entry)) {
+        changed = true;
+        continue;
+      }
+      const nextIndex = nextTriggers.length;
       const oldId = asNonEmptyString(entry['id']);
-      if (oldId) sessionTriggerIdToIndex.set(oldId, String(index));
+      if (oldId) sessionTriggerIdToIndex.set(oldId, String(nextIndex));
       const migrated = migrateTrigger(entry);
       nextTriggers.push(migrated);
       if (

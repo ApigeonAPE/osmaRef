@@ -722,10 +722,10 @@ describe('Mayumi tracing merge', () => {
     expect(merged.teams[0]!.id).toBe(0);
     expect(merged.teams[1]!.id).not.toBe(removedId);
     const match = merged.stages[0]!.matches[0]!;
-    if (match.type === 'match') {
-      expect(match.teamRedId).toBe(0);
-      expect(match.teamBlueId).toBe(merged.teams[1]!.id);
-    }
+    expect(match.type).toBe('match');
+    if (match.type !== 'match') throw new Error('expected match fixture');
+    expect(match.teamRedId).toBe(0);
+    expect(match.teamBlueId).toBe(merged.teams[1]!.id);
   });
 
   it('adds new matches and drops removed ones', () => {
@@ -752,10 +752,10 @@ describe('Mayumi tracing merge', () => {
     const matches = merged.stages[0]!.matches;
     expect(matches.map((match) => match.external?.matchId)).toEqual(['q2']);
     expect(matches[0]!.id).not.toBe(local.stages[0]!.matches[0]!.id);
-    if (matches[0]!.type === 'match') {
-      expect(matches[0]!.teamRedId).toBe(0);
-      expect(matches[0]!.teamBlueId).toBe(1);
-    }
+    expect(matches[0]!.type).toBe('match');
+    if (matches[0]!.type !== 'match') throw new Error('expected match fixture');
+    expect(matches[0]!.teamRedId).toBe(0);
+    expect(matches[0]!.teamBlueId).toBe(1);
   });
 
   it('adds new stages with the converter defaults', () => {
@@ -783,5 +783,190 @@ describe('Mayumi tracing merge', () => {
     expect(merged.stages.map((stage) => stage.name)).toEqual(['Quarterfinal', 'Final']);
     expect(deriveBestOf(merged.stages[1]!.flow)).toBe(9);
     expect(merged.stages[1]!.flow?.phases.some((phase) => phase.action === 'pick')).toBe(true);
+  });
+
+  it('builds a flow when a lobby stage also carries match_info', () => {
+    const { tournament } = convertMayumiToTournament(
+      base({
+        players: {
+          players: [
+            { uid: 10, name: 'Alpha', player: true },
+            { uid: 20, name: 'Beta', player: true },
+          ],
+          groups: [],
+        },
+        roundInfo: [{ stage_name: 'Round 1', is_lobby: true }],
+        schedule: [
+          {
+            stage_name: 'Round 1',
+            match_info: [
+              {
+                match_id: 'm_hybrid',
+                datetime: '2026-11-01T13:00:00Z',
+                team1: { uid: [10], name: 'Alpha' },
+                team2: { uid: [20], name: 'Beta' },
+                match_url: ['https://osu.ppy.sh/mp/101', 'https://osu.ppy.sh/mp/202'],
+              },
+            ],
+          },
+        ],
+      }),
+      { platform: 'stable' },
+    );
+    parseMerged(tournament);
+    const stage = tournament.stages[0]!;
+    expect(stage.flow).not.toBeNull();
+    expect(stage.matches[0]!.result.roomIds).toEqual([101, 202]);
+    expect(stage.matches[0]!.result.activeRoomId).toBe(202);
+  });
+
+  it('preserves local match id and result when Mayumi moves a match across stages', () => {
+    const local = imported();
+    const originalId = local.stages[0]!.matches[0]!.id;
+    const merged = mergeMayumiSnapshot(
+      local,
+      base({
+        schedule: [
+          {
+            stage_name: 'Semifinal',
+            match_info: [
+              {
+                match_id: 'q1',
+                datetime: '2026-11-02T13:00:00Z',
+                team1: { uid: [10], name: 'Alpha' },
+                team2: { uid: [20], name: 'Beta' },
+              },
+            ],
+          },
+        ],
+      }),
+    ).tournament;
+    parseMerged(merged);
+    expect(merged.stages[0]!.name).toBe('Semifinal');
+    expect(merged.stages[0]!.matches[0]!.id).toBe(originalId);
+  });
+
+  it('clears local groupId when Mayumi changes match teams outside the group', () => {
+    const local = imported();
+    local.teams.push({
+      id: 2,
+      name: 'Gamma',
+      captainUserId: 30,
+      members: [{ userId: 30, username: 'G' }],
+      seed: null,
+    });
+    const prevStage = local.stages[0]!;
+    local.stages[0] = {
+      ...prevStage,
+      type: 'group',
+      groups: [{ id: 0, name: 'Group A', teamIds: [0, 1] }],
+      matches: prevStage.matches.map((m) => ({ ...m, groupId: 0 })),
+    };
+
+    const result = mergeMayumiSnapshot(
+      local,
+      base({
+        players: {
+          players: [
+            { uid: 10, name: 'A' },
+            { uid: 20, name: 'B' },
+            { uid: 30, name: 'G' },
+          ],
+          groups: [
+            { name: 'Alpha', captains: [10], members: [10] },
+            { name: 'Beta', captains: [20], members: [20] },
+            { name: 'Gamma', captains: [30], members: [30] },
+          ],
+        },
+        schedule: [
+          {
+            stage_name: 'Quarterfinal',
+            match_info: [
+              {
+                match_id: 'q1',
+                datetime: '2026-11-01T13:00:00Z',
+                team1: { uid: [10], name: 'Alpha' },
+                team2: { uid: [30], name: 'Gamma' },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    parseMerged(result.tournament);
+    expect(result.tournament.stages[0]!.matches[0]!.groupId).toBeNull();
+  });
+
+  it('restores a flow when local null-flow stage receives a match fixture', () => {
+    const local = imported();
+    local.stages[0]!.flow = null;
+    local.stages[0]!.matches = [];
+    const merged = mergeMayumiSnapshot(local, base()).tournament;
+    parseMerged(merged);
+    expect(merged.stages[0]!.flow).not.toBeNull();
+  });
+
+  it('keeps local scheduledAt when remote match omits a readable date', () => {
+    const local = imported();
+    const originalDate = local.stages[0]!.matches[0]!.scheduledAt;
+    const result = mergeMayumiSnapshot(
+      local,
+      base({
+        schedule: [
+          {
+            stage_name: 'Quarterfinal',
+            match_info: [
+              {
+                match_id: 'q1',
+                datetime: null,
+                team1: { uid: [10], name: 'Alpha' },
+                team2: { uid: [20], name: 'Beta' },
+              },
+            ],
+          },
+        ],
+      }),
+      { now: new Date('2026-12-20T00:00:00.000Z') },
+    );
+    expect(result.tournament.stages[0]!.matches[0]!.scheduledAt).toBe(originalDate);
+    expect(result.changed).toBe(false);
+  });
+
+  it('handles 0:0 forfeit (blue) and solo player:<uid> entrant seeds', () => {
+    const { tournament } = convertMayumiToTournament(
+      base({
+        players: {
+          players: [
+            { uid: 10, name: 'A', player: true },
+            { uid: 20, name: 'B', player: true },
+          ],
+          groups: [],
+        },
+        draw: { entrants: [{ id: 'player:20' }, { id: 'player:10' }], rounds: [] },
+        schedule: [
+          {
+            stage_name: 'Quarterfinal',
+            match_info: [
+              {
+                match_id: 'ff_blue',
+                datetime: '2026-11-01T13:00:00Z',
+                team1: { uid: [10], name: 'A' },
+                team2: { uid: [20], name: 'B' },
+                team1_score: 0,
+                team2_score: -1,
+              },
+            ],
+          },
+        ],
+      }),
+      { platform: 'stable' },
+    );
+    parseMerged(tournament);
+    expect(tournament.teams.find((t) => t.name === 'B')?.seed).toBe(1);
+    expect(tournament.teams.find((t) => t.name === 'A')?.seed).toBe(2);
+    const match = tournament.stages[0]!.matches[0]!;
+    expect(match.type).toBe('match');
+    if (match.type !== 'match') throw new Error('expected match fixture');
+    expect(match.result.forfeit).toBe('blue');
   });
 });

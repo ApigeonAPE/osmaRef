@@ -466,6 +466,16 @@ export const AutomationMessagesSchema = z.object({
 });
 export type AutomationMessages = z.infer<typeof AutomationMessagesSchema>;
 
+/** Portable document shape: empty trigger lists may be omitted. */
+export const DocumentAutomationMessagesSchema = z.object({
+  match_created: z.array(AutomationActionSchema).optional(),
+  beatmap_started: z.array(AutomationActionSchema).optional(),
+  beatmap_completed: z.array(AutomationActionSchema).optional(),
+  match_finished: z.array(AutomationActionSchema).optional(),
+  action_applied: z.array(AutomationActionSchema).optional(),
+});
+export type DocumentAutomationMessages = z.infer<typeof DocumentAutomationMessagesSchema>;
+
 export function emptyAutomationMessages(): AutomationMessages {
   return {
     match_created: [],
@@ -528,7 +538,7 @@ export const TournamentDocumentSchema = z
     access: TournamentAccessSchema.optional(),
     teams: z.array(TeamSchema),
     stages: z.array(StageSchema),
-    automation: AutomationMessagesSchema.optional().default(emptyAutomationMessages),
+    automation: DocumentAutomationMessagesSchema.optional(),
     webhooks: z.array(WebhookSchema).default([]),
     winByRules: z.array(EmbeddedWinByRuleSchema).default([]),
   })

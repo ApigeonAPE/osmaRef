@@ -2105,7 +2105,7 @@ export class JsonStore implements AppStore {
               details: null,
             });
           });
-          this.scheduleSave();
+          this.flush();
         } else if (dataVersion < STORE_DATA_VERSION) {
           // Databases older than v6 are discarded; both log collections survive.
           const upgraded = dataVersion > 0;
@@ -2121,7 +2121,7 @@ export class JsonStore implements AppStore {
               details: null,
             });
           }
-          this.scheduleSave();
+          this.flush();
         } else {
           this.state.tournaments = parsed.tournaments ?? [];
           this.state.sessions = parsed.sessions ?? [];

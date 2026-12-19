@@ -722,13 +722,6 @@
       "type": "knockout"
     }
   ],
-  "automation": {
-    "match_created": [],
-    "beatmap_started": [],
-    "beatmap_completed": [],
-    "match_finished": [],
-    "action_applied": []
-  },
   "webhooks": [],
   "winByRules": []
 }

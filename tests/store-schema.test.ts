@@ -384,4 +384,30 @@ describe('structured tournament storage (v7 SQLite / v10 model)', () => {
     expect(reloaded.stages[0]!.slots[0]!.allowedMods).toEqual(['HD', 'HR']);
     expect(reloaded.stages[0]!.slots[0]!.freestyle).toBe(false);
   });
+
+  it('round-trips osmaref sync metadata and lazer freestyle-only slots', async () => {
+    const instance = await store();
+    const lazer = createEmptyTournament('Sync Lazer Cup');
+    lazer.platform = 'lazer';
+    lazer.sync = {
+      status: 'sync',
+      remote: { provider: 'osmaref', id: 'remote_1', serverUrl: 'https://sync.example.com' },
+    };
+    delete lazer.stages[0]!.winCondition;
+    lazer.stages[0]!.slots = [
+      {
+        category: 'FS',
+        beatmapId: 501,
+        beatmap: null,
+        rulesetId: null,
+        requiredMods: [],
+        freestyle: true,
+      },
+    ];
+    const saved = instance.saveTournament(lazer);
+    const reloaded = instance.getTournament(saved.id)!;
+    expect(reloaded.sync).toEqual(lazer.sync);
+    expect(reloaded.stages[0]!.slots[0]!.freestyle).toBe(true);
+    expect('allowedMods' in reloaded.stages[0]!.slots[0]!).toBe(false);
+  });
 });

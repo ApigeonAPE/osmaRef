@@ -5,9 +5,12 @@ import {
   isRoomOpen,
   matchSessionName,
   matchTeamIds,
+  stageWinCondition,
+  type FlowPhase,
   type Match,
   type MatchSession,
   type PendingAction,
+  type Platform,
   type Stage,
   type TeamSide,
   type Tournament,
@@ -134,6 +137,9 @@ export function diffSessionConfig(
   if (match.type !== session.matchKind) {
     blockingReasons.push('match type cannot be changed for an open room');
   }
+  if (match.type === 'match' && !stage.flow) {
+    blockingReasons.push('match stage requires a flow');
+  }
   if (
     match.type === 'match' &&
     (String(match.teamRedId) !== session.teamOneId || String(match.teamBlueId) !== session.teamTwoId) &&
@@ -177,7 +183,28 @@ export function diffSessionConfig(
     changedSections.push('teams');
   }
 
-  if (!deepEqual(prevStage.slots, stage.slots)) {
+  const normalizeSlots = (slots: Stage['slots'], platform: Platform) =>
+    slots.map((slot) =>
+      platform === 'stable'
+        ? {
+            category: slot.category,
+            beatmapId: slot.beatmapId,
+            rulesetId: slot.rulesetId,
+            requiredMods: slot.requiredMods,
+            beatmap: slot.beatmap,
+            freemod: Boolean(slot.freemod),
+          }
+        : {
+            category: slot.category,
+            beatmapId: slot.beatmapId,
+            rulesetId: slot.rulesetId,
+            requiredMods: slot.requiredMods,
+            beatmap: slot.beatmap,
+            allowedMods: slot.allowedMods ?? [],
+            freestyle: Boolean(slot.freestyle),
+          },
+    );
+  if (!deepEqual(normalizeSlots(prevStage.slots, snapshot.platform), normalizeSlots(stage.slots, tournament.platform))) {
     changedSections.push('mappool');
   }
 
@@ -207,7 +234,7 @@ export function diffSessionConfig(
 
   if (
     prevStage.name !== stage.name ||
-    prevStage.winCondition !== stage.winCondition ||
+    stageWinCondition(snapshot.platform, prevStage) !== stageWinCondition(tournament.platform, stage) ||
     prevMatch.roomMode !== match.roomMode ||
     prevMatch.groupId !== match.groupId ||
     prevMatch.scheduledAt !== match.scheduledAt ||
@@ -288,9 +315,15 @@ export function syncSessionConfig(
 
   const nextTriggers = stage.flow.triggers;
   const triggerMap = new Map<string, string>();
+  const usedNewIndices = new Set<number>();
   session.flowTriggers.forEach((oldTrigger, oldIndex) => {
-    const newIndex = nextTriggers.findIndex((candidate) => deepEqual(candidate, oldTrigger));
-    if (newIndex >= 0) triggerMap.set(String(oldIndex), String(newIndex));
+    const newIndex = nextTriggers.findIndex(
+      (candidate, index) => !usedNewIndices.has(index) && deepEqual(candidate, oldTrigger),
+    );
+    if (newIndex >= 0) {
+      usedNewIndices.add(newIndex);
+      triggerMap.set(String(oldIndex), String(newIndex));
+    }
   });
   next.flowTriggers = structuredClone(nextTriggers);
   const nextTriggerCounts: Record<string, number> = {};
@@ -307,7 +340,10 @@ export function syncSessionConfig(
     if (teamsChanged || phasesChanged) {
       const fresh = buildActionQueue(stage.flow, teamOneId, teamTwoId);
       if (!teamsChanged && session.firstTeamsSet) {
-        const oldFirst = collectFirstSides(session);
+        const oldFirst = remapPhaseFirstSides(
+          collectFirstSides(session),
+          buildPhaseStepMap(prevStage?.flow?.phases ?? [], stage.flow.phases),
+        );
         const mapped = applyFirstSides(fresh, oldFirst);
         next.queue = mapped.queue;
         next.firstTeamsSet = mapped.allMapped;
@@ -317,7 +353,25 @@ export function syncSessionConfig(
       }
     }
   } else {
-    const consumed = session.queue.slice(0, session.cursor);
+    const remapConsumedTrigger = (action: PendingAction): PendingAction => {
+      if (!isTriggerAction(action, session)) return action;
+      const oldKey = triggerIdOf(action);
+      if (oldKey === null) return action;
+      const newKey = triggerMap.get(oldKey);
+      if (newKey !== undefined) {
+        return {
+          ...action,
+          stepId: `trigger:${newKey}`,
+          id: action.id.replace(`:trigger:${oldKey}:`, `:trigger:${newKey}:`),
+        };
+      }
+      return {
+        ...action,
+        stepId: `trigger_removed:${oldKey}`,
+        id: action.id.replace(`:trigger:${oldKey}:`, `:trigger_removed:${oldKey}:`),
+      };
+    };
+    const consumed = session.queue.slice(0, session.cursor).map(remapConsumedTrigger);
     const pendingTriggers = session.queue.slice(session.cursor).flatMap((action) => {
       if (!isTriggerAction(action, session)) return [];
       const oldKey = triggerIdOf(action);
@@ -346,14 +400,16 @@ export function syncSessionConfig(
       });
       next.queue = [...consumed, ...remaining];
     } else {
-      const oldFirst = collectFirstSides(session);
+      const phaseStepMap = buildPhaseStepMap(prevStage?.flow?.phases ?? [], stage.flow.phases);
+      const oldFirst = remapPhaseFirstSides(collectFirstSides(session), phaseStepMap);
       const fresh = buildActionQueue(stage.flow, teamOneId, teamTwoId);
       const aligned = applyFirstSides(fresh, oldFirst);
 
       const consumedCounts = new Map<string, number>();
       for (const action of consumed) {
-        if (isTriggerAction(action, session)) continue;
-        const key = `${action.stepId}:${action.kind}:${action.side}`;
+        if (isTriggerAction(action, session) || action.stepId.startsWith('trigger_removed:')) continue;
+        const mappedStepId = phaseStepMap.get(action.stepId) ?? action.stepId;
+        const key = `${mappedStepId}:${action.kind}:${action.side}`;
         consumedCounts.set(key, (consumedCounts.get(key) ?? 0) + 1);
       }
 
@@ -380,4 +436,51 @@ export function syncSessionConfig(
     return MatchSessionSchema.parse({ ...resolved, committedAt: null });
   }
   return resolved;
+}
+
+function buildPhaseStepMap(
+  prevPhases: readonly FlowPhase[],
+  nextPhases: readonly FlowPhase[],
+): Map<string, string> {
+  const map = new Map<string, string>();
+  if (prevPhases.length === 0 || nextPhases.length === 0) return map;
+  // LCS alignment by phase action so inserting/removing a phase preserves mapping of existing ones.
+  const m = prevPhases.length;
+  const n = nextPhases.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i -= 1) {
+    for (let j = n - 1; j >= 0; j -= 1) {
+      if (prevPhases[i]!.action === nextPhases[j]!.action) {
+        dp[i]![j] = 1 + dp[i + 1]![j + 1]!;
+      } else {
+        dp[i]![j] = Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+      }
+    }
+  }
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (prevPhases[i]!.action === nextPhases[j]!.action) {
+      map.set(`phase:${i}`, `phase:${j}`);
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+  return map;
+}
+
+function remapPhaseFirstSides(
+  oldFirst: ReadonlyMap<string, TeamSide>,
+  phaseStepMap: ReadonlyMap<string, string>,
+): Map<string, TeamSide> {
+  const mapped = new Map<string, TeamSide>();
+  for (const [oldStepId, side] of oldFirst) {
+    const nextStepId = phaseStepMap.get(oldStepId);
+    if (nextStepId !== undefined) mapped.set(nextStepId, side);
+  }
+  return mapped;
 }

@@ -159,8 +159,8 @@ describe('store data upgrade', () => {
           id: 'store-schema-upgrade',
           destructive: true,
           summary: {
-            en: 'Upgrade schema from v2 to v6.',
-            zh: '将数据库结构从 v2 升级到 v6。',
+            en: 'Upgrade schema from v2 to v7.',
+            zh: '将数据库结构从 v2 升级到 v7。',
           },
           impact: {
             en: 'Old tournaments are discarded.',
@@ -175,7 +175,7 @@ describe('store data upgrade', () => {
     expect(zh.buttons).toEqual(['确定', '退出']);
     expect(zh.defaultId).toBe(0);
     expect(zh.cancelId).toBe(1);
-    expect(zh.detail).toContain('将数据库结构从 v2 升级到 v6。');
+    expect(zh.detail).toContain('将数据库结构从 v2 升级到 v7。');
     expect(zh.detail).toContain('旧版赛事将被清空。');
     expect(zh.detail).toContain('C:/data/osmaRef.db');
 
@@ -184,7 +184,7 @@ describe('store data upgrade', () => {
     expect(en.buttons).toEqual(['Confirm', 'Quit']);
     expect(en.defaultId).toBe(0);
     expect(en.cancelId).toBe(1);
-    expect(en.detail).toContain('Upgrade schema from v2 to v6.');
+    expect(en.detail).toContain('Upgrade schema from v2 to v7.');
     expect(en.detail).toContain('Old tournaments are discarded.');
     expect(en.detail).toContain('C:/data/osmaRef.db');
 
@@ -281,12 +281,12 @@ describe('store data upgrade', () => {
       const migratedMatch = finals.matches[0]!;
       expect(migratedMatch.id).toMatch(MATCH_ID_PATTERN);
       expect(migratedMatch.external?.stageName).toBe('Grand Finals');
-      if (migratedMatch.type === 'match') {
-        expect(migratedMatch.result.scoreRed).toBe(2);
-        expect(migratedMatch.result.roomIds).toEqual([901]);
-        expect(migratedMatch.result.beatmaps[0]?.winner).toBe('red');
-        expect(migratedMatch.result.beatmaps[0]?.scores[0]?.userId).toBeNull();
-      }
+      expect(migratedMatch.type).toBe('match');
+      if (migratedMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(migratedMatch.result.scoreRed).toBe(2);
+      expect(migratedMatch.result.roomIds).toEqual([901]);
+      expect(migratedMatch.result.beatmaps[0]?.winner).toBe('red');
+      expect(migratedMatch.result.beatmaps[0]?.scores[0]?.userId).toBeNull();
 
       const sessions = store.listSessions();
       expect(sessions).toHaveLength(1);
@@ -328,7 +328,9 @@ describe('store data upgrade', () => {
     try {
       const tournaments = store.listTournaments();
       expect(tournaments).toHaveLength(1);
-      expect(tournaments[0]!.sync.status).toBe('local');
+      expect(tournaments[0]!.sync).toEqual({ status: 'local', remote: { provider: 'mayumi', id: 'V6C' } });
+      expect(tournaments[0]!.stages[1]!.slots[0]!.beatmap?.title).toBe('Song');
+      expect(tournaments[0]!.stages[1]!.slots[0]!.beatmap?.mode).toBeUndefined();
       expect(tournaments[0]!.stages[1]!.matches[0]!.external).toBeUndefined();
       expect(store.listSessions()).toHaveLength(1);
     } finally {
@@ -432,6 +434,116 @@ describe('store data upgrade', () => {
     const s = store.listSessions()[0]!;
     expect(s.matchId).toBe(t.stages[0]!.matches[0]!.id);
     store.close();
+
+    // Verify the v6->v7 upgrade was flushed synchronously and survives reopening.
+    const rawAfter = JSON.parse(readFileSync(file, 'utf8')) as { dataVersion: number; runtimeLogs: { message: string }[] };
+    expect(rawAfter.dataVersion).toBe(7);
+    expect(rawAfter.runtimeLogs.some((entry) => entry.message.includes('v6 to v7'))).toBe(true);
+    const reopened = new JsonStore(file, 100);
+    expect(reopened.listTournaments()[0]!.stages[0]!.matches[0]!.id).toBe(s.matchId);
+    reopened.close();
+  });
+
+  it('rolls back SQLite v6 to v7 upgrade when migration throws mid-transaction', async () => {
+    const dir = tempDir();
+    const dbPath = join(dir, 'osmaRef.db');
+    seedV6Database(dbPath, { includeOptionalColumns: true });
+    // Trigger failure when upgrade tries to write into runtime_logs.
+    const prep = new DatabaseSync(dbPath);
+    prep.exec(
+      "CREATE TRIGGER fail_v6_upgrade BEFORE INSERT ON runtime_logs BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+    prep.close();
+
+    await expect(createAppStore(dir)).rejects.toThrow(/disk full/);
+
+    const check = new DatabaseSync(dbPath);
+    try {
+      expect(Number(check.prepare('PRAGMA user_version').get()?.['user_version'])).toBe(6);
+      const count = check.prepare('SELECT COUNT(*) AS count FROM tournaments').get();
+      expect(Number(count?.['count'])).toBe(1);
+      const tables = new Set(
+        check
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .all()
+          .map((row) => String(row['name'])),
+      );
+      expect(tables.has('flows')).toBe(true);
+    } finally {
+      check.close();
+    }
+  });
+
+  it('skips a single corrupt v6 tournament or session and logs a warning', async () => {
+    const dir = tempDir();
+    const dbPath = join(dir, 'osmaRef.db');
+    seedV6Database(dbPath, { includeOptionalColumns: true });
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      INSERT INTO tournaments (
+        id, schema_version, name, abbreviation, platform, mode, team_size, revision, created_at, updated_at
+      ) VALUES ('bad_v6', 7, '', 'BAD', 'invalid_plat', 'osu', 4, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      INSERT INTO sessions (id, updated_at, data) VALUES ('bad_sess', '2026-01-01T00:00:00.000Z', '{not-json');
+    `);
+    db.close();
+
+    const store = await createAppStore(dir);
+    try {
+      expect(store.listTournaments()).toHaveLength(1);
+      expect(store.listSessions()).toHaveLength(1);
+      const logs = store.listRuntimeLogs();
+      expect(logs.some((entry) => entry.message.includes('bad_v6'))).toBe(true);
+      expect(logs.some((entry) => entry.message.includes('bad_sess'))).toBe(true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('migrates v6 lazer tournament, lobby fixture, referees, automation and webhooks cleanly', async () => {
+    const dir = tempDir();
+    const dbPath = join(dir, 'osmaRef.db');
+    seedV6Database(dbPath, { includeOptionalColumns: true });
+    const db = new DatabaseSync(dbPath);
+    db.prepare(
+      'INSERT INTO tournaments (id, schema_version, name, abbreviation, platform, mode, team_size, revision, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    ).run('l1z2r3', 7, 'V6 Lazer', 'V6L', 'lazer', 'osu', 2, 1, '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z');
+    db.prepare('INSERT INTO teams VALUES (?,?,?,?,?,?)').run('l1z2r3', 0, 0, 'L1', null, null);
+    db.prepare('INSERT INTO stages VALUES (?,?,?,?,?,?,?,?,?)').run('l1z2r3', 'stg_l', 0, 'Quals', 0, 'knockout', 1, 'score', 'builtin:higher-score');
+    db.prepare('INSERT INTO mappool_slots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run('l1z2r3', 'stg_l', 'sl_l', 0, 'FM1', 'FM', 601, null, '[]', '["HD"]', 1, 1, null);
+    db.prepare('INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+      'l1z2r3', 'stg_l', 'legacy_lobby_1', 0, 'lobby', null, 'head_to_head', null, null,
+      '2026-05-02T12:00:00.000Z', null, 3, 2, '[801]', 801, null,
+    );
+    db.prepare('INSERT INTO match_teams VALUES (?,?,?,?,?)').run('l1z2r3', 'stg_l', 'legacy_lobby_1', 0, 0);
+    db.prepare('INSERT INTO match_referees VALUES (?,?,?,?,?)').run('l1z2r3', 'stg_l', 'legacy_lobby_1', 0, 777);
+    db.prepare('INSERT INTO match_beatmaps VALUES (?,?,?,?,?,?,?)').run('l1z2r3', 'stg_l', 'legacy_lobby_1', 0, 'FM1', 601, 'team_one');
+    db.prepare('INSERT INTO automation_messages VALUES (?,?,?,?,?)').run('l1z2r3', 'beatmap_completed', 0, 'result', '');
+    db.prepare('INSERT INTO webhooks VALUES (?,?,?,?,?)').run('l1z2r3', 0, 'discord', 'Results', 'https://discord.com/api/webhooks/1/tok');
+    db.prepare('INSERT INTO webhook_triggers VALUES (?,?,?,?)').run('l1z2r3', 0, 0, 'match_finished');
+    db.close();
+
+    const store = await createAppStore(dir);
+    try {
+      const lazer = store.getTournament('l1z2r3')!;
+      expect(lazer).not.toBeNull();
+      const stage = lazer.stages[0]!;
+      expect('winCondition' in stage).toBe(false);
+      expect(stage.flow).toBeNull();
+      expect('freemod' in stage.slots[0]!).toBe(false);
+      expect(stage.slots[0]!.freestyle).toBe(true);
+      expect(stage.slots[0]!.allowedMods).toEqual([]);
+      const lobby = stage.matches[0]!;
+      expect(lobby.type).toBe('lobby');
+      expect(lobby.refereeIds).toEqual([777]);
+      expect('scoreRed' in lobby.result).toBe(false);
+      expect('winner' in lobby.result.beatmaps[0]!).toBe(false);
+      expect(lazer.automation.beatmap_completed).toEqual([{ type: 'result' }]);
+      expect(lazer.webhooks).toEqual([
+        { kind: 'discord', name: 'Results', url: 'https://discord.com/api/webhooks/1/tok', triggers: ['match_finished'] },
+      ]);
+    } finally {
+      store.close();
+    }
   });
 });
 

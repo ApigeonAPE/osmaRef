@@ -32,11 +32,24 @@ describe('quick room configuration', () => {
   });
 
   it('normalises the best-of value to a legal odd number', () => {
-    expect(normalizeBestOf(1)).toBe(1);
+    expect(normalizeBestOf(1)).toBe(3);
     expect(normalizeBestOf(8)).toBe(9);
     expect(normalizeBestOf(9)).toBe(9);
-    expect(normalizeBestOf(0)).toBe(1);
+    expect(normalizeBestOf(0)).toBe(3);
     expect(normalizeBestOf(100)).toBe(31);
+  });
+
+  it('truncates long room names and matches stage flow best-of', () => {
+    const tournament = buildQuickTournament({
+      name: 'x'.repeat(160),
+      beatmapId: 12345,
+      rulesetId: 0,
+      matchType: 'team_versus',
+      transport: 'irc',
+      bestOf: 1,
+    });
+    expect(tournament.name.length).toBe(120);
+    expect(deriveBestOf(tournament.stages[0]!.flow)).toBe(3);
   });
 
   it('allows an IRC room without an initial beatmap', () => {

@@ -457,4 +457,214 @@ describe('v7 to v10 migration', () => {
     expect(parsedLobby.actions[0]?.slotLabel).toBe('NM');
     expect(parsedLobby.results[0]?.slotLabel).toBe('NM');
   });
+
+  it('sanitizes legacy-valid or dirty v7 fields instead of throwing on v10 parse', () => {
+    const raw = {
+      schemaVersion: 7,
+      id: 'dirty1',
+      name: 'Dirty v7',
+      abbreviation: 'DRT',
+      platform: 'stable',
+      mode: 'osu',
+      teamSize: 2,
+      teams: [
+        {
+          id: 0,
+          name: 'Alpha',
+          captainUserId: 999,
+          seed: 1,
+          members: [
+            { userId: 10, username: 'A1' },
+            { userId: 10, username: 'A1-dup' },
+          ],
+        },
+        {
+          id: 1,
+          name: 'Beta',
+          captainUserId: 20,
+          seed: 2,
+          members: [{ userId: 20, username: 'B1' }],
+        },
+      ],
+      stages: [
+        {
+          id: 's1',
+          name: 'Groups',
+          order: 0,
+          type: 'group',
+          groups: [
+            { id: '0', name: 'G0', teamIds: [0, 0] },
+            { id: 'g1', name: 'G1', teamIds: [0, 1] },
+          ],
+          bestOf: 31,
+          winCondition: 'score_v2',
+          winByRuleId: 'builtin:higher-score',
+          slots: [
+            {
+              id: 'slot_1',
+              label: 'NM1',
+              category: 'NM',
+              beatmapId: 1001,
+              rulesetId: null,
+              requiredMods: [],
+              allowedMods: [],
+              freestyle: false,
+              freemod: false,
+              beatmap: null,
+            },
+          ],
+          flow: {
+            id: 'f1',
+            name: 'Flow',
+            phases: [
+              { id: 'p1', action: 'pick', countPerTeam: 10, phaseOrder: 'abab' },
+              { id: 'p2', action: 'pick', countPerTeam: 10, phaseOrder: 'abab' },
+            ],
+            triggers: [
+              {
+                id: 't1',
+                subject: 'team_one',
+                threshold: 31,
+                repeatEvery: null,
+                grantTo: 'opponent',
+                action: 'ban',
+                count: 1,
+              },
+            ],
+          },
+          matches: [
+            {
+              id: 'old_m1',
+              type: 'match',
+              groupId: '0',
+              teamRedId: 0,
+              teamBlueId: 1,
+              refereeIds: [5, 5],
+              scheduledAt: '2026-06-01T12:00:00+08:00',
+              roomMode: 'team_versus',
+              result: {
+                scoreRed: 1,
+                scoreBlue: 0,
+                roomIds: [500],
+                activeRoomId: 500,
+                beatmaps: [{ slotLabel: 'NM1', beatmapId: 1001, winner: 'team_one', scores: [] }],
+              },
+            },
+            {
+              id: 'same_team',
+              type: 'match',
+              groupId: null,
+              teamRedId: 0,
+              teamBlueId: 0,
+              refereeIds: [],
+              scheduledAt: '2026-06-01T14:00:00Z',
+              roomMode: 'team_versus',
+              result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+            },
+          ],
+        },
+      ],
+      automation: {
+        match_created: [],
+        beatmap_started: [],
+        beatmap_completed: [],
+        match_finished: [],
+        action_applied: [],
+      },
+      webhooks: [],
+      revision: 1,
+      createdAt: '2026-06-01T00:00:00.000Z',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+      source: null,
+    };
+
+    const migrated = migrateV7TournamentToV10(raw, { preserveLocalCoverUrls: true });
+    expect(migrated.tournament.teams[0]!.members).toHaveLength(1);
+    expect(migrated.tournament.teams[0]!.captainUserId).toBeNull();
+    const stage = migrated.tournament.stages[0]!;
+    expect(stage.type).toBe('group');
+    if (stage.type !== 'group') throw new Error('expected group stage');
+    expect(stage.groups[0]!.teamIds).toEqual([0]);
+    expect(stage.groups[1]!.teamIds).toEqual([1]);
+    expect(stage.flow!.phases.reduce((sum, p) => sum + p.countPerTeam, 0)).toBe(15);
+    expect(stage.flow!.triggers[0]!.threshold).toBe(31);
+    expect(stage.matches).toHaveLength(1);
+    expect(stage.matches[0]!.refereeIds).toEqual([5]);
+    expect(stage.matches[0]!.groupId).toBeNull();
+    expect(stage.matches[0]!.scheduledAt).toBe('2026-06-01T04:00:00.000Z');
+    expect(stage.matches[0]!.result.beatmaps[0]!.slotLabel).toBe('NM');
+    expect(migrated.notes.length).toBeGreaterThan(0);
+  });
+
+  it('prefers snapshot context over modified parent tournament context when migrating sessions', () => {
+    const oldSnapshot = {
+      schemaVersion: 7,
+      id: 'parent1',
+      name: 'Snap Cup',
+      abbreviation: 'SC',
+      platform: 'stable',
+      mode: 'osu',
+      teamSize: 1,
+      teams: [
+        { id: 0, name: 'A', captainUserId: null, seed: null, members: [] },
+        { id: 1, name: 'B', captainUserId: null, seed: null, members: [] },
+      ],
+      stages: [
+        {
+          id: 's1',
+          name: 'Finals',
+          order: 0,
+          type: 'knockout',
+          groups: [],
+          bestOf: 3,
+          winCondition: 'score_v2',
+          winByRuleId: 'builtin:higher-score',
+          slots: [
+            { id: 'sl1', label: 'NM1', category: 'NM', beatmapId: 10, rulesetId: null, requiredMods: [], allowedMods: [], freestyle: false, freemod: false, beatmap: null },
+          ],
+          flow: { id: 'f1', name: 'Flow', phases: [{ id: 'p_snap', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' }], triggers: [] },
+          matches: [
+            { id: 'deleted_in_parent', type: 'match', groupId: null, teamRedId: 0, teamBlueId: 1, refereeIds: [], scheduledAt: '2026-05-01T12:00:00.000Z', roomMode: 'team_versus', result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] } },
+          ],
+        },
+      ],
+      automation: { match_created: [], beatmap_started: [], beatmap_completed: [], match_finished: [], action_applied: [] },
+      webhooks: [],
+      revision: 1,
+      createdAt: '2026-05-01T00:00:00.000Z',
+      updatedAt: '2026-05-01T00:00:00.000Z',
+      source: null,
+    };
+
+    const parentContexts = new Map([
+      ['parent1', { matchIdMap: new Map<string, string>(), stageByOldMatchId: new Map() }],
+    ]);
+    const rawSession = {
+      id: 'sess_orphan_match',
+      tournamentId: 'parent1',
+      matchId: 'deleted_in_parent',
+      tournamentRevision: 1,
+      matchName: 'A vs B',
+      teamOneId: '0',
+      teamTwoId: '1',
+      transport: 'irc',
+      status: 'active',
+      bestOf: 3,
+      configSnapshot: oldSnapshot,
+      queue: [{ id: 'q1', stepId: 'p_snap', kind: 'pick', side: 'team_one', index: 1, count: 1 }],
+      currentSlotLabel: 'NM1',
+      createdAt: '2026-05-01T11:50:00.000Z',
+      updatedAt: '2026-05-01T12:00:00.000Z',
+    };
+
+    const res = migrateV7SessionToV10(rawSession, parentContexts);
+    const parsed = MatchSessionSchema.parse(res.data);
+    expect(parsed.matchId).toBe(parsed.configSnapshot?.stages[0]?.matches[0]?.id);
+    expect(parsed.queue[0]?.stepId).toBe('phase:0');
+    expect(parsed.currentSlotLabel).toBe('NM');
+
+    // Second pass is idempotent.
+    const second = migrateV7SessionToV10(res.data, parentContexts);
+    expect(second.changed).toBe(false);
+  });
 });

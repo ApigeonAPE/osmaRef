@@ -194,8 +194,11 @@ export function convertBracketToTournament(
       });
     }
     const rawSeed = raw.Seed;
+    const trimmedSeed = typeof rawSeed === 'string' ? rawSeed.trim() : rawSeed;
     const parsedSeed =
-      rawSeed === null || rawSeed === undefined || rawSeed === '' ? Number.NaN : Number(rawSeed);
+      trimmedSeed === null || trimmedSeed === undefined || trimmedSeed === ''
+        ? Number.NaN
+        : Number(trimmedSeed);
     teams.push({
       id,
       name: displayName.slice(0, 64),
@@ -259,8 +262,9 @@ export function convertBracketToTournament(
       continue;
     }
 
-    const hasValidDate = raw.Date && Number.isFinite(Date.parse(raw.Date));
-    const scheduledAt = hasValidDate ? new Date(raw.Date!).toISOString() : new Date().toISOString();
+    const parsedDate = raw.Date ? Date.parse(raw.Date) : Number.NaN;
+    const hasValidDate = Number.isFinite(parsedDate);
+    const scheduledAt = hasValidDate ? new Date(parsedDate).toISOString() : new Date().toISOString();
     if (!hasValidDate) {
       notes.push(`Bracket match #${raw.ID} has no readable date; the import time was used.`);
     }
@@ -373,7 +377,11 @@ function buildSlots(
   const usedBeatmaps = new Set<number>();
 
   for (const raw of beatmaps) {
-    const beatmapId = raw.BeatmapInfo?.OnlineID ?? raw.ID;
+    const onlineId = raw.BeatmapInfo?.OnlineID;
+    const beatmapId =
+      typeof onlineId === 'number' && Number.isInteger(onlineId) && onlineId > 0
+        ? onlineId
+        : raw.ID;
     if (beatmapId === undefined || beatmapId === null || beatmapId <= 0) {
       notes.push(`Stage "${stageName}" contains a beatmap without a valid id; it was skipped.`);
       continue;

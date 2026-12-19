@@ -1044,14 +1044,14 @@ export class ConnectionManager {
       },
       params.flow,
     );
-    const linked = linkRoom(session, params.snapshot.roomId, params.snapshot.name, now);
+    let linked = linkRoom(session, params.snapshot.roomId, params.snapshot.name, now);
     if (params.chatOnly) linked.chatOnly = true;
     const snapshot = sanitizeSnapshot(params.snapshot);
     this.persistSession(linked);
     if (!params.chatOnly) {
-      const withResult = this.updateSnapshotResult(linked);
-      this.persistSession(withResult);
-      this.linkRoomInTournament(withResult);
+      linked = this.updateSnapshotResult(linked);
+      this.persistSession(linked);
+      this.linkRoomInTournament(linked);
     }
     this.appendEvent(linked, 'session_created', `opened room ${snapshot.roomId}`, {
       roomId: snapshot.roomId,
@@ -1754,12 +1754,21 @@ export class ConnectionManager {
     }
     const tournament = this.store.getTournament(input.tournamentId);
     if (!tournament) throw new Error('tournament not found');
+    const expectedPlatform = session.transport === 'referee_hub' ? 'lazer' : 'stable';
+    if (tournament.platform !== expectedPlatform) {
+      throw new Error('room platform does not match the tournament platform');
+    }
     const match = findMatch(tournament, input.matchId);
     if (!match) throw new Error('match not found');
     const stage = findStageForMatch(tournament, match.id);
     if (!stage) throw new Error('stage not found');
     const teamIds = matchTeamIds(match);
-    if (teamIds.length < 2) throw new Error('the match needs two teams');
+    if (match.type === 'match' && teamIds.length < 2) {
+      throw new Error('the match needs two teams');
+    }
+    if (match.type === 'lobby' && teamIds.length < 1) {
+      throw new Error('the lobby needs at least one team');
+    }
 
     const others = this.store
       .listSessions()
@@ -1791,8 +1800,8 @@ export class ConnectionManager {
         matchName: matchSessionName(tournament, stage, match),
         matchKind: match.type,
         participantIds: teamIds.map(String),
-        teamOneId: String(teamIds[0]),
-        teamTwoId: String(teamIds[1]),
+        teamOneId: String(teamIds[0] ?? 0),
+        teamTwoId: String(teamIds[1] ?? 0),
         tournamentRevision: tournament.revision,
         rulesetId: resolveTournamentRuleset(tournament.mode, stage.slots),
         matchType: match.roomMode,
@@ -2090,7 +2099,10 @@ export class ConnectionManager {
               ...entry,
               matches: entry.matches.map((fixture) => {
                 if (fixture.id !== targetMatch.id) return fixture;
-                if (fixture.type === 'lobby' || match.type === 'lobby') {
+                if (fixture.type !== match.type) {
+                  throw new Error('match type no longer matches the tournament fixture');
+                }
+                if (fixture.type === 'lobby') {
                   const lobbyResult = {
                     roomIds: shouldBackfillRoom ? [roomId] : [...targetMatch.result.roomIds],
                     activeRoomId: shouldBackfillRoom ? roomId : targetMatch.result.activeRoomId,
@@ -2104,10 +2116,11 @@ export class ConnectionManager {
                   eventPayload = lobbyResult;
                   return {
                     ...fixture,
-                    type: 'lobby' as const,
-                    teamIds: fixture.type === 'lobby' ? fixture.teamIds : [fixture.teamRedId, fixture.teamBlueId],
                     result: lobbyResult,
                   };
+                }
+                if (match.type !== 'match') {
+                  throw new Error('match type no longer matches the tournament fixture');
                 }
                 const matchResult: MatchFixtureResult = {
                   ...fixture.result,
@@ -3077,28 +3090,31 @@ export class ConnectionManager {
         tournament,
         players,
       );
-      const evaluation = evaluateWinBy({
-        scores: merged,
-        players,
-        teamOneMembers,
-        teamTwoMembers,
-        teamSize,
-        beatmapId: result.beatmapId,
-        category: slot.category,
-        sequence: Number(slotLabelSequence(result.slotLabel)) || 0,
-        decide: (slots, map, teams) => runWinBy(winBy.source, slots, map, teams),
-      });
+      const evaluation =
+        current.matchKind === 'lobby'
+          ? null
+          : evaluateWinBy({
+              scores: merged,
+              players,
+              teamOneMembers,
+              teamTwoMembers,
+              teamSize,
+              beatmapId: result.beatmapId,
+              category: slot.category,
+              sequence: Number(slotLabelSequence(result.slotLabel)) || 0,
+              decide: (slots, map, teams) => runWinBy(winBy.source, slots, map, teams),
+            });
       const corrected: BeatmapResult = {
         id: result.id,
         slotLabel: result.slotLabel,
         beatmapId: result.beatmapId,
         scores: merged,
-        winner: evaluation.winner,
-        teamMapScores: evaluation.teamMapScores,
+        winner: evaluation?.winner ?? null,
+        teamMapScores: evaluation?.teamMapScores ?? { team_one: null, team_two: null },
         source: 'irc',
         recordedAt: result.recordedAt,
-        winByRuleId: winBy.ruleId,
-        needsReview: evaluation.needsReview,
+        winByRuleId: evaluation ? winBy.ruleId : null,
+        needsReview: evaluation?.needsReview ?? false,
       };
       let next = amendResult(current, result.id, corrected, new Date().toISOString());
       next = this.updateSnapshotResult(next);
@@ -3114,7 +3130,7 @@ export class ConnectionManager {
         kind: 'success',
         message: this.scoreCorrectionMessage(result, corrected),
       });
-      if (evaluation.needsReview) {
+      if (evaluation?.needsReview) {
         this.emiteSystemChat(
           next,
           `Result for ${result.slotLabel} needs review: ${evaluation.reviewReason ?? 'unknown reason'}`,

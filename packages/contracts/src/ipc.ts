@@ -368,7 +368,8 @@ export interface JoinRoomInput {
   roomId?: string;
 }
 
-export interface QuickRoomInput {  name: string;
+export interface QuickRoomInput {
+  name: string;
   /** null is allowed for Bancho IRC; the Referee Hub requires a beatmap. */
   beatmapId: number | null;
   rulesetId: number;
@@ -465,7 +466,7 @@ export const JoinRoomInputSchema = z.object({
 
 export const QuickRoomInputSchema = z.object({
   name: z.string().min(1).max(120),
-  beatmapId: z.number().int().nullable(),
+  beatmapId: z.number().int().positive().nullable(),
   rulesetId: z.number().int().min(0).max(3),
   matchType: z.enum(['head_to_head', 'team_versus']),
   transport: z.enum(['irc', 'referee_hub']),
@@ -482,7 +483,7 @@ export const ApplyActionInputSchema = z.object({
   sessionId: z.string().min(1).max(128),
   kind: z.enum(['protect', 'ban', 'pick']),
   teamId: z.string().min(1).max(128),
-  slotLabel: z.string().min(1).max(12),
+  slotLabel: z.string().min(1).max(16),
   beatmapId: z.number().int().positive().optional(),
 });
 
@@ -520,7 +521,7 @@ export const PlaylistModsInputSchema = z.object({
 
 export const SelectBeatmapInputSchema = z.object({
   sessionId: z.string().min(1).max(128),
-  slotLabel: z.string().min(1).max(12),
+  slotLabel: z.string().min(1).max(16),
 });
 
 export const StartMatchInputSchema = z.object({
@@ -551,7 +552,8 @@ export const PlayerInviteInputSchema = z.object({
   user: z.string().min(1).max(64),
 });
 
-export const PlayerScoreInputSchema = z.object({  userId: z.number().int().positive(),
+export const PlayerScoreInputSchema = z.object({
+  userId: z.number().int().positive(),
   username: z.string().max(64).optional(),
   score: z.number().nonnegative(),
   accuracy: z.number().min(0).max(1),
@@ -563,7 +565,7 @@ export const PlayerScoreInputSchema = z.object({  userId: z.number().int().posit
 
 export const SkipScoreInputSchema = z.object({
   sessionId: z.string().min(1).max(128),
-  slotLabel: z.string().min(1).max(12),
+  slotLabel: z.string().min(1).max(16),
   winner: z.enum(['team_one', 'team_two']),
 });
 

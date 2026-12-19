@@ -59,27 +59,68 @@ export class WinByStore {
   }
 
   /**
+   * Validates an embedded Win-by rule before previewing or installing it.
+   */
+  validateEmbedded(rule: EmbeddedWinByRule): void {
+    if (rule.id === BUILTIN_WIN_BY_RULE_ID) {
+      throw new Error('embedded Win-by rule id conflicts with the built-in rule');
+    }
+    const directives = parseWinByDirectives(rule.source);
+    if (!directives) {
+      throw new Error(
+        `Win-by rule "${rule.name}" must start with "// @name <name>" and "// @scoreboard <enable|disable>"`,
+      );
+    }
+    if (directives.name !== rule.name || directives.scoreboard !== rule.scoreboard) {
+      throw new Error(`Win-by rule "${rule.id}" metadata does not match its source directives`);
+    }
+    const existing = this.get(rule.id);
+    if (
+      existing &&
+      existing.source === rule.source &&
+      existing.name === rule.name &&
+      existing.scoreboard === rule.scoreboard
+    ) {
+      return;
+    }
+    compileWinBySource(rule.source);
+  }
+
+  /**
    * Installs an embedded Win-by rule from an imported tournament document.
    * Returns the effective local rule id (remapped when an existing rule with
    * the same id has different contents).
    */
   installEmbedded(rule: EmbeddedWinByRule): string {
-    if (rule.id === BUILTIN_WIN_BY_RULE_ID) {
-      throw new Error('embedded Win-by rule id conflicts with the built-in rule');
+    return this.installEmbeddedBatch([rule]).get(rule.id) ?? rule.id;
+  }
+
+  /**
+   * Validates and installs a batch of embedded Win-by rules atomically:
+   * if any rule fails validation or compilation, nothing is persisted.
+   */
+  installEmbeddedBatch(rules: readonly EmbeddedWinByRule[]): Map<string, string> {
+    const idMap = new Map<string, string>();
+    if (rules.length === 0) return idMap;
+    for (const rule of rules) {
+      this.validateEmbedded(rule);
     }
-    const existing = this.get(rule.id);
-    if (existing) {
+    const timestamp = new Date().toISOString();
+    const added: WinByRule[] = [];
+    for (const rule of rules) {
+      const existing = this.get(rule.id);
       if (
+        existing &&
         existing.source === rule.source &&
         existing.name === rule.name &&
         existing.scoreboard === rule.scoreboard
       ) {
-        return existing.id;
+        idMap.set(rule.id, existing.id);
+        continue;
       }
-      compileWinBySource(rule.source);
-      const timestamp = new Date().toISOString();
+      const effectiveId = existing ? `winby_${randomUUID()}` : rule.id;
       const installed = WinByRuleSchema.parse({
-        id: `winby_${randomUUID()}`,
+        id: effectiveId,
         name: rule.name,
         scoreboard: rule.scoreboard,
         source: rule.source,
@@ -87,24 +128,14 @@ export class WinByStore {
         createdAt: timestamp,
         updatedAt: timestamp,
       });
-      this.rules.push(installed);
-      this.persist();
-      return installed.id;
+      added.push(installed);
+      idMap.set(rule.id, installed.id);
     }
-    compileWinBySource(rule.source);
-    const timestamp = new Date().toISOString();
-    const installed = WinByRuleSchema.parse({
-      id: rule.id,
-      name: rule.name,
-      scoreboard: rule.scoreboard,
-      source: rule.source,
-      builtIn: false,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    });
-    this.rules.push(installed);
-    this.persist();
-    return installed.id;
+    if (added.length > 0) {
+      this.rules.push(...added);
+      this.persist();
+    }
+    return idMap;
   }
 
   remove(id: string): void {

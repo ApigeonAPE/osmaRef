@@ -98,7 +98,15 @@ function mappoolLink(
   for (const source of [session.configSnapshot, tournament]) {
     if (!source) continue;
     const stage = findStageForMatch(source, session.matchId);
-    const slot = stage ? findSlotByLabel(stage, label) : undefined;
+    if (!stage) continue;
+    const slotById =
+      beatmapId !== null ? stage.slots.find((entry) => entry.beatmapId === beatmapId) : undefined;
+    const slotByLabel = slotById ? undefined : findSlotByLabel(stage, label);
+    const slot =
+      slotById ??
+      (slotByLabel && (beatmapId === null || slotByLabel.beatmapId === beatmapId)
+        ? slotByLabel
+        : undefined);
     const info = slot?.beatmap;
     if (slot && info && (info.title || info.artist)) {
       return beatmapLink({
@@ -131,7 +139,10 @@ function baseEmbed(
   return {
     url: matchUrl(input.session) || undefined,
     footer: footerText ? { text: footerText.slice(0, FIELD_LIMIT) } : undefined,
-    thumbnail: thumbnail && input.beatmap?.coverUrl ? { url: input.beatmap.coverUrl } : undefined,
+    thumbnail:
+      thumbnail && input.beatmap?.coverUrl && /^https?:\/\//i.test(input.beatmap.coverUrl)
+        ? { url: input.beatmap.coverUrl }
+        : undefined,
     timestamp: (input.now ?? new Date()).toISOString(),
   };
 }
@@ -157,7 +168,7 @@ export function buildAutomationEmbeds(input: AutomationEmbedInput): DiscordEmbed
           color: DISCORD_EMBED_COLOR,
           fields: compact([
             field('Stage', context.stage),
-            field('Best of', String(session.bestOf)),
+            session.matchKind === 'lobby' ? null : field('Best of', String(session.bestOf)),
           ]),
         },
       ];
@@ -167,14 +178,17 @@ export function buildAutomationEmbeds(input: AutomationEmbedInput): DiscordEmbed
       return [
         {
           ...baseEmbed(input, footerText),
-          title: context.slot
-            ? `🎵 ${context.slot} started - ${session.matchName}`.slice(0, TITLE_LIMIT)
-            : `🎵 Beatmap started - ${session.matchName}`,
+          title: (context.slot
+            ? `🎵 ${context.slot} started - ${session.matchName}`
+            : `🎵 Beatmap started - ${session.matchName}`
+          ).slice(0, TITLE_LIMIT),
           description: (link || escapeDiscord(context.beatmap)).slice(0, DESCRIPTION_LIMIT),
           color: DISCORD_EMBED_COLOR,
           fields: compact([
             field('Slot', context.slot),
-            field('Score', `${session.wins.team_one} - ${session.wins.team_two}`),
+            session.matchKind === 'lobby'
+              ? null
+              : field('Score', `${session.wins.team_one} - ${session.wins.team_two}`),
           ]),
         },
       ];
@@ -271,7 +285,7 @@ export function buildAutomationEmbeds(input: AutomationEmbedInput): DiscordEmbed
       return [
         {
           ...baseEmbed(input, footerText),
-          title: style.title,
+          title: style.title.slice(0, TITLE_LIMIT),
           description: description.slice(0, DESCRIPTION_LIMIT),
           color: DISCORD_EMBED_COLOR,
           fields: compact([

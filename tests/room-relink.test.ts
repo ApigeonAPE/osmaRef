@@ -176,8 +176,8 @@ describe('room relinking', () => {
       const opened = await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
       expect(opened.wins).toEqual({ team_one: 0, team_two: 0 });
       const result = opened.configSnapshot!.stages[0]!.matches[0]!.result;
-      expect(result.roomIds).toEqual([]);
-      expect(result.activeRoomId).toBeNull();
+      expect(result.roomIds).toEqual([121]);
+      expect(result.activeRoomId).toBe(121);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -224,12 +224,12 @@ describe('room relinking', () => {
       expect(reopened.id).not.toBe('sess_finished');
       expect(reopened.status).toBe('active');
       expect(reopened.wins).toEqual({ team_one: 0, team_two: 0 });
-      const result = reopened.configSnapshot!.stages[0]!.matches[0]!.result;
-      expect(result.roomIds).toEqual([]);
-      expect(result.activeRoomId).toBeNull();
-      if (reopened.configSnapshot!.stages[0]!.matches[0]!.type === 'match') {
-        expect(reopened.configSnapshot!.stages[0]!.matches[0]!.result.scoreRed).toBe(0);
-      }
+      const snapshotMatch = reopened.configSnapshot!.stages[0]!.matches[0]!;
+      expect(snapshotMatch.type).toBe('match');
+      if (snapshotMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(snapshotMatch.result.roomIds).toEqual([121]);
+      expect(snapshotMatch.result.activeRoomId).toBe(121);
+      expect(snapshotMatch.result.scoreRed).toBe(0);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

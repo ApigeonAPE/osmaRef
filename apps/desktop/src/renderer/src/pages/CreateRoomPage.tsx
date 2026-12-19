@@ -161,7 +161,13 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
           <>
             <div className="open-row" data-testid="configured-form">
               <Field label={t('Tournament')}>
-                <select value={tournamentId} onChange={(event) => setTournamentId(event.target.value)}>
+                <select
+                  value={tournamentId}
+                  onChange={(event) => {
+                    setTournamentId(event.target.value);
+                    setStageIndex(0);
+                  }}
+                >
                   {model.tournaments.map((entry) => (
                     <option key={entry.id} value={entry.id}>
                       {entry.name}

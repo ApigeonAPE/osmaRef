@@ -112,10 +112,17 @@ function pruneTournamentReferences(tournament: Tournament): void {
   const teamIds = new Set(tournament.teams.map((team) => team.id));
   for (const stage of tournament.stages) {
     if (stage.type === 'group') {
+      const assigned = new Set<number>();
       for (const group of stage.groups) {
-        group.teamIds = group.teamIds.filter((teamId) => teamIds.has(teamId));
+        const nextTeamIds: number[] = [];
+        for (const teamId of group.teamIds) {
+          if (!teamIds.has(teamId) || assigned.has(teamId)) continue;
+          assigned.add(teamId);
+          nextTeamIds.push(teamId);
+        }
+        group.teamIds = nextTeamIds;
       }
-      const groupIds = new Set(stage.groups.map((group) => group.id));
+      const groupMap = new Map(stage.groups.map((group) => [group.id, new Set(group.teamIds)]));
       stage.matches = stage.matches.filter((match) => {
         if (match.type === 'match') {
           return teamIds.has(match.teamRedId) && teamIds.has(match.teamBlueId);
@@ -124,7 +131,13 @@ function pruneTournamentReferences(tournament: Tournament): void {
         return match.teamIds.length > 0;
       });
       for (const match of stage.matches) {
-        if (match.groupId !== null && !groupIds.has(match.groupId)) match.groupId = null;
+        if (match.groupId === null) continue;
+        const members = groupMap.get(match.groupId);
+        const participants =
+          match.type === 'match' ? [match.teamRedId, match.teamBlueId] : match.teamIds;
+        if (!members || participants.some((teamId) => !members.has(teamId))) {
+          match.groupId = null;
+        }
       }
     } else {
       stage.matches = stage.matches.filter((match) => {
@@ -275,10 +288,21 @@ export function TournamentsPage() {
     );
     if (referenceIssues.length > 0) {
       const issue = referenceIssues[0]!;
-      const stageIndex = issue.path[0] === 'stages' ? issue.path[1] : null;
+      const root = issue.path[0];
+      const stageIndex = root === 'stages' ? issue.path[1] : null;
       if (typeof stageIndex === 'number') {
         setActiveStageIndex(stageIndex);
         setWorkspaceView('stages');
+      } else if (
+        root === 'sync' ||
+        root === 'access' ||
+        root === 'name' ||
+        root === 'abbreviation' ||
+        root === 'platform' ||
+        root === 'mode' ||
+        root === 'teamSize'
+      ) {
+        setWorkspaceView('basics');
       } else {
         setWorkspaceView('teams');
       }
@@ -464,7 +488,12 @@ export function TournamentsPage() {
               <h1>{draft.name}</h1>
             </div>
             <div className="row-actions">
-              <button type="button" className="ghost" onClick={() => void exportTournament()}>
+              <button
+                type="button"
+                className="ghost"
+                disabled={busy || dirty}
+                onClick={() => void exportTournament()}
+              >
                 {t('Export')}
               </button>
               <button
@@ -861,6 +890,16 @@ export function TournamentsPage() {
             <strong>{importPreview.tournament.name}</strong>,{' '}
             {t(importPreview.provider === 'mayumi' ? 'from Mayumi' : 'from file')}
           </p>
+          {importPreview.winByRules.length > 0 ? (
+            <div className="banner info">
+              <strong>{t('Win-by rules')}</strong>
+              <ul>
+                {importPreview.winByRules.map((rule) => (
+                  <li key={rule.id}>{rule.name}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {importPreview.notes.length > 0 ? (
             <div className="banner info">
               <strong>{t('Conversion notes')}</strong>
@@ -906,6 +945,14 @@ function TeamsEditor({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteMode, setPasteMode] = useState<'append' | 'replace'>('append');
+  const maxTeamIdRef = useRef(-1);
+  const lastTournamentIdRef = useRef(draft.id);
+  if (lastTournamentIdRef.current !== draft.id) {
+    lastTournamentIdRef.current = draft.id;
+    maxTeamIdRef.current = -1;
+  }
+  const currentMaxTeamId = draft.teams.reduce((max, team) => Math.max(max, team.id), -1);
+  if (currentMaxTeamId > maxTeamIdRef.current) maxTeamIdRef.current = currentMaxTeamId;
 
   const parsedPasteTeams = useMemo(() => {
     if (!pasteOpen || !pasteText.trim()) return [];
@@ -929,7 +976,8 @@ function TeamsEditor({
   };
 
   const addTeam = () => {
-    const nextId = draft.teams.reduce((max, team) => Math.max(max, team.id), -1) + 1;
+    const nextId = maxTeamIdRef.current + 1;
+    maxTeamIdRef.current = nextId;
     edit((next) =>
       next.teams.push({
         id: nextId,
@@ -1201,6 +1249,7 @@ function StagesEditor({
 }) {
   const { t } = useI18n();
   const [stageView, setStageView] = useState<StageView>('mappool');
+  const [stageEpoch, setStageEpoch] = useState(0);
 
   useEffect(() => {
     setStageView('mappool');
@@ -1256,7 +1305,7 @@ function StagesEditor({
         <div className="session-tabs">
           {draft.stages.map((stage, index) => (
             <button
-              key={`${index}-${stage.name}`}
+              key={index}
               type="button"
               className={`tab${index === stageIndex ? ' active' : ''}`}
               onClick={() => onSelectStage(index)}
@@ -1334,6 +1383,7 @@ function StagesEditor({
                   next.stages.splice(stageIndex, 1);
                   pruneTournamentReferences(next);
                 });
+                setStageEpoch((value) => value + 1);
                 onSelectStage(0);
               }}
             >
@@ -1391,6 +1441,7 @@ function StagesEditor({
               hydrate={hydrate}
               stage={activeStage}
               stageIndex={stageIndex}
+              stageEpoch={stageEpoch}
             />
           ) : null}
           {resolvedStageView === 'flow' ? (
@@ -1420,25 +1471,53 @@ function GroupsEditor({
   stageIndex: number;
 }) {
   const { t } = useI18n();
+  const maxGroupIdRef = useRef(-1);
+  const lastStageKeyRef = useRef(`${draft.id}:${stageIndex}`);
+  const stageKey = `${draft.id}:${stageIndex}`;
+  if (lastStageKeyRef.current !== stageKey) {
+    lastStageKeyRef.current = stageKey;
+    maxGroupIdRef.current = -1;
+  }
+  const currentMaxGroupId = stage.groups.reduce((max, group) => Math.max(max, group.id), -1);
+  if (currentMaxGroupId > maxGroupIdRef.current) maxGroupIdRef.current = currentMaxGroupId;
 
   const addGroup = () => {
-    const nextId = stage.groups.reduce((max, group) => Math.max(max, group.id), -1) + 1;
+    const nextId = maxGroupIdRef.current + 1;
+    maxGroupIdRef.current = nextId;
     edit((next) => {
-      const target = next.stages[stageIndex]!;
-      if (target.type !== 'group') return;
+      const target = next.stages[stageIndex];
+      if (!target || target.type !== 'group') return;
       target.groups.push({ id: nextId, name: `Group ${nextId + 1}`, teamIds: [] });
     });
   };
 
   const toggleTeam = (group: StageGroup, teamId: number) => {
     edit((next) => {
-      const stageTarget = next.stages[stageIndex]!;
-      if (stageTarget.type !== 'group') return;
+      const stageTarget = next.stages[stageIndex];
+      if (!stageTarget || stageTarget.type !== 'group') return;
       const target = stageTarget.groups.find((entry) => entry.id === group.id);
       if (!target) return;
-      target.teamIds = target.teamIds.includes(teamId)
-        ? target.teamIds.filter((id) => id !== teamId)
-        : [...target.teamIds, teamId];
+      const removing = target.teamIds.includes(teamId);
+      if (removing) {
+        target.teamIds = target.teamIds.filter((id) => id !== teamId);
+      } else {
+        for (const other of stageTarget.groups) {
+          if (other.id !== group.id) {
+            other.teamIds = other.teamIds.filter((id) => id !== teamId);
+          }
+        }
+        target.teamIds = [...target.teamIds, teamId];
+      }
+      const groupMap = new Map(stageTarget.groups.map((entry) => [entry.id, new Set(entry.teamIds)]));
+      for (const match of stageTarget.matches) {
+        if (match.groupId === null) continue;
+        const members = groupMap.get(match.groupId);
+        const participants =
+          match.type === 'match' ? [match.teamRedId, match.teamBlueId] : match.teamIds;
+        if (!members || participants.some((id) => !members.has(id))) {
+          match.groupId = null;
+        }
+      }
     });
   };
 
@@ -1505,12 +1584,14 @@ function PoolEditor({
   hydrate,
   stage,
   stageIndex,
+  stageEpoch,
 }: {
   draft: Tournament;
   edit: (mutator: (tournament: Tournament) => void) => void;
   hydrate: (mutator: (tournament: Tournament) => void) => void;
   stage: Stage;
   stageIndex: number;
+  stageEpoch: number;
 }) {
   const { t } = useI18n();
   const [modSlotIndex, setModSlotIndex] = useState<number | null>(null);
@@ -1573,7 +1654,7 @@ function PoolEditor({
         timerRef.current = null;
       }
     };
-  }, [draft.id, stageIndex]);
+  }, [draft.id, stageIndex, stageEpoch]);
 
   useEffect(() => {
     if (!incompleteKey) {
@@ -1876,7 +1957,7 @@ function PoolEditor({
                 ? `#${slot.beatmapId}`
                 : '—';
             return (
-              <div className="slot-editor" key={`${index}-${slot.beatmapId}`}>
+              <div className="slot-editor" key={index}>
                 <div className="slot-preview">
                   {slot.beatmap?.coverUrl ? (
                     <span
@@ -2260,10 +2341,13 @@ function FlowEditor({
           {t('+ Pick phase')}
         </button>
       </div>
-      {phases.map((phase, phaseIndex) => (
+      {phases.map((phase, phaseIndex) => {
+        const pickPhaseCount = phases.filter((entry) => entry.action === 'pick').length;
+        const cannotDelete = hasMatches && phase.action === 'pick' && pickPhaseCount <= 1;
+        return (
         <div
           className={`row${dragIndex === phaseIndex ? ' dragging' : ''}${overIndex === phaseIndex ? ' drag-over' : ''}`}
-          key={`${phaseIndex}-${phase.action}`}
+          key={phaseIndex}
           onDragOver={(event) => {
             if (dragIndex === null) return;
             event.preventDefault();
@@ -2340,12 +2424,23 @@ function FlowEditor({
           <button
             type="button"
             className="ghost small danger"
+            disabled={cannotDelete}
             onClick={() =>
               edit((next) => {
-                const target = next.stages[stageIndex]!;
-                if (!target.flow) return;
+                const target = next.stages[stageIndex];
+                if (!target || !target.flow) return;
+                const stageHasMatches = target.matches.some((match) => match.type === 'match');
+                const phaseToRemove = target.flow.phases[phaseIndex];
+                if (!phaseToRemove) return;
+                if (
+                  stageHasMatches &&
+                  phaseToRemove.action === 'pick' &&
+                  target.flow.phases.filter((entry) => entry.action === 'pick').length <= 1
+                ) {
+                  return;
+                }
                 target.flow.phases.splice(phaseIndex, 1);
-                if (target.flow.phases.length === 0 && !hasMatches) {
+                if (target.flow.phases.length === 0 && !stageHasMatches) {
                   target.flow = null;
                 }
               })
@@ -2354,7 +2449,8 @@ function FlowEditor({
             ×
           </button>
         </div>
-      ))}
+        );
+      })}
 
       {stage.flow ? (
         <div className="flow-triggers">
@@ -2401,15 +2497,17 @@ function FlowEditor({
               <input
                 type="number"
                 min={1}
-                max={31}
+                max={Math.max(1, bestOf)}
                 value={trigger.threshold}
                 onChange={(event) =>
                   edit((next) => {
-                    const flow = next.stages[stageIndex]!.flow;
+                    const targetStage = next.stages[stageIndex];
+                    const flow = targetStage?.flow;
                     if (!flow) return;
+                    const maxThreshold = Math.max(1, deriveBestOf(flow));
                     flow.triggers[index]!.threshold = Math.max(
                       1,
-                      Math.min(31, Number(event.target.value) || 1),
+                      Math.min(maxThreshold, Number(event.target.value) || 1),
                     );
                   })
                 }
@@ -2534,7 +2632,9 @@ function WinByEditor({
       if (!rule) return;
       setRules(await window.osmaRef.winby.list());
       edit((next) => {
-        next.stages[stageIndex]!.winByRuleId = rule.id;
+        const targetStage = next.stages[stageIndex];
+        if (!targetStage) return;
+        targetStage.winByRuleId = rule.id;
       });
       setError(null);
     } catch (cause) {
@@ -2636,7 +2736,14 @@ function MatchesEditor({
       const user = await lookupOsuUserInput(raw);
       setResolvedReferees((previous) => ({ ...previous, [user.userId]: user.username }));
       edit((next) => {
-        const target = next.stages[stageIndex]!.matches.find((entry) => entry.id === matchId);
+        let target: Match | undefined;
+        for (const s of next.stages) {
+          const found = s.matches.find((entry) => entry.id === matchId);
+          if (found) {
+            target = found;
+            break;
+          }
+        }
         if (!target || target.refereeIds.includes(user.userId)) return;
         target.refereeIds = [...target.refereeIds, user.userId];
       });
@@ -2668,27 +2775,41 @@ function MatchesEditor({
       const existingIds = new Set<string>();
       for (const s of next.stages) for (const m of s.matches) existingIds.add(m.id);
       const id = createMatchId(existingIds);
-      const target = next.stages[stageIndex]!;
+      const target = next.stages[stageIndex];
+      if (!target) return;
+      const minTeams = type === 'match' ? 2 : 1;
+      const eligibleGroup =
+        target.type === 'group'
+          ? target.groups.find((group) => group.teamIds.length >= minTeams)
+          : undefined;
       const base = {
         id,
-        groupId: target.type === 'group' ? (target.groups[0]?.id ?? null) : null,
+        groupId: eligibleGroup ? eligibleGroup.id : null,
         refereeIds: [],
         scheduledAt: new Date().toISOString(),
       };
       if (type === 'lobby') {
+        const pool = eligibleGroup ? eligibleGroup.teamIds : next.teams.map((team) => team.id);
         target.matches.push({
           ...base,
           type: 'lobby',
-          teamIds: next.teams.slice(0, 3).map((team) => team.id),
+          teamIds: pool.slice(0, 3),
           roomMode: 'head_to_head',
           result: { roomIds: [], activeRoomId: null, beatmaps: [] },
         });
       } else {
+        if (!target.flow) {
+          target.flow = {
+            phases: [{ action: 'pick', countPerTeam: 4, order: 'abab' }],
+            triggers: [],
+          };
+        }
+        const pool = eligibleGroup ? eligibleGroup.teamIds : next.teams.map((team) => team.id);
         target.matches.push({
           ...base,
           type: 'match',
-          teamRedId: next.teams[0]!.id,
-          teamBlueId: next.teams[1]!.id,
+          teamRedId: pool[0]!,
+          teamBlueId: pool[1]!,
           roomMode: 'team_versus',
           result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
         });
@@ -2764,7 +2885,7 @@ function MatchesEditor({
                 <span className="match-score">
                   {match.type === 'match'
                     ? `${match.result.scoreRed} : ${match.result.scoreBlue}`
-                    : '0 : 0'}
+                    : '—'}
                 </span>
                 <span className="match-team blue">{right}</span>
                 <button
@@ -3014,71 +3135,71 @@ function MatchesEditor({
                             }
                           />
                         </Field>
-                        <div className="field field-wide">
-                          <span className="field-label">MP Link</span>
-                          <div className="mp-links">
-                            <div className="mp-link-list">
-                              {match.result.roomIds.length === 0 ? (
-                                <span className="muted small">—</span>
-                              ) : null}
-                              {match.result.roomIds.map((roomId) => (
-                                <span
-                                  className={`mp-link-item${
-                                    roomId === match.result.activeRoomId ? ' active' : ''
-                                  }`}
-                                  key={roomId}
-                                >
-                                  <button
-                                    type="button"
-                                    className="mp-link-open"
-                                    onClick={() =>
-                                      void window.osmaRef.app.openExternal(
-                                        `https://osu.ppy.sh/community/matches/${roomId}`,
-                                      )
-                                    }
-                                  >
-                                    {roomId}
-                                  </button>
-                                  {roomId === match.result.activeRoomId ? (
-                                    <span className="mp-link-active">({t('Active')})</span>
-                                  ) : null}
-                                  <button
-                                    type="button"
-                                    className="mp-link-remove"
-                                    aria-label={t('Remove')}
-                                    onClick={() => removeMpLink(index, roomId)}
-                                  >
-                                    ×
-                                  </button>
-                                </span>
-                              ))}
-                            </div>
-                            <div className="mp-link-add">
-                              <input
-                                value={mpLinks[match.id] ?? ''}
-                                placeholder="https://osu.ppy.sh/community/matches/…"
-                                onChange={(event) => {
-                                  const value = event.target.value;
-                                  setMpLinks((previous) => ({ ...previous, [match.id]: value }));
-                                }}
-                                onKeyDown={(event) => {
-                                  if (event.key !== 'Enter') return;
-                                  event.preventDefault();
-                                  addMpLink(index, match.id);
-                                }}
-                              />
-                              <button
-                                type="button"
-                                className="ghost small"
-                                onClick={() => addMpLink(index, match.id)}
-                              >
-                                {t('Add')}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
                       </>
                     ) : null}
+                    <div className="field field-wide">
+                      <span className="field-label">MP Link</span>
+                      <div className="mp-links">
+                        <div className="mp-link-list">
+                          {match.result.roomIds.length === 0 ? (
+                            <span className="muted small">—</span>
+                          ) : null}
+                          {match.result.roomIds.map((roomId) => (
+                            <span
+                              className={`mp-link-item${
+                                roomId === match.result.activeRoomId ? ' active' : ''
+                              }`}
+                              key={roomId}
+                            >
+                              <button
+                                type="button"
+                                className="mp-link-open"
+                                onClick={() =>
+                                  void window.osmaRef.app.openExternal(
+                                    `https://osu.ppy.sh/community/matches/${roomId}`,
+                                  )
+                                }
+                              >
+                                {roomId}
+                              </button>
+                              {roomId === match.result.activeRoomId ? (
+                                <span className="mp-link-active">({t('Active')})</span>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="mp-link-remove"
+                                aria-label={t('Remove')}
+                                onClick={() => removeMpLink(index, roomId)}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                        <div className="mp-link-add">
+                          <input
+                            value={mpLinks[match.id] ?? ''}
+                            placeholder="https://osu.ppy.sh/community/matches/…"
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setMpLinks((previous) => ({ ...previous, [match.id]: value }));
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key !== 'Enter') return;
+                              event.preventDefault();
+                              addMpLink(index, match.id);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="ghost small"
+                            onClick={() => addMpLink(index, match.id)}
+                          >
+                            {t('Add')}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </>
               ) : null}

@@ -29,10 +29,10 @@ if (!parsed.success) {
 }
 
 mkdirSync(dirname(outputPath), { recursive: true });
-writeFileSync(outputPath, JSON.stringify(parsed.data, null, 2), 'utf8');
+writeFileSync(outputPath, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
 for (const note of notes) console.warn(`note: ${note}`);
-const matchCount = parsed.data.stages.reduce((total, stage) => total + stage.matches.length, 0);
+const matchCount = doc.stages.reduce((total, stage) => total + stage.matches.length, 0);
 console.log(
-  `wrote ${outputPath}: ${parsed.data.teams.length} teams, ` +
-    `${parsed.data.stages.length} stages, ${matchCount} matches`,
+  `wrote ${outputPath}: ${doc.teams.length} teams, ` +
+    `${doc.stages.length} stages, ${matchCount} matches`,
 );

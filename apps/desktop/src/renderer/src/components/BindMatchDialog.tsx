@@ -47,6 +47,13 @@ export function BindMatchDialog({
       syncDiff.blockingReasons.length === 0,
   );
 
+  const expectedPlatform = session.transport === 'referee_hub' ? 'lazer' : 'stable';
+  const eligibleTournaments = useMemo(
+    () => tournaments.filter((entry) => entry.platform === expectedPlatform),
+    [tournaments, expectedPlatform],
+  );
+  const selectableTournaments = alreadyBound ? tournaments : eligibleTournaments;
+
   const initial = useMemo(() => {
     const current = tournaments.find((tournament) => tournament.id === session.tournamentId);
     const currentStageIndex = current
@@ -61,7 +68,7 @@ export function BindMatchDialog({
         matchId: session.matchId,
       };
     }
-    const first = tournaments.find((tournament) =>
+    const first = eligibleTournaments.find((tournament) =>
       tournament.stages.some((stage) => stage.matches.length > 0),
     );
     const firstStageIndex = first
@@ -73,7 +80,7 @@ export function BindMatchDialog({
       stageIndex: firstStageIndex,
       matchId: firstStage?.matches[0]?.id ?? '',
     };
-  }, [tournaments, session.tournamentId, session.matchId]);
+  }, [tournaments, eligibleTournaments, session.tournamentId, session.matchId]);
 
   const [tournamentId, setTournamentId] = useState(initial.tournamentId);
   const [stageIndex, setStageIndex] = useState(initial.stageIndex);
@@ -81,9 +88,24 @@ export function BindMatchDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const tournament = tournaments.find((entry) => entry.id === tournamentId);
-  const stage = stageIndex >= 0 ? tournament?.stages[stageIndex] : undefined;
-  const selected = stage?.matches.find((entry) => entry.id === matchId);
+  const boundStageIndex = useMemo(
+    () =>
+      boundTournament
+        ? boundTournament.stages.findIndex((entry) =>
+            entry.matches.some((match) => match.id === session.matchId),
+          )
+        : -1,
+    [boundTournament, session.matchId],
+  );
+  const effectiveTournamentId = alreadyBound ? boundTournament.id : tournamentId;
+  const effectiveStageIndex = alreadyBound ? boundStageIndex : stageIndex;
+  const effectiveMatchId = alreadyBound ? session.matchId : matchId;
+
+  const tournament = alreadyBound
+    ? boundTournament
+    : selectableTournaments.find((entry) => entry.id === effectiveTournamentId);
+  const stage = effectiveStageIndex >= 0 ? tournament?.stages[effectiveStageIndex] : undefined;
+  const selected = stage?.matches.find((entry) => entry.id === effectiveMatchId);
   const hasMplink = selected ? selected.result.activeRoomId !== null : false;
 
   const teamName = (teamId: number) =>
@@ -92,11 +114,10 @@ export function BindMatchDialog({
   const matchLabel = (index: number) => {
     const entry = stage?.matches[index];
     if (!entry) return '';
-    const head = `${t('Match')} ${index + 1}`;
     if (entry.type === 'match') {
-      return `${head} / ${teamName(entry.teamRedId)} vs ${teamName(entry.teamBlueId)}`;
+      return `${t('Match')} ${index + 1} / ${teamName(entry.teamRedId)} vs ${teamName(entry.teamBlueId)}`;
     }
-    return `${head} / ${entry.teamIds.length} teams`;
+    return `${t('Lobby')} ${index + 1} / ${t('{count} teams', { count: entry.teamIds.length })}`;
   };
 
   const save = async () => {
@@ -173,10 +194,10 @@ export function BindMatchDialog({
       <div className="form-grid">
         <Field label={t('Tournament')}>
           <select
-            value={tournamentId}
+            value={effectiveTournamentId}
             disabled={alreadyBound || busy}
             onChange={(event) => {
-              const next = tournaments.find((entry) => entry.id === event.target.value);
+              const next = selectableTournaments.find((entry) => entry.id === event.target.value);
               const nextStageIndex = next
                 ? next.stages.findIndex((entry) => entry.matches.length > 0)
                 : -1;
@@ -187,7 +208,7 @@ export function BindMatchDialog({
               setError(null);
             }}
           >
-            {tournaments.map((entry) => (
+            {selectableTournaments.map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {entry.name}
               </option>
@@ -196,7 +217,7 @@ export function BindMatchDialog({
         </Field>
         <Field label={t('Stage')}>
           <select
-            value={stageIndex >= 0 ? String(stageIndex) : ''}
+            value={effectiveStageIndex >= 0 ? String(effectiveStageIndex) : ''}
             disabled={alreadyBound || busy || !tournament}
             onChange={(event) => {
               const nextIndex = event.target.value === '' ? -1 : Number(event.target.value);
@@ -215,7 +236,7 @@ export function BindMatchDialog({
         </Field>
         <Field label={t('Match')}>
           <select
-            value={matchId}
+            value={effectiveMatchId}
             disabled={alreadyBound || busy || !stage}
             onChange={(event) => {
               setMatchId(event.target.value);

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { dialog } from 'electron';
+import { ZodError } from 'zod';
 import {
   BUILTIN_WIN_BY_RULE_ID,
   TOURNAMENT_SCHEMA_VERSION,
@@ -11,6 +12,7 @@ import {
   fromTournamentDocument,
   isV7TournamentInput,
   migrateV7TournamentToV10,
+  parseTournament,
   parseTournamentDocument,
   toTournamentDocument,
   validateTournamentReferences,
@@ -130,21 +132,11 @@ export class TournamentImporter {
    */
   apply(preview: ImportPreview): Tournament {
     const now = new Date().toISOString();
-    const ruleIdMap = new Map<string, string>();
     if (this.winby && preview.winByRules.length > 0) {
       for (const rule of preview.winByRules) {
-        const effectiveId = this.winby.installEmbedded(rule);
-        if (effectiveId !== rule.id) ruleIdMap.set(rule.id, effectiveId);
+        this.winby.validateEmbedded(rule);
       }
     }
-
-    const stages =
-      ruleIdMap.size > 0
-        ? preview.tournament.stages.map((stage) => {
-            const remapped = ruleIdMap.get(stage.winByRuleId);
-            return remapped ? { ...stage, winByRuleId: remapped } : stage;
-          })
-        : preview.tournament.stages;
 
     const name = uniqueTournamentName(
       preview.tournament.name,
@@ -157,16 +149,32 @@ export class TournamentImporter {
             remote: { provider: 'mayumi' as const, id: preview.remoteId },
           }
         : preview.tournament.sync;
-    const next: Tournament = {
+    const candidate: Tournament = {
       ...preview.tournament,
       id: createTournamentId(),
       name,
       sync,
-      stages,
       revision: 1,
       createdAt: now,
       updatedAt: now,
     };
+    const checked = parseTournament(candidate);
+    if (!checked.success) {
+      throw new Error(summaryMessage(checked.error));
+    }
+
+    const ruleIdMap =
+      this.winby && preview.winByRules.length > 0
+        ? this.winby.installEmbeddedBatch(preview.winByRules)
+        : new Map<string, string>();
+    const stages =
+      ruleIdMap.size > 0
+        ? checked.data.stages.map((stage) => {
+            const remapped = ruleIdMap.get(stage.winByRuleId);
+            return remapped ? { ...stage, winByRuleId: remapped } : stage;
+          })
+        : checked.data.stages;
+    const next: Tournament = { ...checked.data, stages };
     const saved = this.store.saveTournament(next);
     this.logger.runtime(
       'info',
@@ -285,6 +293,9 @@ function parseDocument(
         .join('\n');
       throw new Error(`migrated v7 tournament is invalid:\n${details}`);
     }
+    if (winby && checked.data.winByRules.length > 0) {
+      for (const rule of checked.data.winByRules) winby.validateEmbedded(rule);
+    }
     return {
       tournament: fromTournamentDocument(checked.data),
       winByRules: checked.data.winByRules,
@@ -318,6 +329,9 @@ function parseDocument(
       .join('\n');
     throw new Error(`tournament configuration is invalid:\n${details}`);
   }
+  if (winby && parsed.data.winByRules.length > 0) {
+    for (const rule of parsed.data.winByRules) winby.validateEmbedded(rule);
+  }
   return {
     tournament: fromTournamentDocument(parsed.data),
     winByRules: parsed.data.winByRules,
@@ -341,6 +355,10 @@ function errorMessage(error: unknown): string {
 }
 
 function summaryMessage(error: unknown): string {
+  if (error instanceof ZodError) {
+    const first = error.issues[0];
+    if (first) return `${first.path.join('.') || '(root)'}: ${first.message}`;
+  }
   const first = errorMessage(error)
     .split('\n')
     .map((line) => line.trim())

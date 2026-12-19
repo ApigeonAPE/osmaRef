@@ -129,3 +129,52 @@ it('does not re-run match_finished automation when a match finished during mplin
   expect(current).toMatchObject({ status: 'finished', committedAt: null });
   expect(runAutomation).not.toHaveBeenCalled();
 });
+
+it('does not evaluate Win-by or set winner/needsReview when correcting a lobby session', async () => {
+  const now = '2026-01-01T00:00:00.000Z';
+  const tournament = createEmptyTournament('Lobby Cup');
+  const stage = tournament.stages[0]!;
+  stage.flow = null;
+  stage.slots = [{
+    category: 'NM', beatmapId: 111, beatmap: null,
+    rulesetId: null, requiredMods: [], freemod: false,
+  }];
+  stage.matches.push({
+    id: 'l0b1y2z3', type: 'lobby', groupId: null, teamIds: [0],
+    refereeIds: [], scheduledAt: now, roomMode: 'head_to_head',
+    result: { roomIds: [], activeRoomId: null, beatmaps: [] },
+  });
+  const first = BeatmapResultSchema.parse({
+    id: 'first', slotLabel: 'NM', beatmapId: 111, source: 'irc',
+    recordedAt: now, scores: [{ userId: 10, score: 100 }],
+  });
+  let current = MatchSessionSchema.parse({
+    id: 's_lobby', tournamentId: tournament.id, matchId: 'l0b1y2z3', tournamentRevision: 1,
+    matchName: 'Lobby', matchKind: 'lobby', participantIds: ['0'], teamOneId: '0', teamTwoId: '0',
+    transport: 'irc', status: 'active', bestOf: 1, createdAt: now, updatedAt: now,
+    results: [first],
+  });
+  const manager = Object.assign(Object.create(ConnectionManager.prototype), {
+    settings: { get: () => ({ autoFetchMplinkScores: true }) },
+    mplinkCorrections: new Set<string>(),
+    snapshots: new Map(),
+    store: { getSession: () => current },
+    tournamentForSession: () => tournament,
+    winby: { get: () => undefined },
+    mplinkScores: async () => first.scores.map((score) => ({ ...score, score: 300 })),
+    updateSnapshotResult: (state: typeof current) => state,
+    persistSession: (state: typeof current) => { current = state; },
+    appendEvent: vi.fn(),
+    emit: vi.fn(),
+    emiteSystemChat: vi.fn(),
+    runAutomation: vi.fn(),
+    diagnose: vi.fn(),
+  }) as { correctIrcResultWithMplink(sessionId: string, resultId: string): Promise<void> };
+
+  await manager.correctIrcResultWithMplink('s_lobby', 'first');
+  expect(current.results[0]?.scores[0]?.score).toBe(300);
+  expect(current.results[0]?.winner).toBeNull();
+  expect(current.results[0]?.winByRuleId).toBeNull();
+  expect(current.wins).toEqual({ team_one: 0, team_two: 0 });
+  expect(current.needsReview).toEqual([]);
+});
