@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatMessage, MappoolSlot } from '@osmaref/contracts';
 import { checkBanchoSlotMessage, type SlotCheckContext } from '@osmaref/domain';
 import { buildSlotMatcher } from '../chat-slots';
+import { mergeChatMessages } from '../chat-merge';
 import { formatSlotIssue } from '../slot-warning';
 import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
@@ -59,34 +60,14 @@ export function ChatPanel({
     };
   }, [sessionId, chatConnected, transport]);
 
-  const messages = useMemo(() => {
-    const byId = new Map<string, ChatMessage>();
-    for (const message of history) byId.set(message.id, message);
-    for (const message of model.messages) {
-      if (message.sessionId === sessionId) byId.set(message.id, message);
-    }
-    const all = [...byId.values()].sort((a, b) => a.at.localeCompare(b.at));
-    // Pair each server copy with at most one optimistic local echo, so two
-    // identical lines sent in a row keep both local copies until echoed.
-    const isLocal = (id: string) => id.startsWith('local:') || id.startsWith('out:');
-    const serverSelf = all.filter((message) => message.self && !isLocal(message.id));
-    const paired = new Set<string>();
-    const used = new Set<string>();
-    for (const message of all) {
-      if (!isLocal(message.id)) continue;
-      const at = Date.parse(message.at);
-      const match = serverSelf.find(
-        (other) =>
-          !used.has(other.id) &&
-          other.text === message.text &&
-          Math.abs(Date.parse(other.at) - at) < 30_000,
-      );
-      if (!match) continue;
-      used.add(match.id);
-      paired.add(message.id);
-    }
-    return all.filter((message) => !paired.has(message.id)).slice(-200);
-  }, [history, model.messages, sessionId]);
+  const messages = useMemo(
+    () =>
+      mergeChatMessages(
+        history,
+        model.messages.filter((message) => message.sessionId === sessionId),
+      ),
+    [history, model.messages, sessionId],
+  );
 
   const lastHistoryIndex = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {

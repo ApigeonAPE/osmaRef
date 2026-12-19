@@ -284,6 +284,35 @@ describe('Bancho bot messages', () => {
         'Slot 1  Ready     https://osu.ppy.sh/u/3407743 Host Name  [Host / Team Blue / NoFail]',
       ),
     ).toMatchObject({ kind: 'roster', player: { username: 'Host Name', team: 'blue', mods: ['NoFail'] } });
+    // No Map status and usernames containing brackets.
+    expect(
+      parseBanchoLine(
+        'Slot 3  No Map    https://osu.ppy.sh/u/895581 [-GN]  [Team Red / Hidden]',
+      ),
+    ).toEqual({
+      kind: 'roster',
+      player: {
+        userId: 895581,
+        username: '[-GN]',
+        slot: 2,
+        team: 'red',
+        mods: ['Hidden'],
+        ready: false,
+      },
+    });
+    expect(
+      parseBanchoLine('Slot 6  Ready     https://osu.ppy.sh/u/54321 Player [VN]'),
+    ).toEqual({
+      kind: 'roster',
+      player: {
+        userId: 54321,
+        username: 'Player [VN]',
+        slot: 5,
+        team: null,
+        mods: [],
+        ready: true,
+      },
+    });
   });
 
   it('parses joins, leaves, moves and team changes', () => {

@@ -302,7 +302,6 @@ export function WorkbenchPage({
       isQuickRoom,
       teamSize: tournament.teamSize,
       matchType: room?.matchType ?? session.matchType,
-      transport: session.transport,
       redMembers,
       blueMembers,
     };

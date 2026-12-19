@@ -68,27 +68,13 @@ describe('member identity resolution', () => {
   it('requires exact character equality when falling back to username (userId === 0)', () => {
     expect(resolveMemberSide({ userId: 0, username: 'Red Player' }, baseContext)).toBe('red');
     expect(resolveMemberSide({ userId: 0, username: 'Red_Two' }, baseContext)).toBe('red');
+    expect(resolveMemberSide({ userId: 0, username: 'Blue Player' }, baseContext)).toBe('blue');
 
     expect(resolveMemberSide({ userId: 0, username: 'red player' }, baseContext)).toBeNull();
     expect(resolveMemberSide({ userId: 0, username: 'Red_Player' }, baseContext)).toBeNull();
     expect(resolveMemberSide({ userId: 0, username: 'Red Two' }, baseContext)).toBeNull();
     expect(resolveMemberSide({ userId: 0, username: ' Red Player ' }, baseContext)).toBeNull();
     expect(resolveMemberSide({ userId: 0, username: '' }, baseContext)).toBeNull();
-  });
-
-  it('converts spaces in configured usernames to underscores for IRC rooms before exact matching', () => {
-    const ircContext: SlotCheckContext = { ...baseContext, transport: 'irc' };
-    expect(resolveMemberSide({ userId: 0, username: 'Red_Player' }, ircContext)).toBe('red');
-    expect(resolveMemberSide({ userId: 0, username: 'Red_Two' }, ircContext)).toBe('red');
-    expect(resolveMemberSide({ userId: 0, username: 'Blue_Player' }, ircContext)).toBe('blue');
-
-    expect(resolveMemberSide({ userId: 0, username: 'Red Player' }, ircContext)).toBeNull();
-    expect(resolveMemberSide({ userId: 0, username: 'red_player' }, ircContext)).toBeNull();
-    expect(resolveMemberSide({ userId: 0, username: ' Red_Player ' }, ircContext)).toBeNull();
-
-    const hubContext: SlotCheckContext = { ...baseContext, transport: 'referee_hub' };
-    expect(resolveMemberSide({ userId: 0, username: 'Red Player' }, hubContext)).toBe('red');
-    expect(resolveMemberSide({ userId: 0, username: 'Red_Player' }, hubContext)).toBeNull();
   });
 });
 
@@ -179,7 +165,7 @@ describe('checkPlayerSlot', () => {
 });
 
 describe('BanchoBot slot line detection', () => {
-  it('parses BanchoBot slot lines with host, team, mods, or head-to-head format', () => {
+  it('parses BanchoBot slot lines with host, team, mods, No Map, brackets in username, or head-to-head format', () => {
     expect(
       parseBanchoSlotLine(
         'Slot 2  Ready     https://osu.ppy.sh/u/101 Red Player  [Host / Team Red / NoFail]',
@@ -189,6 +175,8 @@ describe('BanchoBot slot line detection', () => {
       username: 'Red Player',
       slot: 1,
       team: 'red',
+      mods: ['NoFail'],
+      ready: true,
     });
 
     expect(
@@ -198,6 +186,87 @@ describe('BanchoBot slot line detection', () => {
       username: 'Blue Player',
       slot: 4,
       team: null,
+      mods: [],
+      ready: true,
+    });
+
+    expect(
+      parseBanchoSlotLine('Slot 3  No Map    https://osu.ppy.sh/u/102 Red_Two  [Team Red / Hidden]'),
+    ).toEqual({
+      userId: 102,
+      username: 'Red_Two',
+      slot: 2,
+      team: 'red',
+      mods: ['Hidden'],
+      ready: false,
+    });
+
+    expect(
+      parseBanchoSlotLine('Slot 1  Ready     https://osu.ppy.sh/u/895581 [-GN]  [Host / Team Red / NoFail]'),
+    ).toEqual({
+      userId: 895581,
+      username: '[-GN]',
+      slot: 0,
+      team: 'red',
+      mods: ['NoFail'],
+      ready: true,
+    });
+
+    expect(
+      parseBanchoSlotLine('Slot 4  Not Ready https://osu.ppy.sh/u/12345 [Crz]Player  [Team Blue]'),
+    ).toEqual({
+      userId: 12345,
+      username: '[Crz]Player',
+      slot: 3,
+      team: 'blue',
+      mods: [],
+      ready: false,
+    });
+
+    expect(
+      parseBanchoSlotLine(
+        'Slot 6  Not Ready https://osu.ppy.sh/u/895581 [-GN] [Team Red ]Incorrect slot, player should be in slot 1, 2 or 3',
+      ),
+    ).toEqual({
+      userId: 895581,
+      username: '[-GN]',
+      slot: 5,
+      team: 'red',
+      mods: [],
+      ready: false,
+    });
+
+    expect(
+      parseBanchoSlotLine('Slot 2  No Map    https://osu.ppy.sh/u/895581 [-GN]'),
+    ).toEqual({
+      userId: 895581,
+      username: '[-GN]',
+      slot: 1,
+      team: null,
+      mods: [],
+      ready: false,
+    });
+
+    expect(
+      parseBanchoSlotLine('Slot 8  Ready     https://osu.ppy.sh/u/54321 Player [VN]'),
+    ).toEqual({
+      userId: 54321,
+      username: 'Player [VN]',
+      slot: 7,
+      team: null,
+      mods: [],
+      ready: true,
+    });
+
+    expect(
+      parseBanchoSlotLine('Slot 8  Ready     https://osu.ppy.sh/u/54321 Player [VN]  [Host / NoFail]'),
+    ).toEqual({
+      userId: 54321,
+      username: 'Player [VN]',
+      slot: 7,
+      team: null,
+      mods: ['NoFail'],
+      ready: true,
     });
 
     expect(parseBanchoSlotLine('All players are ready')).toBeNull();
@@ -221,6 +290,17 @@ describe('BanchoBot slot line detection', () => {
       expectedSide: 'red',
       expectedSlots: [0, 1, 2, 3],
       actualTeam: 'blue',
+    });
+
+    expect(
+      checkBanchoSlotMessage(
+        'Slot 5  No Map    https://osu.ppy.sh/u/101 [-GN]  [Team Red]',
+        baseContext,
+      ),
+    ).toEqual({
+      kind: 'wrong_slot',
+      expectedSide: 'red',
+      expectedSlots: [0, 1, 2, 3],
     });
 
     expect(

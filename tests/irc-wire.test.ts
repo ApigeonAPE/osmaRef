@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IrcWireMessage } from '@osmaref/contracts';
-import { IrcClient } from '@osmaref/adapters';
+import { IrcClient, unwrapCtcpAction } from '@osmaref/adapters';
 
 function connectFake(client: IrcClient) {
   const sent: string[] = [];
@@ -80,5 +80,13 @@ describe('IRC wire observer', () => {
     expect(seen[1]).toMatchObject({ command: 'NOTICE', channel: '#mp_1' });
     expect(seen[2]!.action).toBe(true);
     expect(seen[2]!.text).toBe('\u0001ACTION waves\u0001');
+  });
+
+  it('requires a leading CTCP control byte when unwrapping ACTION messages', () => {
+    expect(unwrapCtcpAction('\u0001ACTION waves\u0001')).toEqual({ text: 'waves', action: true });
+    expect(unwrapCtcpAction('\u0001ACTION waves')).toEqual({ text: 'waves', action: true });
+    expect(unwrapCtcpAction('Action required')).toBeNull();
+    expect(unwrapCtcpAction('ACTION shot')).toBeNull();
+    expect(unwrapCtcpAction('action waves\u0001')).toBeNull();
   });
 });
