@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import type { BeatmapInfo, BeatmapLookupFailure, MappoolSlot } from '@osmaref/contracts';
+import type { BeatmapInfo, BeatmapLookupFailure, LabeledMappoolSlot } from '@osmaref/contracts';
 import { BeatmapRow, type BeatmapRowAction } from './BeatmapRow';
 
 export type MappoolRowAction = BeatmapRowAction;
@@ -23,7 +23,7 @@ export function MappoolSlotRow({
   onActivate,
   onContextMenu,
 }: {
-  slot: MappoolSlot;
+  slot: LabeledMappoolSlot;
   info?: BeatmapInfo;
   failure?: BeatmapLookupFailure;
   index?: number;
@@ -44,9 +44,9 @@ export function MappoolSlotRow({
       beatmapId={slot.beatmapId}
       rulesetId={slot.rulesetId}
       requiredMods={slot.requiredMods}
-      allowedMods={slot.allowedMods}
-      freemod={slot.freemod}
-      freestyle={slot.freestyle}
+      allowedMods={slot.allowedMods ?? []}
+      freemod={slot.freemod ?? false}
+      freestyle={slot.freestyle ?? false}
       info={info}
       failure={failure}
       action={action}

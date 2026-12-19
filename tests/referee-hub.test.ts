@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RefereeHubTransport,
   activePlaylistItem,
+  applyMatchState,
   applyRoomSettings,
   mapCountdownStarted,
   mapCountdownStopped,
@@ -163,6 +165,78 @@ describe('Referee Hub playlist mapping', () => {
 
   it('rejects malformed playlist events without an id', () => {
     expect(mapPlaylistEvent({ room_id: 1, playlist_item: { beatmap_id: 5 } })).toBeNull();
+  });
+
+  it('clears player teams when switching to head_to_head via room settings or match state', () => {
+    const makeSnapshot = () =>
+      mapRoomJoined({
+        room_id: 1001,
+        chat_channel_id: 500,
+        name: 'Team Room',
+        password: '',
+        max_participants: 4,
+        State: { type: 'team_versus', locked: false, slots: [10, 20] },
+        queue_mode: 'host_only',
+        playlist: [],
+        players: [
+          { user_id: 10, status: 'idle', style: {}, mods: [], team: 'red' },
+          { user_id: 20, status: 'idle', style: {}, mods: [], team: 'blue' },
+        ],
+        referees: [],
+      });
+
+    const viaSettings = makeSnapshot();
+    applyRoomSettings(viaSettings, { type: 'head_to_head' });
+    expect(viaSettings.matchType).toBe('head_to_head');
+    expect(viaSettings.players.map((player) => player.team)).toEqual([null, null]);
+
+    const viaMatchState = makeSnapshot();
+    applyMatchState(viaMatchState, { state: { type: 'head_to_head' } });
+    expect(viaMatchState.matchType).toBe('head_to_head');
+    expect(viaMatchState.players.map((player) => player.team)).toEqual([null, null]);
+  });
+
+  it('handles UserTeamChanged for red, blue, null, and unknown values', () => {
+    const handlers = new Map<string, (info: unknown) => void>();
+    const fakeConnection = {
+      on: (name: string, handler: (info: unknown) => void) => {
+        handlers.set(name, handler);
+      },
+    };
+    const transport = new RefereeHubTransport({ baseUrl: 'https://example.invalid', getAccessToken: async () => '' });
+    const internal = transport as unknown as {
+      registerHandlers(conn: typeof fakeConnection): void;
+      rooms: Map<string, ReturnType<typeof mapRoomJoined>>;
+    };
+    internal.rooms.set(
+      '1001',
+      mapRoomJoined({
+        room_id: 1001,
+        chat_channel_id: 500,
+        name: 'Room',
+        password: '',
+        max_participants: 4,
+        State: { type: 'team_versus', locked: false, slots: [42] },
+        queue_mode: 'host_only',
+        playlist: [],
+        players: [{ user_id: 42, status: 'idle', style: {}, mods: [], team: null }],
+        referees: [],
+      }),
+    );
+    internal.registerHandlers(fakeConnection);
+    const onTeamChanged = handlers.get('UserTeamChanged')!;
+
+    onTeamChanged({ room_id: 1001, user_id: 42, team: 'red' });
+    expect(transport.snapshot('1001')?.players[0]?.team).toBe('red');
+
+    onTeamChanged({ room_id: 1001, user_id: 42, team: 'unknown' });
+    expect(transport.snapshot('1001')?.players[0]?.team).toBe('red');
+
+    onTeamChanged({ room_id: 1001, user_id: 42, team: 'blue' });
+    expect(transport.snapshot('1001')?.players[0]?.team).toBe('blue');
+
+    onTeamChanged({ room_id: 1001, user_id: 42, team: null });
+    expect(transport.snapshot('1001')?.players[0]?.team).toBeNull();
   });
 });
 

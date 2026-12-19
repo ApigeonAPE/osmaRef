@@ -1,64 +1,59 @@
 import { describe, expect, it } from 'vitest';
-import { MappoolSlotSchema, assignSlotLabels, type MappoolSlot } from '@osmaref/contracts';
+import { computeSlotLabels, labelSlots, type MappoolSlot } from '@osmaref/contracts';
 
-function slot(category: string, label = ''): MappoolSlot {
-  return MappoolSlotSchema.parse({
-    id: `slot-${category}-${label}`,
-    label: label || 'x',
+function slot(category: string, beatmapId = 1): MappoolSlot {
+  return {
     category,
-    beatmapId: 1,
-  });
+    beatmapId,
+    beatmap: null,
+    rulesetId: null,
+    requiredMods: [],
+    freemod: false,
+  };
 }
 
-function labels(slots: MappoolSlot[]) {
-  return slots.map((entry) => entry.label);
-}
-
-describe('assignSlotLabels', () => {
+describe('computeSlotLabels & labelSlots', () => {
   it('drops the number when a category holds one beatmap', () => {
-    const slots = [slot('TB')];
-    assignSlotLabels(slots);
-    expect(labels(slots)).toEqual(['TB']);
+    expect(computeSlotLabels([slot('TB')])).toEqual(['TB']);
   });
 
   it('numbers categories with several beatmaps from one', () => {
-    const slots = [slot('NM'), slot('TB'), slot('NM')];
-    assignSlotLabels(slots);
-    expect(labels(slots)).toEqual(['NM1', 'TB', 'NM2']);
+    expect(computeSlotLabels([slot('NM', 1), slot('TB', 2), slot('NM', 3)])).toEqual([
+      'NM1',
+      'TB',
+      'NM2',
+    ]);
   });
 
   it('renumbers after a beatmap is removed', () => {
-    const slots = [slot('NM'), slot('NM')];
-    assignSlotLabels(slots);
-    expect(labels(slots)).toEqual(['NM1', 'NM2']);
+    const slots = [slot('NM', 1), slot('NM', 2)];
+    expect(computeSlotLabels(slots)).toEqual(['NM1', 'NM2']);
     slots.splice(0, 1);
-    assignSlotLabels(slots);
-    expect(labels(slots)).toEqual(['NM']);
+    expect(computeSlotLabels(slots)).toEqual(['NM']);
   });
 
   it('uses the trimmed upper-case category', () => {
-    const slots = [slot(' hd '), slot('HD')];
-    assignSlotLabels(slots);
-    expect(labels(slots)).toEqual(['HD1', 'HD2']);
-    expect(slots[0]?.category).toBe('hd');
+    const slots = [slot(' hd ', 1), slot('HD', 2)];
+    expect(computeSlotLabels(slots)).toEqual(['HD1', 'HD2']);
+    expect(slots[0]?.category).toBe(' hd ');
   });
 
   it('blanks the label while the category is empty', () => {
-    const slots = [{ id: 'a', label: 'NM1', category: '', beatmapId: 1 } as MappoolSlot];
-    assignSlotLabels(slots);
-    expect(labels(slots)).toEqual(['']);
+    expect(computeSlotLabels([slot('')])).toEqual(['']);
   });
 
   it('keeps key-count categories intact', () => {
-    const slots = [slot('4K'), slot('4K'), slot('7K')];
-    assignSlotLabels(slots);
-    expect(labels(slots)).toEqual(['4K1', '4K2', '7K']);
+    expect(computeSlotLabels([slot('4K', 1), slot('4K', 2), slot('7K', 3)])).toEqual([
+      '4K1',
+      '4K2',
+      '7K',
+    ]);
   });
 
-  it('leaves ids untouched', () => {
-    const slots = [slot('TB')];
-    const id = slots[0]!.id;
-    assignSlotLabels(slots);
-    expect(slots[0]?.id).toBe(id);
+  it('attaches derived labels without mutating the source slots', () => {
+    const slots = [slot('NM', 10), slot('NM', 11), slot('TB', 20)];
+    const labeled = labelSlots(slots);
+    expect(labeled.map((entry) => entry.label)).toEqual(['NM1', 'NM2', 'TB']);
+    expect('label' in slots[0]!).toBe(false);
   });
 });

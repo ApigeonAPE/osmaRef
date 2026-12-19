@@ -1,16 +1,20 @@
 {
-  "schemaVersion": 7,
-  "id": "3qprvb",
+  "title": "osmaRef tournament",
+  "version": 10,
   "name": "bracket",
   "abbreviation": "BRACKET",
   "platform": "stable",
   "mode": "mania",
   "teamSize": 4,
+  "sync": {
+    "status": "local"
+  },
   "teams": [
     {
       "id": 0,
       "name": "Team Falcoms",
       "captainUserId": null,
+      "seed": 1,
       "members": [
         {
           "userId": 32739668,
@@ -28,13 +32,13 @@
           "userId": 39243177,
           "username": "Fareeda030"
         }
-      ],
-      "seed": 1
+      ]
     },
     {
       "id": 1,
       "name": "我不到啊",
       "captainUserId": null,
+      "seed": 2,
       "members": [
         {
           "userId": 14502713,
@@ -52,13 +56,13 @@
           "userId": 36148388,
           "username": "zxingtsai"
         }
-      ],
-      "seed": 2
+      ]
     },
     {
       "id": 2,
       "name": "插奈特幼儿园",
       "captainUserId": null,
+      "seed": 3,
       "members": [
         {
           "userId": 20126778,
@@ -76,13 +80,13 @@
           "userId": 38902659,
           "username": "Yumekui"
         }
-      ],
-      "seed": 3
+      ]
     },
     {
       "id": 3,
       "name": "白毛红瞳双马尾",
       "captainUserId": null,
+      "seed": 4,
       "members": [
         {
           "userId": 12031289,
@@ -100,13 +104,13 @@
           "userId": 37941525,
           "username": "Lingyan"
         }
-      ],
-      "seed": 4
+      ]
     },
     {
       "id": 4,
       "name": "巧克甜恋",
       "captainUserId": null,
+      "seed": 0,
       "members": [
         {
           "userId": 34455976,
@@ -124,814 +128,600 @@
           "userId": 32541500,
           "username": "Kamiina Botan"
         }
-      ],
-      "seed": 0
+      ]
     }
   ],
   "stages": [
     {
-      "id": "stage_1",
       "name": "资格赛",
-      "order": 0,
-      "type": "knockout",
-      "groups": [],
-      "bestOf": 5,
+      "winCondition": "score_v2",
+      "winByRuleId": "builtin:higher-score",
       "slots": [
         {
-          "id": "stage_1_hb1",
-          "label": "HB1",
           "category": "HB",
           "beatmapId": 3958820,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_1_hb2",
-          "label": "HB2",
           "category": "HB",
           "beatmapId": 3610288,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_1_ln1",
-          "label": "LN1",
           "category": "LN",
           "beatmapId": 5881754,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_1_ln2",
-          "label": "LN2",
           "category": "LN",
           "beatmapId": 4986115,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_1_rc1",
-          "label": "RC1",
           "category": "RC",
           "beatmapId": 5363577,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_1_rc2",
-          "label": "RC2",
           "category": "RC",
           "beatmapId": 4373685,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_1_rc3",
-          "label": "RC3",
           "category": "RC",
           "beatmapId": 5036665,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_1_sv1",
-          "label": "SV1",
           "category": "SV",
           "beatmapId": 5776110,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         }
       ],
       "flow": {
-        "id": "flow_stage_1",
-        "name": "资格赛 flow",
         "phases": [
           {
-            "id": "phase_ban_stage_1",
             "action": "ban",
             "countPerTeam": 1,
-            "phaseOrder": "abab"
+            "order": "abab"
           },
           {
-            "id": "phase_pick_stage_1",
             "action": "pick",
             "countPerTeam": 2,
-            "phaseOrder": "abab"
+            "order": "abab"
           }
         ],
         "triggers": []
       },
-      "scoringScheme": {
-        "id": "score_stage_1",
-        "name": "Score V2",
-        "winCondition": "score_v2",
-        "aggregation": "sum",
-        "modMultipliers": {}
-      },
-      "matches": []
+      "matches": [],
+      "type": "knockout"
     },
     {
-      "id": "stage_2",
       "name": "半决赛",
-      "order": 1,
-      "type": "knockout",
-      "groups": [],
-      "bestOf": 9,
+      "winCondition": "score_v2",
+      "winByRuleId": "builtin:higher-score",
       "slots": [
         {
-          "id": "stage_2_ac1",
-          "label": "AC1",
           "category": "AC",
           "beatmapId": 3273376,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_hb1",
-          "label": "HB1",
           "category": "HB",
           "beatmapId": 4954309,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_hb2",
-          "label": "HB2",
           "category": "HB",
           "beatmapId": 4141642,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_ln1",
-          "label": "LN1",
           "category": "LN",
           "beatmapId": 4798172,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_ln2",
-          "label": "LN2",
           "category": "LN",
           "beatmapId": 4954287,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_rc1",
-          "label": "RC1",
           "category": "RC",
           "beatmapId": 4368305,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_rc2",
-          "label": "RC2",
           "category": "RC",
           "beatmapId": 4333065,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_rc3",
-          "label": "RC3",
           "category": "RC",
           "beatmapId": 5187408,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_rc4",
-          "label": "RC4",
           "category": "RC",
           "beatmapId": 5211828,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_rc5",
-          "label": "RC5",
           "category": "RC",
           "beatmapId": 4369837,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_rc6",
-          "label": "RC6",
           "category": "RC",
           "beatmapId": 3760855,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_sv1",
-          "label": "SV1",
           "category": "SV",
           "beatmapId": 3207557,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_2_tb",
-          "label": "TB",
           "category": "TB",
           "beatmapId": 4692822,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         }
       ],
       "flow": {
-        "id": "flow_stage_2",
-        "name": "半决赛 flow",
         "phases": [
           {
-            "id": "phase_ban_stage_2",
             "action": "ban",
             "countPerTeam": 1,
-            "phaseOrder": "abab"
+            "order": "abab"
           },
           {
-            "id": "phase_pick_stage_2",
             "action": "pick",
             "countPerTeam": 4,
-            "phaseOrder": "abab"
+            "order": "abab"
           }
         ],
         "triggers": []
       },
-      "scoringScheme": {
-        "id": "score_stage_2",
-        "name": "Score V2",
-        "winCondition": "score_v2",
-        "aggregation": "sum",
-        "modMultipliers": {}
-      },
       "matches": [
         {
-          "id": "match_1",
+          "id": "1nb3fbr8",
           "groupId": null,
           "refereeIds": [],
           "scheduledAt": "2026-10-17T13:00:00.000Z",
-          "result": {
-            "scoreRed": 2,
-            "scoreBlue": 5
-          },
-          "winCondition": "score_v2",
-          "notes": "osu! bracket match #1 · score 2-5 · completed · winners bracket",
           "type": "match",
           "teamRedId": 0,
           "teamBlueId": 3,
-          "roomMode": "team_versus"
+          "roomMode": "team_versus",
+          "result": {
+            "scoreRed": 2,
+            "scoreBlue": 5,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         },
         {
-          "id": "match_4",
+          "id": "p8teb8yi",
           "groupId": null,
           "refereeIds": [],
           "scheduledAt": "2026-10-18T12:00:00.000Z",
-          "result": {
-            "scoreRed": 5,
-            "scoreBlue": 3
-          },
-          "winCondition": "score_v2",
-          "notes": "osu! bracket match #4 · score 5-3 · completed · winners bracket",
           "type": "match",
           "teamRedId": 1,
           "teamBlueId": 2,
-          "roomMode": "team_versus"
+          "roomMode": "team_versus",
+          "result": {
+            "scoreRed": 5,
+            "scoreBlue": 3,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         }
-      ]
+      ],
+      "type": "knockout"
     },
     {
-      "id": "stage_3",
       "name": "决赛",
-      "order": 2,
-      "type": "knockout",
-      "groups": [],
-      "bestOf": 11,
+      "winCondition": "score_v2",
+      "winByRuleId": "builtin:higher-score",
       "slots": [
         {
-          "id": "stage_3_ac1",
-          "label": "AC1",
           "category": "AC",
           "beatmapId": 3105666,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_ac2",
-          "label": "AC2",
           "category": "AC",
           "beatmapId": 4262161,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_hb1",
-          "label": "HB1",
           "category": "HB",
           "beatmapId": 3871106,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_hb2",
-          "label": "HB2",
           "category": "HB",
           "beatmapId": 3402879,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_ln1",
-          "label": "LN1",
           "category": "LN",
           "beatmapId": 4974163,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_ln2",
-          "label": "LN2",
           "category": "LN",
           "beatmapId": 4226448,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_rc1",
-          "label": "RC1",
           "category": "RC",
           "beatmapId": 4983634,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_rc2",
-          "label": "RC2",
           "category": "RC",
           "beatmapId": 4245674,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_rc3",
-          "label": "RC3",
           "category": "RC",
           "beatmapId": 3919581,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_rc4",
-          "label": "RC4",
           "category": "RC",
           "beatmapId": 5187697,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_rc5",
-          "label": "RC5",
           "category": "RC",
           "beatmapId": 4661716,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_rc6",
-          "label": "RC6",
           "category": "RC",
           "beatmapId": 3422101,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_sv1",
-          "label": "SV1",
           "category": "SV",
           "beatmapId": 3971246,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_sv2",
-          "label": "SV2",
           "category": "SV",
           "beatmapId": 3989898,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_3_tb",
-          "label": "TB",
           "category": "TB",
           "beatmapId": 4226439,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         }
       ],
       "flow": {
-        "id": "flow_stage_3",
-        "name": "决赛 flow",
         "phases": [
           {
-            "id": "phase_ban_stage_3",
             "action": "ban",
             "countPerTeam": 1,
-            "phaseOrder": "abab"
+            "order": "abab"
           },
           {
-            "id": "phase_pick_stage_3",
             "action": "pick",
             "countPerTeam": 5,
-            "phaseOrder": "abab"
+            "order": "abab"
           }
         ],
         "triggers": []
       },
-      "scoringScheme": {
-        "id": "score_stage_3",
-        "name": "Score V2",
-        "winCondition": "score_v2",
-        "aggregation": "sum",
-        "modMultipliers": {}
-      },
       "matches": [
         {
-          "id": "match_5",
+          "id": "4tk61tyk",
           "groupId": null,
           "refereeIds": [],
           "scheduledAt": "2026-10-25T13:00:00.000Z",
-          "result": {
-            "scoreRed": 6,
-            "scoreBlue": 4
-          },
-          "winCondition": "score_v2",
-          "notes": "osu! bracket match #5 · score 6-4 · completed · losers bracket",
           "type": "match",
           "teamRedId": 0,
           "teamBlueId": 2,
-          "roomMode": "team_versus"
+          "roomMode": "team_versus",
+          "result": {
+            "scoreRed": 6,
+            "scoreBlue": 4,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         },
         {
-          "id": "match_2",
+          "id": "039byp7v",
           "groupId": null,
           "refereeIds": [],
           "scheduledAt": "2026-10-25T13:00:00.000Z",
-          "result": {
-            "scoreRed": 5,
-            "scoreBlue": 6
-          },
-          "winCondition": "score_v2",
-          "notes": "osu! bracket match #2 · score 5-6 · completed · winners bracket",
           "type": "match",
           "teamRedId": 3,
           "teamBlueId": 1,
-          "roomMode": "team_versus"
+          "roomMode": "team_versus",
+          "result": {
+            "scoreRed": 5,
+            "scoreBlue": 6,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         }
-      ]
+      ],
+      "type": "knockout"
     },
     {
-      "id": "stage_4",
       "name": "总决赛",
-      "order": 3,
-      "type": "knockout",
-      "groups": [],
-      "bestOf": 13,
+      "winCondition": "score_v2",
+      "winByRuleId": "builtin:higher-score",
       "slots": [
         {
-          "id": "stage_4_ac1",
-          "label": "AC1",
           "category": "AC",
           "beatmapId": 2840685,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_ac2",
-          "label": "AC2",
           "category": "AC",
           "beatmapId": 4242535,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_ac3",
-          "label": "AC3",
           "category": "AC",
           "beatmapId": 4621573,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_hb1",
-          "label": "HB1",
           "category": "HB",
           "beatmapId": 5224161,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_hb2",
-          "label": "HB2",
           "category": "HB",
           "beatmapId": 3400503,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_ln1",
-          "label": "LN1",
           "category": "LN",
           "beatmapId": 4031878,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_ln2",
-          "label": "LN2",
           "category": "LN",
           "beatmapId": 4853515,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_ln3",
-          "label": "LN3",
           "category": "LN",
           "beatmapId": 5730659,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_rc1",
-          "label": "RC1",
           "category": "RC",
           "beatmapId": 4545255,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_rc2",
-          "label": "RC2",
           "category": "RC",
           "beatmapId": 3181691,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_rc3",
-          "label": "RC3",
           "category": "RC",
           "beatmapId": 4750475,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_rc4",
-          "label": "RC4",
           "category": "RC",
           "beatmapId": 5881767,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_rc5",
-          "label": "RC5",
           "category": "RC",
           "beatmapId": 1281033,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_rc6",
-          "label": "RC6",
           "category": "RC",
           "beatmapId": 2856150,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_sv1",
-          "label": "SV1",
           "category": "SV",
           "beatmapId": 4266321,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_sv2",
-          "label": "SV2",
           "category": "SV",
           "beatmapId": 5965244,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         },
         {
-          "id": "stage_4_tb",
-          "label": "TB",
           "category": "TB",
           "beatmapId": 5826030,
           "rulesetId": 3,
           "requiredMods": [],
-          "allowedMods": [],
-          "freestyle": false
+          "beatmap": null
         }
       ],
       "flow": {
-        "id": "flow_stage_4",
-        "name": "总决赛 flow",
         "phases": [
           {
-            "id": "phase_ban_stage_4",
             "action": "ban",
             "countPerTeam": 1,
-            "phaseOrder": "abab"
+            "order": "abab"
           },
           {
-            "id": "phase_pick_stage_4",
             "action": "pick",
             "countPerTeam": 6,
-            "phaseOrder": "abab"
+            "order": "abab"
           }
         ],
         "triggers": []
       },
-      "scoringScheme": {
-        "id": "score_stage_4",
-        "name": "Score V2",
-        "winCondition": "score_v2",
-        "aggregation": "sum",
-        "modMultipliers": {}
-      },
       "matches": [
         {
-          "id": "match_3",
+          "id": "8715khnr",
           "groupId": null,
           "refereeIds": [],
           "scheduledAt": "2026-11-01T12:00:00.000Z",
-          "result": {
-            "scoreRed": 7,
-            "scoreBlue": 5
-          },
-          "winCondition": "score_v2",
-          "notes": "osu! bracket match #3 · score 7-5 · completed · winners bracket",
           "type": "match",
           "teamRedId": 1,
           "teamBlueId": 0,
-          "roomMode": "team_versus"
+          "roomMode": "team_versus",
+          "result": {
+            "scoreRed": 7,
+            "scoreBlue": 5,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         },
         {
-          "id": "match_6",
+          "id": "hxyu7tb5",
           "groupId": null,
           "refereeIds": [],
           "scheduledAt": "2026-10-31T13:00:00.000Z",
-          "result": {
-            "scoreRed": 5,
-            "scoreBlue": 7
-          },
-          "winCondition": "score_v2",
-          "notes": "osu! bracket match #6 · score 5-7 · completed · losers bracket",
           "type": "match",
           "teamRedId": 3,
           "teamBlueId": 0,
-          "roomMode": "team_versus"
+          "roomMode": "team_versus",
+          "result": {
+            "scoreRed": 5,
+            "scoreBlue": 7,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         },
         {
-          "id": "match_7",
+          "id": "jubz3wws",
           "groupId": null,
           "refereeIds": [],
           "scheduledAt": "2026-10-31T13:00:00.000Z",
-          "result": {
-            "scoreRed": 7,
-            "scoreBlue": 4
-          },
-          "winCondition": "score_v2",
-          "notes": "osu! bracket match #7 · score 7-4 · completed · winners bracket",
           "type": "match",
           "teamRedId": 2,
           "teamBlueId": 4,
-          "roomMode": "team_versus"
+          "roomMode": "team_versus",
+          "result": {
+            "scoreRed": 7,
+            "scoreBlue": 4,
+            "roomIds": [],
+            "activeRoomId": null,
+            "beatmaps": []
+          }
         }
-      ]
+      ],
+      "type": "knockout"
     }
   ],
-  "automation": {
-    "match_created": [],
-    "beatmap_started": [],
-    "beatmap_completed": [],
-    "match_finished": [],
-    "action_applied": []
-  },
-  "revision": 1,
-  "createdAt": "2026-11-13T07:34:20.850Z",
-  "updatedAt": "2026-11-13T07:34:20.850Z",
-  "source": null
+  "webhooks": [],
+  "winByRules": []
 }

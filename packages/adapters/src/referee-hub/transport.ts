@@ -328,7 +328,7 @@ export class RefereeHubTransport implements MatchTransport {
     connection.on('UserTeamChanged', (info: unknown) => {
       this.patchPlayer(info, (player, raw) => ({
         ...player,
-        team: raw.team === 'red' || raw.team === 'blue' ? raw.team : player.team,
+        team: raw.team === 'red' || raw.team === 'blue' ? raw.team : raw.team === null ? null : player.team,
       }));
     });
     connection.on('UserModsChanged', (info: unknown) => {
@@ -497,13 +497,7 @@ export class RefereeHubTransport implements MatchTransport {
     if (!roomId) return;
     const snapshot = this.rooms.get(roomId);
     if (!snapshot) return;
-    const state = asRecord(raw.state ?? raw);
-    if (state.type === 'head_to_head' || state.type === 'team_versus') {
-      snapshot.matchType = state.type;
-    }
-    if (typeof state.locked === 'boolean') snapshot.locked = state.locked;
-    if ('slots' in state) applyRoomSlots(snapshot, state.slots);
-    snapshot.updatedAt = new Date().toISOString();
+    applyMatchState(snapshot, raw);
     this.emit({ type: 'room_updated', snapshot });
   }
 
@@ -642,7 +636,12 @@ export function applyRoomSettings(
 ): void {
   if (typeof raw.name === 'string') snapshot.name = raw.name;
   if (typeof raw.password === 'string') snapshot.password = raw.password;
-  if (raw.type === 'head_to_head' || raw.type === 'team_versus') snapshot.matchType = raw.type;
+  if (raw.type === 'head_to_head' || raw.type === 'team_versus') {
+    snapshot.matchType = raw.type;
+    if (raw.type === 'head_to_head') {
+      for (const player of snapshot.players) player.team = null;
+    }
+  }
   if (raw.queue_mode === 'all_players' || raw.queue_mode === 'all_players_round_robin') {
     snapshot.queueMode = raw.queue_mode;
   }
@@ -667,6 +666,22 @@ export function applyRoomSettings(
   if (typeof raw.locked === 'boolean') snapshot.locked = raw.locked;
   snapshot.updatedAt = new Date().toISOString();
   syncPlaylistSelection(snapshot);
+}
+
+export function applyMatchState(
+  snapshot: RoomSnapshot,
+  raw: Record<string, unknown>,
+): void {
+  const state = asRecord(raw.state ?? raw);
+  if (state.type === 'head_to_head' || state.type === 'team_versus') {
+    snapshot.matchType = state.type;
+    if (state.type === 'head_to_head') {
+      for (const player of snapshot.players) player.team = null;
+    }
+  }
+  if (typeof state.locked === 'boolean') snapshot.locked = state.locked;
+  if ('slots' in state) applyRoomSlots(snapshot, state.slots);
+  snapshot.updatedAt = new Date().toISOString();
 }
 
 export function activePlaylistItem(snapshot: RoomSnapshot): PlaylistEntry | null {

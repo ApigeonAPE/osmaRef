@@ -18,7 +18,7 @@ import { ModSelector } from '../components/ModSelector';
 import { useToast } from '../toast';
 import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
-import { useI18n } from '../i18n';
+import { resolveLanguage, translate, useI18n } from '../i18n';
 import { errorText } from '../errors';
 import { Field, Modal, Section, formatBytes } from '../ui';
 
@@ -36,7 +36,7 @@ const ACCENT_LABELS: Record<AccentSetting, string> = {
 
 export function SettingsPage() {
   const model = useModel();
-  const { t, setting, setLanguage } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const { settings: savedSettings, save: saveSettings } = useSettings();
   const [settings, setSettings] = useState<Settings>(savedSettings);
@@ -157,7 +157,7 @@ export function SettingsPage() {
     try {
       const next = await saveSettings(settings);
       setSettings(next);
-      toast.success(t('settings saved'));
+      toast.success(translate(resolveLanguage(next.language), 'settings saved'));
     } catch (cause) {
       toast.error(errorText(cause));
     }
@@ -176,11 +176,6 @@ export function SettingsPage() {
     } catch (cause) {
       toast.error(errorText(cause));
     }
-  };
-
-  const changeLanguage = async (value: LanguageSetting) => {
-    patch('language', value);
-    await setLanguage(value);
   };
 
   const restoreHubDefaults = async () => {
@@ -252,8 +247,8 @@ export function SettingsPage() {
         <div className="form-grid">
           <Field label={t('Language')}>
             <select
-              value={settings.language ?? setting}
-              onChange={(event) => void changeLanguage(event.target.value as LanguageSetting)}
+              value={settings.language}
+              onChange={(event) => patch('language', event.target.value as LanguageSetting)}
             >
               <option value="auto">{t('Auto')}</option>
               <option value="en">{t('English')}</option>

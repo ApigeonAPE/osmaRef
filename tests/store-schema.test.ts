@@ -1,14 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import {
   createEmptyTournament,
   emptyAutomationMessages,
   type Tournament,
 } from '@osmaref/contracts';
-import { createAppStore, JsonStore, type AppStore } from '../apps/desktop/src/main/store';
+import {
+  createAppStore,
+  JsonStore,
+  type AppStore,
+} from '../apps/desktop/src/main/store';
 
 const dirs: string[] = [];
 const stores: AppStore[] = [];
@@ -40,13 +44,14 @@ function richTournament(): Tournament {
   return {
     ...base,
     abbreviation: 'SC',
-    source: {
-      provider: 'file',
-      remoteId: 'remote-1',
-      remoteRevision: null,
-      etag: null,
-      importedAt: '2026-01-01T00:00:00.000Z',
-      tracing: true,
+    sync: {
+      status: 'tracing',
+      remote: { provider: 'mayumi', id: 'SC26', serverUrl: 'https://sync.example.com' },
+    },
+    access: {
+      owner: 1,
+      admins: [2],
+      referees: [1, 2, 3],
     },
     teams: [
       {
@@ -84,53 +89,42 @@ function richTournament(): Tournament {
       {
         ...stage,
         type: 'group',
-        groups: [{ id: 'g1', name: 'Group A', teamIds: [0, 1] }],
+        winCondition: 'score_v2',
+        groups: [{ id: 0, name: 'Group A', teamIds: [0, 1] }],
         slots: [
           {
-            id: 'slot_nm1',
-            label: 'NM1',
             category: 'NM',
             beatmapId: 101,
             beatmap: {
-              id: 101,
               title: 'Title',
               artist: 'Artist',
               mapper: 'Mapper',
               difficultyName: 'Insane',
+              mode: 'mania',
               beatmapsetId: 900,
-              beatmapUrl: 'https://osu.ppy.sh/b/101',
               coverUrl: 'https://assets.ppy.sh/101.jpg',
             },
             rulesetId: 0,
             requiredMods: ['HD'],
-            allowedMods: ['HR'],
-            freestyle: false,
             freemod: true,
-            note: 'pick me',
           },
           {
-            id: 'slot_tb',
-            label: 'TB',
             category: 'TB',
             beatmapId: 102,
             beatmap: null,
             rulesetId: null,
             requiredMods: [],
-            allowedMods: [],
-            freestyle: true,
             freemod: false,
           },
         ],
         flow: {
-          ...stage.flow,
           phases: [
-            { id: 'phase_ban', action: 'ban', countPerTeam: 1, phaseOrder: 'abab' },
-            { id: 'phase_pick', action: 'pick', countPerTeam: 2, phaseOrder: 'aabb' },
+            { action: 'ban', countPerTeam: 1, order: 'abab' },
+            { action: 'pick', countPerTeam: 2, order: 'aabb' },
           ],
           triggers: [
             {
-              id: 'trigger_1',
-              subject: 'team_one',
+              subject: 'red',
               threshold: 2,
               repeatEvery: 1,
               grantTo: 'opponent',
@@ -141,18 +135,17 @@ function richTournament(): Tournament {
         },
         matches: [
           {
-            id: 'match_lobby',
+            id: 'a1b2c3d4',
             type: 'lobby',
-            groupId: 'g1',
+            groupId: 0,
             refereeIds: [7, 8],
             scheduledAt: '2026-02-01T12:00:00.000Z',
             teamIds: [0, 1],
             roomMode: 'head_to_head',
-            result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
-            notes: 'lobby notes',
+            result: { roomIds: [], activeRoomId: null, beatmaps: [] },
           },
           {
-            id: 'match_played',
+            id: 'b2c3d4e5',
             type: 'match',
             groupId: null,
             refereeIds: [9],
@@ -160,7 +153,7 @@ function richTournament(): Tournament {
             teamRedId: 0,
             teamBlueId: 1,
             roomMode: 'team_versus',
-            source: {
+            external: {
               provider: 'mayumi',
               stageName: 'Quarterfinal',
               matchId: 'a1851efc-972a-4dcd-96b7-71945b450a73',
@@ -170,19 +163,50 @@ function richTournament(): Tournament {
             result: {
               scoreRed: 2,
               scoreBlue: 1,
+              forfeit: 'blue',
               roomIds: [7001, 7002],
               activeRoomId: 7002,
               beatmaps: [
                 {
                   slotLabel: 'NM1',
                   beatmapId: 101,
-                  winner: 'team_one',
+                  winner: 'red',
                   scores: [
                     { userId: 1, username: 'a', score: 1000000, passed: true },
                     { userId: 3, username: 'c', score: 900000, passed: false },
                   ],
                 },
-                { slotLabel: 'TB', beatmapId: 102, winner: 'team_two', scores: [] },
+                { slotLabel: 'TB', beatmapId: 102, winner: 'blue', scores: [] },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        name: 'Pure Lobby',
+        type: 'knockout',
+        winCondition: 'score_v2',
+        winByRuleId: 'builtin:higher-score',
+        slots: [],
+        flow: null,
+        matches: [
+          {
+            id: 'c3d4e5f6',
+            type: 'lobby',
+            groupId: null,
+            refereeIds: [],
+            scheduledAt: '2026-02-03T12:00:00.000Z',
+            teamIds: [0, 1],
+            roomMode: 'head_to_head',
+            result: {
+              roomIds: [8001],
+              activeRoomId: 8001,
+              beatmaps: [
+                {
+                  slotLabel: 'NM1',
+                  beatmapId: 101,
+                  scores: [{ userId: 1, username: 'a', score: 500000, passed: true }],
+                },
               ],
             },
           },
@@ -228,33 +252,38 @@ describe('tournament revisions', () => {
   });
 });
 
-describe('structured tournament storage', () => {
-  it('round-trips a complete tournament through relational tables', async () => {
+describe('structured tournament storage (v7 SQLite / v10 model)', () => {
+  it('round-trips a complete v10 tournament including null flow and lobby results', async () => {
     const dir = tempDir();
     const instance = await createAppStore(dir);
     stores.push(instance);
 
     const saved = instance.saveTournament(richTournament());
-    expect(instance.getTournament(saved.id)).toEqual(saved);
+    const reloaded = instance.getTournament(saved.id);
+    expect(reloaded).toEqual(saved);
+    expect(reloaded?.stages[1]?.type).toBe('knockout');
+    expect('groups' in reloaded!.stages[1]!).toBe(false);
+    expect(reloaded?.stages[1]?.flow).toBeNull();
+    expect('scoreRed' in reloaded!.stages[1]!.matches[0]!.result).toBe(false);
+    expect('winner' in reloaded!.stages[1]!.matches[0]!.result.beatmaps[0]!).toBe(false);
     expect(instance.listTournaments().map((entry) => entry.id)).toEqual([saved.id]);
 
     const db = new DatabaseSync(join(dir, 'osmaRef.db'));
     try {
-      expect(count(db, 'stages')).toBe(1);
+      expect(count(db, 'stages')).toBe(2);
       expect(count(db, 'teams')).toBe(2);
       expect(count(db, 'team_members')).toBe(3);
       expect(count(db, 'stage_groups')).toBe(1);
       expect(count(db, 'stage_group_teams')).toBe(2);
       expect(count(db, 'mappool_slots')).toBe(2);
       expect(count(db, 'mappool_slot_beatmaps')).toBe(1);
-      expect(count(db, 'flows')).toBe(1);
       expect(count(db, 'flow_phases')).toBe(2);
       expect(count(db, 'flow_triggers')).toBe(1);
-      expect(count(db, 'matches')).toBe(2);
-      expect(count(db, 'match_teams')).toBe(2);
+      expect(count(db, 'matches')).toBe(3);
+      expect(count(db, 'match_teams')).toBe(4);
       expect(count(db, 'match_referees')).toBe(3);
-      expect(count(db, 'match_beatmaps')).toBe(2);
-      expect(count(db, 'match_beatmap_scores')).toBe(2);
+      expect(count(db, 'match_beatmaps')).toBe(3);
+      expect(count(db, 'match_beatmap_scores')).toBe(3);
       expect(count(db, 'automation_messages')).toBe(3);
       expect(count(db, 'webhooks')).toBe(1);
       expect(count(db, 'webhook_triggers')).toBe(2);
@@ -274,10 +303,10 @@ describe('structured tournament storage', () => {
 
     const db = new DatabaseSync(join(dir, 'osmaRef.db'));
     try {
-      expect(count(db, 'stages')).toBe(1);
+      expect(count(db, 'stages')).toBe(2);
       expect(count(db, 'team_members')).toBe(3);
       expect(count(db, 'flow_phases')).toBe(2);
-      expect(count(db, 'match_beatmap_scores')).toBe(2);
+      expect(count(db, 'match_beatmap_scores')).toBe(3);
     } finally {
       db.close();
     }
@@ -318,29 +347,67 @@ describe('structured tournament storage', () => {
     expect(instance.listTournaments()).toHaveLength(1);
   });
 
-  it('adds the tracing column to a database created without it', async () => {
+  it('does not invoke confirmMigration for a fresh database or normal reopen', async () => {
     const dir = tempDir();
-    const first = await createAppStore(dir);
-    const saved = first.saveTournament(richTournament());
-    expect(saved.source?.tracing).toBe(true);
+    const confirmMigration = vi.fn(async () => true);
+
+    const first = await createAppStore(dir, { confirmMigration });
+    first.saveTournament(richTournament());
     first.close();
 
-    // Simulate a store written before the tracing column existed.
-    const db = new DatabaseSync(join(dir, 'osmaRef.db'));
-    db.exec('ALTER TABLE tournaments DROP COLUMN source_tracing;');
-    db.close();
-
-    const reopened = await createAppStore(dir);
+    const reopened = await createAppStore(dir, { confirmMigration });
     stores.push(reopened);
-    expect(reopened.getTournament(saved.id)?.source?.tracing).toBe(false);
 
-    const upgraded = reopened.saveTournament({
-      ...richTournament(),
-      id: saved.id,
-      revision: saved.revision,
-      name: saved.name,
-    });
-    expect(upgraded.source?.tracing).toBe(true);
-    expect(reopened.getTournament(saved.id)?.source?.tracing).toBe(true);
+    expect(confirmMigration).not.toHaveBeenCalled();
+  });
+
+  it('round-trips a lazer tournament without winCondition or freemod', async () => {
+    const instance = await store();
+    const lazer = createEmptyTournament('Lazer Cup');
+    lazer.platform = 'lazer';
+    delete lazer.stages[0]!.winCondition;
+    lazer.stages[0]!.slots = [
+      {
+        category: 'FM',
+        beatmapId: 500,
+        beatmap: null,
+        rulesetId: null,
+        requiredMods: [],
+        allowedMods: ['HD', 'HR'],
+        freestyle: false,
+      },
+    ];
+    const saved = instance.saveTournament(lazer);
+    const reloaded = instance.getTournament(saved.id)!;
+    expect('winCondition' in reloaded.stages[0]!).toBe(false);
+    expect('freemod' in reloaded.stages[0]!.slots[0]!).toBe(false);
+    expect(reloaded.stages[0]!.slots[0]!.allowedMods).toEqual(['HD', 'HR']);
+    expect(reloaded.stages[0]!.slots[0]!.freestyle).toBe(false);
+  });
+
+  it('round-trips osmaref sync metadata and lazer freestyle-only slots', async () => {
+    const instance = await store();
+    const lazer = createEmptyTournament('Sync Lazer Cup');
+    lazer.platform = 'lazer';
+    lazer.sync = {
+      status: 'sync',
+      remote: { provider: 'osmaref', id: 'remote_1', serverUrl: 'https://sync.example.com' },
+    };
+    delete lazer.stages[0]!.winCondition;
+    lazer.stages[0]!.slots = [
+      {
+        category: 'FS',
+        beatmapId: 501,
+        beatmap: null,
+        rulesetId: null,
+        requiredMods: [],
+        freestyle: true,
+      },
+    ];
+    const saved = instance.saveTournament(lazer);
+    const reloaded = instance.getTournament(saved.id)!;
+    expect(reloaded.sync).toEqual(lazer.sync);
+    expect(reloaded.stages[0]!.slots[0]!.freestyle).toBe(true);
+    expect('allowedMods' in reloaded.stages[0]!.slots[0]!).toBe(false);
   });
 });

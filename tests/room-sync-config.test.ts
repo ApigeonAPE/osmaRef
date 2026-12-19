@@ -7,6 +7,8 @@ import {
   DEFAULT_SETTINGS,
   RoomSnapshotSchema,
   createEmptyTournament,
+  deriveBestOf,
+  labelSlots,
   winBySnapshot,
   type DesktopEvent,
   type MatchSession,
@@ -53,45 +55,35 @@ function makeTournament(): Tournament {
     },
   ];
   const stage = tournament.stages[0]!;
-  stage.bestOf = 5;
-  stage.flow.phases = [
-    { id: 'phase_ban', action: 'ban', countPerTeam: 1, phaseOrder: 'abab' },
-    { id: 'phase_pick', action: 'pick', countPerTeam: 2, phaseOrder: 'abab' },
-  ];
+  stage.flow = {
+    phases: [
+      { action: 'ban', countPerTeam: 1, order: 'abab' },
+      { action: 'pick', countPerTeam: 2, order: 'abab' },
+    ],
+    triggers: [],
+  };
   stage.slots = [
     {
-      id: 'slot_nm1',
-      label: 'NM1',
       category: 'NM',
       beatmapId: 1111,
       rulesetId: 0,
       requiredMods: [],
-      allowedMods: [],
-      freestyle: false,
       freemod: false,
       beatmap: null,
     },
     {
-      id: 'slot_nm2',
-      label: 'NM2',
       category: 'NM',
       beatmapId: 2222,
       rulesetId: 0,
       requiredMods: [],
-      allowedMods: [],
-      freestyle: false,
       freemod: false,
       beatmap: null,
     },
     {
-      id: 'slot_nm3',
-      label: 'NM3',
       category: 'NM',
       beatmapId: 3333,
       rulesetId: 0,
       requiredMods: [],
-      allowedMods: [],
-      freestyle: false,
       freemod: false,
       beatmap: null,
     },
@@ -99,7 +91,7 @@ function makeTournament(): Tournament {
   stage.matches = [
     {
       type: 'match',
-      id: 'match_a',
+      id: 'match00a',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
@@ -110,7 +102,7 @@ function makeTournament(): Tournament {
     },
     {
       type: 'match',
-      id: 'match_b',
+      id: 'match00b',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T13:00:00.000Z',
@@ -140,7 +132,7 @@ function makeOpenSession(tournament: Tournament): MatchSession {
       rulesetId: 0,
       matchType: 'team_versus',
       transport: 'irc',
-      bestOf: stage.bestOf,
+      bestOf: deriveBestOf(stage.flow),
       configSnapshot: structuredClone(tournament),
       winBy: winBySnapshot(BUILTIN_WIN_BY_RULE),
       firstTeamsSet: false,
@@ -184,7 +176,9 @@ describe('session config diff and sync (domain)', () => {
     updated.revision += 3;
     updated.stages[0]!.matches[0]!.result.roomIds = [900];
     updated.stages[0]!.matches[0]!.result.activeRoomId = 900;
-    updated.stages[0]!.matches[1]!.result.scoreRed = 3;
+    if (updated.stages[0]!.matches[1]!.type === 'match') {
+      updated.stages[0]!.matches[1]!.result.scoreRed = 3;
+    }
     updated.teams[2]!.name = 'Gamma Renamed';
 
     const diff = diffSessionConfig(session, updated);
@@ -201,7 +195,7 @@ describe('session config diff and sync (domain)', () => {
     updated.teamSize = 2;
     updated.teams[0]!.members.push({ userId: 1002, username: 'AlphaSub' });
     updated.stages[0]!.slots[0]!.beatmapId = 9999;
-    updated.stages[0]!.bestOf = 7;
+    updated.stages[0]!.flow!.phases[1]!.countPerTeam = 3;
     updated.stages[0]!.winByRuleId = 'winby_custom';
     updated.automation.match_finished = [{ type: 'chat', template: 'GG!' }];
     updated.stages[0]!.name = 'Quarterfinals';
@@ -233,11 +227,11 @@ describe('session config diff and sync (domain)', () => {
     const wrongType = structuredClone(tournament);
     wrongType.stages[0]!.matches[0] = {
       type: 'lobby',
-      id: 'match_a',
+      id: 'match00a',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
-      result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+      result: { roomIds: [], activeRoomId: null, beatmaps: [] },
       teamIds: [0, 1],
       roomMode: 'head_to_head',
     };
@@ -274,8 +268,8 @@ describe('session config diff and sync (domain)', () => {
     let session = makeOpenSession(tournament);
     // Assign team_two (Beta) first for both phases.
     session = setFirstTeams(session, [
-      { stepId: 'phase_ban', teamId: '1' },
-      { stepId: 'phase_pick', teamId: '1' },
+      { stepId: 'phase:0', teamId: '1' },
+      { stepId: 'phase:1', teamId: '1' },
     ]);
     // Consume both bans and first pick (cursor -> 3), currently playing NM3.
     session = applyAction(session, {
@@ -305,8 +299,7 @@ describe('session config diff and sync (domain)', () => {
 
     // Expand pick phase from 2 per team (BO5) to 3 per team (BO7).
     const updated = structuredClone(tournament);
-    updated.stages[0]!.bestOf = 7;
-    updated.stages[0]!.flow.phases[1]!.countPerTeam = 3;
+    updated.stages[0]!.flow!.phases[1]!.countPerTeam = 3;
 
     const synced = syncSessionConfig(session, updated, session.winBy, '2026-01-01T00:04:00.000Z');
     expect(synced.bestOf).toBe(7);
@@ -328,12 +321,12 @@ describe('session config diff and sync (domain)', () => {
 
   it('reopens a finished open room when bestOf increases and finishes immediately when bestOf shrinks', () => {
     const tournament = makeTournament();
-    tournament.stages[0]!.bestOf = 3;
-    tournament.stages[0]!.flow.phases = [
-      { id: 'phase_pick', action: 'pick', countPerTeam: 1, phaseOrder: 'abab' },
-    ];
+    tournament.stages[0]!.flow = {
+      phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }],
+      triggers: [],
+    };
     let session = makeOpenSession(tournament);
-    session = setFirstTeams(session, [{ stepId: 'phase_pick', teamId: '0' }]);
+    session = setFirstTeams(session, [{ stepId: 'phase:0', teamId: '0' }]);
     session = applyAction(session, {
       kind: 'pick',
       teamId: '0',
@@ -379,8 +372,7 @@ describe('session config diff and sync (domain)', () => {
 
     // Increase BO3 -> BO5: finished open room resumes active and clears committedAt.
     const toBo5 = structuredClone(tournament);
-    toBo5.stages[0]!.bestOf = 5;
-    toBo5.stages[0]!.flow.phases[0]!.countPerTeam = 2;
+    toBo5.stages[0]!.flow!.phases[0]!.countPerTeam = 2;
     const resumed = syncSessionConfig(session, toBo5, session.winBy, '2026-01-01T00:05:00.000Z');
     expect(resumed.status).toBe('active');
     expect(resumed.phase).toBe('pick');
@@ -403,11 +395,11 @@ describe('session config diff and sync (domain)', () => {
     tournament.stages[0]!.matches = [
       {
         type: 'lobby',
-        id: 'lobby_1',
+        id: 'mobby001',
         groupId: null,
         refereeIds: [],
         scheduledAt: '2026-01-02T12:00:00.000Z',
-        result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+        result: { roomIds: [], activeRoomId: null, beatmaps: [] },
         teamIds: [0, 1],
         roomMode: 'head_to_head',
       },
@@ -417,7 +409,7 @@ describe('session config diff and sync (domain)', () => {
         {
           id: 'sess_lobby',
           tournamentId: tournament.id,
-          matchId: 'lobby_1',
+          matchId: 'mobby001',
           matchName: 'Stage 1 Lobby',
           matchKind: 'lobby',
           participantIds: ['0', '1'],
@@ -433,7 +425,7 @@ describe('session config diff and sync (domain)', () => {
           firstTeamsSet: false,
           now: '2026-01-01T00:00:00.000Z',
         },
-        { id: 'flow_lobby', name: 'Lobby', phases: [], triggers: [] },
+        null,
       ),
       roomId: '901',
       roomName: 'SC: (Lobby) vs (#1)',
@@ -456,20 +448,20 @@ describe('session config diff and sync (domain)', () => {
 
   it('prunes removed score triggers while preserving active trigger counts', () => {
     const tournament = makeTournament();
-    tournament.stages[0]!.flow.triggers = [
-      { id: 'trig_keep', subject: 'team_one', threshold: 1, grantTo: 'opponent', action: 'ban', count: 1, repeatEvery: 0 },
-      { id: 'trig_drop', subject: 'team_two', threshold: 1, grantTo: 'opponent', action: 'ban', count: 1, repeatEvery: 0 },
+    tournament.stages[0]!.flow!.triggers = [
+      { subject: 'red', threshold: 1, grantTo: 'opponent', action: 'ban', count: 1, repeatEvery: 0 },
+      { subject: 'blue', threshold: 1, grantTo: 'opponent', action: 'ban', count: 1, repeatEvery: 0 },
     ];
     let session = makeOpenSession(tournament);
     session = {
       ...session,
       cursor: 1,
-      triggerCounts: { trig_keep: 1, trig_drop: 1 },
+      triggerCounts: { '0': 1, '1': 1 },
       queue: [
         session.queue[0]!,
         {
-          id: `${session.id}:trigger:trig_keep:0:1`,
-          stepId: 'trigger:trig_keep',
+          id: `${session.id}:trigger:0:0:1`,
+          stepId: 'trigger:0',
           grantedByResultId: 'r1',
           kind: 'ban',
           side: 'team_two',
@@ -477,8 +469,8 @@ describe('session config diff and sync (domain)', () => {
           count: 1,
         },
         {
-          id: `${session.id}:trigger:trig_drop:0:1`,
-          stepId: 'trigger:trig_drop',
+          id: `${session.id}:trigger:1:0:1`,
+          stepId: 'trigger:1',
           grantedByResultId: 'r2',
           kind: 'ban',
           side: 'team_one',
@@ -490,13 +482,87 @@ describe('session config diff and sync (domain)', () => {
     };
 
     const updated = structuredClone(tournament);
-    updated.stages[0]!.flow.triggers = [tournament.stages[0]!.flow.triggers[0]!];
+    updated.stages[0]!.flow!.triggers = [tournament.stages[0]!.flow!.triggers[0]!];
 
     const synced = syncSessionConfig(session, updated, session.winBy, '2026-01-01T00:05:00.000Z');
-    expect(synced.triggerCounts).toEqual({ trig_keep: 1 });
-    expect(synced.flowTriggers.map((item) => item.id)).toEqual(['trig_keep']);
-    expect(synced.queue.some((item) => item.stepId === 'trigger:trig_keep')).toBe(true);
-    expect(synced.queue.some((item) => item.stepId === 'trigger:trig_drop')).toBe(false);
+    expect(synced.triggerCounts).toEqual({ '0': 1 });
+    expect(synced.flowTriggers).toHaveLength(1);
+    expect(synced.flowTriggers[0]?.subject).toBe('red');
+    expect(synced.queue.some((item) => item.stepId === 'trigger:0')).toBe(true);
+    expect(synced.queue.some((item) => item.stepId === 'trigger:1')).toBe(false);
+  });
+
+  it('maps duplicate triggers to distinct indices and keeps consumed trigger counts consistent', () => {
+    const tournament = makeTournament();
+    const trigger = { subject: 'red' as const, threshold: 1, grantTo: 'opponent' as const, action: 'ban' as const, count: 1, repeatEvery: 0 };
+    tournament.stages[0]!.flow!.triggers = [trigger, { ...trigger }];
+    let session = makeOpenSession(tournament);
+    session = {
+      ...session,
+      cursor: 2,
+      triggerCounts: { '0': 1, '1': 2 },
+      queue: [
+        { id: `${session.id}:trigger:0:0:1`, stepId: 'trigger:0', grantedByResultId: 'r1', kind: 'ban', side: 'team_two', index: 1, count: 1 },
+        { id: `${session.id}:trigger:1:1:1`, stepId: 'trigger:1', grantedByResultId: 'r2', kind: 'ban', side: 'team_two', index: 1, count: 1 },
+        ...session.queue,
+      ],
+    };
+
+    const synced = syncSessionConfig(session, tournament, session.winBy, '2026-01-01T00:05:00.000Z');
+    expect(synced.triggerCounts).toEqual({ '0': 1, '1': 2 });
+    expect(synced.queue[0]?.stepId).toBe('trigger:0');
+    expect(synced.queue[1]?.stepId).toBe('trigger:1');
+
+    // Insert a new trigger before existing ones and verify consumed trigger steps remap cleanly.
+    const shifted = structuredClone(tournament);
+    shifted.stages[0]!.flow!.triggers.unshift({
+      subject: 'blue',
+      threshold: 2,
+      grantTo: 'opponent',
+      action: 'protect',
+      count: 1,
+      repeatEvery: 0,
+    });
+    const shiftedSynced = syncSessionConfig(synced, shifted, synced.winBy, '2026-01-01T00:06:00.000Z');
+    expect(shiftedSynced.triggerCounts).toEqual({ '1': 1, '2': 2 });
+    expect(shiftedSynced.queue[0]?.stepId).toBe('trigger:1');
+    expect(shiftedSynced.queue[1]?.stepId).toBe('trigger:2');
+  });
+
+  it('normalizes default winCondition and slot mod fields in diffSessionConfig and blocks match with null flow', () => {
+    const tournament = makeTournament();
+    const session = makeOpenSession(tournament);
+    const equiv = structuredClone(tournament);
+    delete equiv.stages[0]!.winCondition;
+    equiv.stages[0]!.slots = equiv.stages[0]!.slots.map((slot) => {
+      const next = { ...slot };
+      delete next.freemod;
+      return next;
+    });
+    expect(diffSessionConfig(session, equiv).hasChanges).toBe(false);
+
+    const noFlow = structuredClone(tournament);
+    noFlow.stages[0]!.flow = null;
+    expect(diffSessionConfig(session, noFlow).blockingReasons).toContain('match stage requires a flow');
+  });
+
+  it('aligns phase indices when a new phase is inserted before existing progress', () => {
+    const tournament = makeTournament();
+    tournament.stages[0]!.flow!.phases = [
+      { action: 'ban', countPerTeam: 1, order: 'abab' },
+      { action: 'pick', countPerTeam: 2, order: 'abab' },
+    ];
+    let session = makeOpenSession(tournament);
+    // Consume the ban phase (phase:0).
+    session = { ...session, cursor: 2, actions: [] };
+
+    const updated = structuredClone(tournament);
+    updated.stages[0]!.flow!.phases.unshift({ action: 'protect', countPerTeam: 1, order: 'abab' });
+
+    const synced = syncSessionConfig(session, updated, session.winBy, '2026-01-01T00:05:00.000Z');
+    const remaining = synced.queue.slice(synced.cursor);
+    expect(remaining.some((item) => item.kind === 'ban')).toBe(false);
+    expect(remaining.some((item) => item.kind === 'protect')).toBe(true);
   });
 });
 
@@ -521,13 +587,13 @@ describe('ConnectionManager.syncSessionConfig', () => {
         },
       });
 
-      const opened = await manager.openRoom({ tournamentId: saved.id, matchId: 'match_a' });
+      const opened = await manager.openRoom({ tournamentId: saved.id, matchId: 'match00a' });
       // Progress the match: set first teams, complete bans, pick & skip NM1 so team_one leads 1-0.
       await manager.setFirstTeams({
         sessionId: opened.id,
         assignments: [
-          { stepId: 'phase_ban', teamId: '0' },
-          { stepId: 'phase_pick', teamId: '0' },
+          { stepId: 'phase:0', teamId: '0' },
+          { stepId: 'phase:1', teamId: '0' },
         ],
       });
       await manager.applyAction({ sessionId: opened.id, kind: 'ban', teamId: '0', slotLabel: 'NM2' });
@@ -541,18 +607,13 @@ describe('ConnectionManager.syncSessionConfig', () => {
       );
       const latest = structuredClone(store.getTournament(saved.id)!);
       latest.teams[0]!.name = 'Alpha Prime';
-      latest.stages[0]!.bestOf = 7;
-      latest.stages[0]!.flow.phases[1]!.countPerTeam = 3;
+      latest.stages[0]!.flow!.phases[1]!.countPerTeam = 3;
       latest.stages[0]!.winByRuleId = customRule.id;
       latest.stages[0]!.slots.push({
-        id: 'slot_hd1',
-        label: 'HD1',
         category: 'HD',
         beatmapId: 4444,
         rulesetId: 0,
         requiredMods: ['HD'],
-        allowedMods: [],
-        freestyle: false,
         freemod: false,
         beatmap: null,
       });
@@ -565,9 +626,13 @@ describe('ConnectionManager.syncSessionConfig', () => {
       expect(synced.winBy?.ruleId).toBe(customRule.id);
       expect(synced.wins).toEqual({ team_one: 1, team_two: 0 });
       expect(synced.results).toHaveLength(1);
-      expect(synced.configSnapshot!.stages[0]!.slots.map((slot) => slot.label)).toContain('HD1');
+      expect(labelSlots(synced.configSnapshot!.stages[0]!.slots).map((slot) => slot.label)).toContain('HD');
       // Snapshot retains projected runtime score.
-      expect(synced.configSnapshot!.stages[0]!.matches[0]!.result.scoreRed).toBe(1);
+      const projected = synced.configSnapshot!.stages[0]!.matches[0]!;
+      expect(projected.type).toBe('match');
+      if (projected.type === 'match') {
+        expect(projected.result.scoreRed).toBe(1);
+      }
       expect(
         store
           .listEvents(opened.id)
@@ -587,14 +652,14 @@ describe('ConnectionManager.syncSessionConfig', () => {
       laterEdit.teams[0]!.name = 'Alpha Unsynced';
       store.saveTournament(laterEdit);
 
-      // Reopening mid-match keeps the synced snapshot (Alpha Prime, BO7, HD1), not the later unsynced edit.
-      const reopened = await manager.openRoom({ tournamentId: saved.id, matchId: 'match_a' });
+      // Reopening mid-match keeps the synced snapshot (Alpha Prime, BO7, HD), not the later unsynced edit.
+      const reopened = await manager.openRoom({ tournamentId: saved.id, matchId: 'match00a' });
       expect(reopened.id).toBe(opened.id);
       expect(reopened.roomName).toBe('SYNC CUP: (Alpha Prime) vs (Beta)');
       expect(reopened.bestOf).toBe(7);
       expect(reopened.wins).toEqual({ team_one: 1, team_two: 0 });
       expect(reopened.configSnapshot!.teams[0]!.name).toBe('Alpha Prime');
-      expect(reopened.configSnapshot!.stages[0]!.slots.map((slot) => slot.label)).toContain('HD1');
+      expect(labelSlots(reopened.configSnapshot!.stages[0]!.slots).map((slot) => slot.label)).toContain('HD');
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

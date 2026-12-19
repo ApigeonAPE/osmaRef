@@ -47,34 +47,65 @@ export function BindMatchDialog({
       syncDiff.blockingReasons.length === 0,
   );
 
+  const expectedPlatform = session.transport === 'referee_hub' ? 'lazer' : 'stable';
+  const eligibleTournaments = useMemo(
+    () => tournaments.filter((entry) => entry.platform === expectedPlatform),
+    [tournaments, expectedPlatform],
+  );
+  const selectableTournaments = alreadyBound ? tournaments : eligibleTournaments;
+
   const initial = useMemo(() => {
     const current = tournaments.find((tournament) => tournament.id === session.tournamentId);
-    const currentStage = current?.stages.find((stage) =>
-      stage.matches.some((match) => match.id === session.matchId),
-    );
-    if (current && currentStage) {
-      return { tournamentId: current.id, stageId: currentStage.id, matchId: session.matchId };
+    const currentStageIndex = current
+      ? current.stages.findIndex((stage) =>
+          stage.matches.some((match) => match.id === session.matchId),
+        )
+      : -1;
+    if (current && currentStageIndex >= 0) {
+      return {
+        tournamentId: current.id,
+        stageIndex: currentStageIndex,
+        matchId: session.matchId,
+      };
     }
-    const first = tournaments.find((tournament) =>
+    const first = eligibleTournaments.find((tournament) =>
       tournament.stages.some((stage) => stage.matches.length > 0),
     );
-    const firstStage = first?.stages.find((stage) => stage.matches.length > 0);
+    const firstStageIndex = first
+      ? first.stages.findIndex((stage) => stage.matches.length > 0)
+      : -1;
+    const firstStage = first && firstStageIndex >= 0 ? first.stages[firstStageIndex] : undefined;
     return {
       tournamentId: first?.id ?? '',
-      stageId: firstStage?.id ?? '',
+      stageIndex: firstStageIndex,
       matchId: firstStage?.matches[0]?.id ?? '',
     };
-  }, [tournaments, session.tournamentId, session.matchId]);
+  }, [tournaments, eligibleTournaments, session.tournamentId, session.matchId]);
 
   const [tournamentId, setTournamentId] = useState(initial.tournamentId);
-  const [stageId, setStageId] = useState(initial.stageId);
+  const [stageIndex, setStageIndex] = useState(initial.stageIndex);
   const [matchId, setMatchId] = useState(initial.matchId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const tournament = tournaments.find((entry) => entry.id === tournamentId);
-  const stage = tournament?.stages.find((entry) => entry.id === stageId);
-  const selected = stage?.matches.find((entry) => entry.id === matchId);
+  const boundStageIndex = useMemo(
+    () =>
+      boundTournament
+        ? boundTournament.stages.findIndex((entry) =>
+            entry.matches.some((match) => match.id === session.matchId),
+          )
+        : -1,
+    [boundTournament, session.matchId],
+  );
+  const effectiveTournamentId = alreadyBound ? boundTournament.id : tournamentId;
+  const effectiveStageIndex = alreadyBound ? boundStageIndex : stageIndex;
+  const effectiveMatchId = alreadyBound ? session.matchId : matchId;
+
+  const tournament = alreadyBound
+    ? boundTournament
+    : selectableTournaments.find((entry) => entry.id === effectiveTournamentId);
+  const stage = effectiveStageIndex >= 0 ? tournament?.stages[effectiveStageIndex] : undefined;
+  const selected = stage?.matches.find((entry) => entry.id === effectiveMatchId);
   const hasMplink = selected ? selected.result.activeRoomId !== null : false;
 
   const teamName = (teamId: number) =>
@@ -83,11 +114,10 @@ export function BindMatchDialog({
   const matchLabel = (index: number) => {
     const entry = stage?.matches[index];
     if (!entry) return '';
-    const head = `${t('Match')} ${index + 1}`;
     if (entry.type === 'match') {
-      return `${head} / ${teamName(entry.teamRedId)} vs ${teamName(entry.teamBlueId)}`;
+      return `${t('Match')} ${index + 1} / ${teamName(entry.teamRedId)} vs ${teamName(entry.teamBlueId)}`;
     }
-    return `${head} / ${entry.teamIds.length} teams`;
+    return `${t('Lobby')} ${index + 1} / ${t('{count} teams', { count: entry.teamIds.length })}`;
   };
 
   const save = async () => {
@@ -164,18 +194,21 @@ export function BindMatchDialog({
       <div className="form-grid">
         <Field label={t('Tournament')}>
           <select
-            value={tournamentId}
+            value={effectiveTournamentId}
             disabled={alreadyBound || busy}
             onChange={(event) => {
-              const next = tournaments.find((entry) => entry.id === event.target.value);
-              const nextStage = next?.stages.find((entry) => entry.matches.length > 0);
+              const next = selectableTournaments.find((entry) => entry.id === event.target.value);
+              const nextStageIndex = next
+                ? next.stages.findIndex((entry) => entry.matches.length > 0)
+                : -1;
+              const nextStage = next && nextStageIndex >= 0 ? next.stages[nextStageIndex] : undefined;
               setTournamentId(event.target.value);
-              setStageId(nextStage?.id ?? '');
+              setStageIndex(nextStageIndex);
               setMatchId(nextStage?.matches[0]?.id ?? '');
               setError(null);
             }}
           >
-            {tournaments.map((entry) => (
+            {selectableTournaments.map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {entry.name}
               </option>
@@ -184,17 +217,18 @@ export function BindMatchDialog({
         </Field>
         <Field label={t('Stage')}>
           <select
-            value={stageId}
+            value={effectiveStageIndex >= 0 ? String(effectiveStageIndex) : ''}
             disabled={alreadyBound || busy || !tournament}
             onChange={(event) => {
-              const next = tournament?.stages.find((entry) => entry.id === event.target.value);
-              setStageId(event.target.value);
+              const nextIndex = event.target.value === '' ? -1 : Number(event.target.value);
+              const next = nextIndex >= 0 ? tournament?.stages[nextIndex] : undefined;
+              setStageIndex(nextIndex);
               setMatchId(next?.matches[0]?.id ?? '');
               setError(null);
             }}
           >
-            {(tournament?.stages ?? []).map((entry) => (
-              <option key={entry.id} value={entry.id}>
+            {(tournament?.stages ?? []).map((entry, index) => (
+              <option key={`${entry.name}-${index}`} value={String(index)}>
                 {entry.name}
               </option>
             ))}
@@ -202,7 +236,7 @@ export function BindMatchDialog({
         </Field>
         <Field label={t('Match')}>
           <select
-            value={matchId}
+            value={effectiveMatchId}
             disabled={alreadyBound || busy || !stage}
             onChange={(event) => {
               setMatchId(event.target.value);

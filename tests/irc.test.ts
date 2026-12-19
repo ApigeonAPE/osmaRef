@@ -284,6 +284,35 @@ describe('Bancho bot messages', () => {
         'Slot 1  Ready     https://osu.ppy.sh/u/3407743 Host Name  [Host / Team Blue / NoFail]',
       ),
     ).toMatchObject({ kind: 'roster', player: { username: 'Host Name', team: 'blue', mods: ['NoFail'] } });
+    // No Map status and usernames containing brackets.
+    expect(
+      parseBanchoLine(
+        'Slot 3  No Map    https://osu.ppy.sh/u/895581 [-GN]  [Team Red / Hidden]',
+      ),
+    ).toEqual({
+      kind: 'roster',
+      player: {
+        userId: 895581,
+        username: '[-GN]',
+        slot: 2,
+        team: 'red',
+        mods: ['Hidden'],
+        ready: false,
+      },
+    });
+    expect(
+      parseBanchoLine('Slot 6  Ready     https://osu.ppy.sh/u/54321 Player [VN]'),
+    ).toEqual({
+      kind: 'roster',
+      player: {
+        userId: 54321,
+        username: 'Player [VN]',
+        slot: 5,
+        team: null,
+        mods: [],
+        ready: true,
+      },
+    });
   });
 
   it('parses joins, leaves, moves and team changes', () => {
@@ -541,6 +570,31 @@ describe('Bancho bot messages', () => {
 
     applyBanchoEvent(state, { kind: 'player_left', username: 'Nagato' });
     expect(state.players.has('nagato')).toBe(false);
+  });
+
+  it('clears player teams when room_settings switches to head_to_head or tag_coop', () => {
+    for (const matchType of ['head_to_head', 'tag_coop'] as const) {
+      const state = createBanchoRoomState('1');
+      applyBanchoEvent(state, { kind: 'room_settings', matchType: 'team_versus' });
+      applyBanchoEvent(state, {
+        kind: 'player_joined',
+        username: 'Red_One',
+        slot: 0,
+        team: 'red',
+      });
+      applyBanchoEvent(state, {
+        kind: 'player_joined',
+        username: 'Blue_One',
+        slot: 1,
+        team: 'blue',
+      });
+
+      applyBanchoEvent(state, { kind: 'room_settings', matchType });
+
+      expect(state.matchType).toBe(matchType);
+      expect(state.players.get('red_one')?.team).toBeNull();
+      expect(state.players.get('blue_one')?.team).toBeNull();
+    }
   });
 });
 

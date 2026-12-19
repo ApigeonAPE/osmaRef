@@ -6,6 +6,8 @@
  * being guessed at.
  */
 
+import { parseBanchoSlotLine } from '@osmaref/domain';
+
 export type BanchoTeam = 'red' | 'blue';
 
 export interface ModClause {
@@ -88,10 +90,7 @@ const MATCH_CLOSED = /^Closed the match$/i;
 // Observed in TeamVS rooms:
 //   "Slot 2  Ready     https://osu.ppy.sh/u/3407743 Miyaguni Akari  [Team Red  / NoFail, HardRock]"
 //   "Slot 1  Not Ready https://osu.ppy.sh/u/1234 Host Name  [Host / Team Red]"
-// A trailing "Incorrect slot..." warning may follow the bracket, so the
-// surname is captured up to the bracket and anything after it is ignored.
-const SLOT_LINE =
-  /^Slot (\d+)\s+(Ready|Not Ready)\s+https?:\/\/osu\.ppy\.sh\/u\/(\d+)\s+([^[]+?)(?:\s+\[([^\]]*)\][^[]*)?\s*$/i;
+// Parsing is shared via `parseBanchoSlotLine` in `@osmaref/domain`.
 
 // Observed: "Murasaki Shion joined in slot 1 for team blue."
 // Observed in HeadToHead rooms: "NMNMNMU joined in slot 5."
@@ -198,31 +197,11 @@ export function parseBanchoLine(text: string): BanchoEvent | null {
   if (MATCH_ABORTED.test(line)) return { kind: 'match_aborted' };
   if (MATCH_CLOSED.test(line)) return { kind: 'match_closed' };
 
-  const slot = SLOT_LINE.exec(line);
+  const slot = parseBanchoSlotLine(line);
   if (slot) {
-    const details = (slot[5] ?? '')
-      .split('/')
-      .map((part) => part.trim())
-      .filter(Boolean);
-    const teamPart = details.find((part) => /^team\s+(red|blue)$/i.test(part));
-    const team: BanchoTeam | null = teamPart ? (/blue$/i.test(teamPart) ? 'blue' : 'red') : null;
-    const mods = details
-      .filter((part) => !/^host$/i.test(part) && part !== teamPart)
-      .join(',')
-      .split(',')
-      .map((mod) => mod.trim())
-      .filter(Boolean);
     return {
       kind: 'roster',
-      player: {
-        userId: Number(slot[3]),
-        username: slot[4]!.trim(),
-        // Bancho reports slots as 1-based; the room snapshot uses array indexes.
-        slot: Number(slot[1]) - 1,
-        team,
-        mods,
-        ready: slot[2]!.toLowerCase() === 'ready',
-      },
+      player: slot,
     };
   }
 
@@ -366,7 +345,12 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       state.name = event.name;
       return;
     case 'room_settings':
-      if (event.matchType) state.matchType = event.matchType;
+      if (event.matchType) {
+        state.matchType = event.matchType;
+        if (event.matchType === 'head_to_head' || event.matchType === 'tag_coop') {
+          for (const player of state.players.values()) player.team = null;
+        }
+      }
       if (event.winCondition) state.winCondition = event.winCondition;
       if (event.slots !== undefined) state.size = event.slots;
       if (event.players !== undefined) state.playerCount = event.players;
@@ -500,7 +484,7 @@ export function displayNameFromNick(nick: string): string {
   return nick.replace(/_/g, ' ');
 }
 
-const CTCP_ACTION_RE = /^(?:\u0001)?ACTION\s+([\s\S]*?)(?:\u0001)?$/i;
+const CTCP_ACTION_RE = /^\u0001ACTION\s+([\s\S]*?)\u0001?$/i;
 
 /** Strips a CTCP ACTION (`/me`) wrapper and returns its inner text. */
 export function unwrapCtcpAction(text: string): { text: string; action: true } | null {

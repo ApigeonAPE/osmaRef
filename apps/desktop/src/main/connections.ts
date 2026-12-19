@@ -4,17 +4,21 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BUILTIN_WIN_BY_RULE,
+  beatmapUrlFor,
   canSelectBeatmapDirectly,
+  deriveBestOf,
   findMatch,
   findSlotByLabel,
   findStageForMatch,
   findTeam,
   isRoomOpen,
+  labelSlots,
   matchTeamIds,
   buildRoomName,
   matchSessionName,
   normalizeSlotLabel,
   slotLabelSequence,
+  stageWinCondition,
   winBySnapshot,
   type AppState,
   type AutomationTrigger,
@@ -31,7 +35,10 @@ import {
   type LogScope,
   type Match,
   type MatchAction,
+  type MatchFixtureResult,
   type MatchFlow,
+  type LobbyFixtureResult,
+  type MappoolSlot,
   type MatchResult,
   type MatchRoomLinkInput,
   type MatchSession,
@@ -123,12 +130,57 @@ const MODE_RULESETS: Record<Exclude<TournamentMode, 'multi'>, number> = {
   mania: 3,
 };
 
+/** Maps an osu! API beatmap mode string to its numeric ruleset id. */
+export function beatmapModeToRuleset(mode: string | null | undefined): number | null {
+  if (!mode) return null;
+  switch (mode.toLowerCase()) {
+    case 'osu':
+      return 0;
+    case 'taiko':
+      return 1;
+    case 'fruits':
+    case 'catch':
+      return 2;
+    case 'mania':
+      return 3;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Resolves the ruleset id to send when applying a mappool slot.
+ *
+ * Non-osu! beatmaps cannot be converted, so their native mode always wins over
+ * an empty (`Keep`) or stale `0` override. osu! beatmaps keep an explicit
+ * override (allowing converts) or fall back to their native mode. When the
+ * beatmap mode is unavailable and the slot uses `Keep`, fall back to the
+ * tournament mode for non-`multi` tournaments.
+ */
+export function resolveSlotRulesetId(
+  slot: { rulesetId: number | null; beatmap?: { mode?: string } | null },
+  tournamentMode: TournamentMode,
+  resolvedBeatmapMode?: string | null,
+): number | undefined {
+  const native = beatmapModeToRuleset(resolvedBeatmapMode ?? slot.beatmap?.mode);
+  if (native !== null && native !== 0) return native;
+  if (slot.rulesetId !== null) return slot.rulesetId;
+  if (native !== null) return native;
+  if (tournamentMode !== 'multi') return MODE_RULESETS[tournamentMode];
+  return undefined;
+}
+
 /** Ruleset used for room creation and map submission under the tournament mode. */
 function resolveTournamentRuleset(
   mode: TournamentMode,
-  slots: { rulesetId: number | null }[],
+  slots: { rulesetId: number | null; beatmap?: { mode?: string } | null }[],
 ): number {
   if (mode !== 'multi') return MODE_RULESETS[mode];
+  const first = slots[0];
+  if (first) {
+    const fromFirst = first.rulesetId ?? beatmapModeToRuleset(first.beatmap?.mode);
+    if (fromFirst !== null) return fromFirst;
+  }
   const explicit = slots.find((slot) => slot.rulesetId !== null)?.rulesetId;
   return explicit ?? 0;
 }
@@ -713,12 +765,18 @@ export class ConnectionManager {
       Math.max(2, source.teamSize * participants.length + 2),
     );
 
+    const initialRuleset =
+      kind === 'referee_hub' && sourceStage.slots[0]
+        ? (await this.resolveSlotRuleset(source, sourceStage.slots[0])) ??
+          resolveTournamentRuleset(source.mode, sourceStage.slots)
+        : resolveTournamentRuleset(source.mode, sourceStage.slots);
+
     const snapshot = await transport.createRoom({
       name,
-      rulesetId: resolveTournamentRuleset(source.mode, sourceStage.slots),
+      rulesetId: initialRuleset,
       ...(beatmapId ? { beatmapId } : {}),
       teamMode: sourceMatch.roomMode,
-      winCondition: source.platform === 'lazer' ? 'score' : sourceStage.winCondition,
+      winCondition: stageWinCondition(source.platform, sourceStage),
       maxParticipants,
     });
 
@@ -727,10 +785,8 @@ export class ConnectionManager {
     return this.registerRoom({
       tournament,
       match,
-      flow: match.type === 'lobby'
-        ? { id: `flow_${stage.id}`, name: stage.name, phases: [], triggers: [] }
-        : flow,
-      bestOf: stage.bestOf,
+      flow: match.type === 'lobby' ? null : flow,
+      bestOf: match.type === 'lobby' ? 1 : deriveBestOf(flow),
       kind,
       snapshot,
       configSnapshot: restart
@@ -774,10 +830,15 @@ export class ConnectionManager {
         matches: stage.matches.map((match) =>
           match.id !== matchId
             ? match
-            : {
-                ...match,
-                result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
-              },
+            : match.type === 'lobby'
+              ? {
+                  ...match,
+                  result: { roomIds: [], activeRoomId: null, beatmaps: [] },
+                }
+              : {
+                  ...match,
+                  result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
+                },
         ),
       })),
     };
@@ -943,7 +1004,7 @@ export class ConnectionManager {
   private async registerRoom(params: {
     tournament: Tournament;
     match: Match;
-    flow: MatchFlow;
+    flow: MatchFlow | null;
     bestOf: number;
     kind: 'irc' | 'referee_hub';
     snapshot: RoomSnapshot;
@@ -983,14 +1044,14 @@ export class ConnectionManager {
       },
       params.flow,
     );
-    const linked = linkRoom(session, params.snapshot.roomId, params.snapshot.name, now);
+    let linked = linkRoom(session, params.snapshot.roomId, params.snapshot.name, now);
     if (params.chatOnly) linked.chatOnly = true;
     const snapshot = sanitizeSnapshot(params.snapshot);
     this.persistSession(linked);
     if (!params.chatOnly) {
-      const withResult = this.updateSnapshotResult(linked);
-      this.persistSession(withResult);
-      this.linkRoomInTournament(withResult);
+      linked = this.updateSnapshotResult(linked);
+      this.persistSession(linked);
+      this.linkRoomInTournament(linked);
     }
     this.appendEvent(linked, 'session_created', `opened room ${snapshot.roomId}`, {
       roomId: snapshot.roomId,
@@ -1138,13 +1199,14 @@ export class ConnectionManager {
 
     const transport = session.transport === 'irc' ? this.irc : this.hub;
     if (transport && session.roomId) {
+      const rulesetId = await this.resolveSlotRuleset(tournament, slot);
       await transport.editBeatmap(session.roomId, {
         beatmapId: slot.beatmapId,
-        rulesetId: slot.rulesetId ?? undefined,
+        rulesetId,
         requiredMods: slot.requiredMods,
-        allowedMods: slot.allowedMods,
-        freestyle: slot.freestyle,
-        freemod: slot.freemod,
+        allowedMods: slot.allowedMods ?? [],
+        freestyle: slot.freestyle ?? false,
+        freemod: slot.freemod ?? false,
       });
       // A score correction can arrive while the room is changing beatmaps.
       const current = this.requireSession(input.sessionId);
@@ -1429,13 +1491,14 @@ export class ConnectionManager {
     if (input.kind === 'pick' && slot && next.roomId) {
       const transport = next.transport === 'irc' ? this.irc : this.hub;
       try {
+        const rulesetId = await this.resolveSlotRuleset(tournament, slot);
         await transport?.editBeatmap(next.roomId, {
           beatmapId: slot.beatmapId,
-          rulesetId: slot.rulesetId ?? undefined,
+          rulesetId,
           requiredMods: slot.requiredMods,
-          allowedMods: slot.allowedMods,
-          freestyle: slot.freestyle,
-          freemod: slot.freemod,
+          allowedMods: slot.allowedMods ?? [],
+          freestyle: slot.freestyle ?? false,
+          freemod: slot.freemod ?? false,
         });
       } catch (error) {
         this.emitNotice('warn', `room did not accept the beatmap: ${errorMessage(error)}`);
@@ -1448,6 +1511,20 @@ export class ConnectionManager {
     });
     this.emit({ type: 'session_updated', session: next });
     return next;
+  }
+
+  private async resolveSlotRuleset(
+    tournament: Tournament,
+    slot: Pick<MappoolSlot, 'beatmapId' | 'rulesetId' | 'beatmap'>,
+  ): Promise<number | undefined> {
+    let nativeMode = slot.beatmap?.mode ?? this.beatmapCache.get(slot.beatmapId)?.mode;
+    if (!nativeMode && typeof this.server.osu?.getBeatmap === 'function') {
+      const lookedUp = await this.lookupBeatmaps([slot.beatmapId]);
+      nativeMode =
+        lookedUp.beatmaps.find((beatmap) => beatmap.id === slot.beatmapId)?.mode ??
+        this.beatmapCache.get(slot.beatmapId)?.mode;
+    }
+    return resolveSlotRulesetId(slot, tournament.mode, nativeMode);
   }
 
   private beginScoreRun(sessionId: string, playlistItemId: string | null = null): ScoreRun {
@@ -1677,12 +1754,21 @@ export class ConnectionManager {
     }
     const tournament = this.store.getTournament(input.tournamentId);
     if (!tournament) throw new Error('tournament not found');
+    const expectedPlatform = session.transport === 'referee_hub' ? 'lazer' : 'stable';
+    if (tournament.platform !== expectedPlatform) {
+      throw new Error('room platform does not match the tournament platform');
+    }
     const match = findMatch(tournament, input.matchId);
     if (!match) throw new Error('match not found');
     const stage = findStageForMatch(tournament, match.id);
     if (!stage) throw new Error('stage not found');
     const teamIds = matchTeamIds(match);
-    if (teamIds.length < 2) throw new Error('the match needs two teams');
+    if (match.type === 'match' && teamIds.length < 2) {
+      throw new Error('the match needs two teams');
+    }
+    if (match.type === 'lobby' && teamIds.length < 1) {
+      throw new Error('the lobby needs at least one team');
+    }
 
     const others = this.store
       .listSessions()
@@ -1705,10 +1791,7 @@ export class ConnectionManager {
 
     const now = new Date().toISOString();
     const winBy = this.winby.get(stage.winByRuleId);
-    const flow =
-      match.type === 'lobby'
-        ? { id: `flow_${stage.id}`, name: stage.name, phases: [], triggers: [] }
-        : stage.flow;
+    const flow = match.type === 'lobby' ? null : stage.flow;
     const rebound = createSession(
       {
         id: session.id,
@@ -1717,13 +1800,13 @@ export class ConnectionManager {
         matchName: matchSessionName(tournament, stage, match),
         matchKind: match.type,
         participantIds: teamIds.map(String),
-        teamOneId: String(teamIds[0]),
-        teamTwoId: String(teamIds[1]),
+        teamOneId: String(teamIds[0] ?? 0),
+        teamTwoId: String(teamIds[1] ?? 0),
         tournamentRevision: tournament.revision,
         rulesetId: resolveTournamentRuleset(tournament.mode, stage.slots),
         matchType: match.roomMode,
         transport: session.transport,
-        bestOf: stage.bestOf,
+        bestOf: match.type === 'lobby' ? 1 : deriveBestOf(stage.flow),
         configSnapshot: replay
           ? this.resetMatchResult(this.snapshotFor(tournament), match.id)
           : this.snapshotFor(tournament),
@@ -1754,7 +1837,10 @@ export class ConnectionManager {
 
   private mutateMatchResult(
     input: MatchRoomLinkInput,
-    update: (result: MatchResult) => MatchResult,
+    update: (result: { roomIds: number[]; activeRoomId: number | null }) => {
+      roomIds: number[];
+      activeRoomId: number | null;
+    },
   ): Tournament {
     const tournament = this.store.getTournament(input.tournamentId);
     if (!tournament) throw new Error('tournament not found');
@@ -1764,9 +1850,27 @@ export class ConnectionManager {
       ...tournament,
       stages: tournament.stages.map((stage) => ({
         ...stage,
-        matches: stage.matches.map((entry) =>
-          entry.id !== match.id ? entry : { ...entry, result: update(entry.result) },
-        ),
+        matches: stage.matches.map((entry) => {
+          if (entry.id !== match.id) return entry;
+          const updated = update({
+            roomIds: entry.result.roomIds,
+            activeRoomId: entry.result.activeRoomId,
+          });
+          if (entry.type === 'lobby') {
+            const result: LobbyFixtureResult = {
+              ...entry.result,
+              roomIds: updated.roomIds,
+              activeRoomId: updated.activeRoomId,
+            };
+            return { ...entry, result };
+          }
+          const result: MatchFixtureResult = {
+            ...entry.result,
+            roomIds: updated.roomIds,
+            activeRoomId: updated.activeRoomId,
+          };
+          return { ...entry, result };
+        }),
       })),
     };
     const saved = this.store.saveTournament(next);
@@ -1816,11 +1920,65 @@ export class ConnectionManager {
     const roomId = mplinkRoomId(session.roomId);
     const roomIds = [...match.result.roomIds];
     if (roomId !== null && !roomIds.includes(roomId)) roomIds.push(roomId);
-    const activeRoomId = roomId ?? match.result.activeRoomId;
+    const activeRoomId =
+      roomId ??
+      (match.result.activeRoomId !== null && roomIds.includes(match.result.activeRoomId)
+        ? match.result.activeRoomId
+        : (roomIds[roomIds.length - 1] ?? null));
+
+    if (match.type === 'lobby') {
+      const beatmaps = session.results.map((entry) => ({
+        slotLabel: entry.slotLabel,
+        beatmapId: entry.beatmapId,
+        scores: entry.scores.map((score) => ({
+          userId: score.userId > 0 ? score.userId : null,
+          username: score.username ?? '',
+          score: Math.round(score.score),
+          passed: score.passed,
+        })),
+      }));
+      if (
+        match.result.activeRoomId === activeRoomId &&
+        match.result.roomIds.length === roomIds.length &&
+        isDeepStrictEqual(match.result.beatmaps, beatmaps)
+      ) {
+        return session;
+      }
+      const nextSnapshot: Tournament = {
+        ...snapshot,
+        stages: snapshot.stages.map((entry) =>
+          !entry.matches.some((fixture) => fixture.id === match.id)
+            ? entry
+            : {
+                ...entry,
+                matches: entry.matches.map((fixture) =>
+                  fixture.id !== match.id || fixture.type !== 'lobby'
+                    ? fixture
+                    : {
+                        ...fixture,
+                        result: {
+                          roomIds,
+                          activeRoomId,
+                          beatmaps,
+                        },
+                      },
+                ),
+              },
+        ),
+      };
+      return { ...session, configSnapshot: nextSnapshot };
+    }
+
     const beatmaps = session.results.map((entry) => ({
       slotLabel: entry.slotLabel,
       beatmapId: entry.beatmapId,
-      winner: entry.winner,
+      winner: (
+        entry.winner === 'team_one'
+          ? 'red'
+          : entry.winner === 'team_two'
+            ? 'blue'
+            : null
+      ) as 'red' | 'blue' | null,
       scores: entry.scores.map((score) => ({
         userId: score.userId > 0 ? score.userId : null,
         username: score.username ?? '',
@@ -1842,12 +2000,12 @@ export class ConnectionManager {
     const nextSnapshot: Tournament = {
       ...snapshot,
       stages: snapshot.stages.map((entry) =>
-        entry.id !== stage.id
+        !entry.matches.some((fixture) => fixture.id === match.id)
           ? entry
           : {
               ...entry,
               matches: entry.matches.map((fixture) =>
-                fixture.id !== match.id
+                fixture.id !== match.id || fixture.type !== 'match'
                   ? fixture
                   : {
                       ...fixture,
@@ -1886,18 +2044,23 @@ export class ConnectionManager {
     const next: Tournament = {
       ...target,
       stages: target.stages.map((entry) =>
-        entry.id !== stage.id
+        !entry.matches.some((fixture) => fixture.id === match.id)
           ? entry
           : {
               ...entry,
-              matches: entry.matches.map((fixture) =>
-                fixture.id !== match.id
-                  ? fixture
-                  : {
-                      ...fixture,
-                      result: { ...fixture.result, roomIds, activeRoomId: roomId },
-                    },
-              ),
+              matches: entry.matches.map((fixture) => {
+                if (fixture.id !== match.id) return fixture;
+                if (fixture.type === 'lobby') {
+                  return {
+                    ...fixture,
+                    result: { ...fixture.result, roomIds, activeRoomId: roomId },
+                  };
+                }
+                return {
+                  ...fixture,
+                  result: { ...fixture.result, roomIds, activeRoomId: roomId },
+                };
+              }),
             },
       ),
     };
@@ -1921,47 +2084,64 @@ export class ConnectionManager {
     const targetMatch = targetStage?.matches.find((entry) => entry.id === session.matchId);
     if (!targetStage || !targetMatch) throw new Error('match not found');
 
-    // Opening a room normally saves its link. Only backfill an unlinked room
-    // if the tournament is untouched, so later edits (even removing the last
-    // link) and the referee's active room selection always win.
-    const result: MatchResult = {
-      ...targetMatch.result,
-      scoreRed: match.result.scoreRed,
-      scoreBlue: match.result.scoreBlue,
-      beatmaps: match.result.beatmaps,
-    };
     const roomId = mplinkRoomId(session.roomId);
-    if (roomId !== null && !result.roomIds.length && target.revision === session.tournamentRevision) {
-      result.roomIds = [roomId];
-      result.activeRoomId = roomId;
-    }
+    const shouldBackfillRoom =
+      roomId !== null && !targetMatch.result.roomIds.length && target.revision === session.tournamentRevision;
+
+    let logSummary: string;
+    let eventPayload: MatchResult;
     const next: Tournament = {
       ...target,
       stages: target.stages.map((entry) =>
-        entry.id !== targetStage.id
+        !entry.matches.some((fixture) => fixture.id === targetMatch.id)
           ? entry
           : {
               ...entry,
-              matches: entry.matches.map((fixture) =>
-                fixture.id !== targetMatch.id ? fixture : { ...fixture, result },
-              ),
+              matches: entry.matches.map((fixture) => {
+                if (fixture.id !== targetMatch.id) return fixture;
+                if (fixture.type !== match.type) {
+                  throw new Error('match type no longer matches the tournament fixture');
+                }
+                if (fixture.type === 'lobby') {
+                  const lobbyResult = {
+                    roomIds: shouldBackfillRoom ? [roomId] : [...targetMatch.result.roomIds],
+                    activeRoomId: shouldBackfillRoom ? roomId : targetMatch.result.activeRoomId,
+                    beatmaps: match.result.beatmaps.map((bm) => ({
+                      slotLabel: bm.slotLabel,
+                      beatmapId: bm.beatmapId,
+                      scores: bm.scores,
+                    })),
+                  };
+                  logSummary = 'lobby result';
+                  eventPayload = lobbyResult;
+                  return {
+                    ...fixture,
+                    result: lobbyResult,
+                  };
+                }
+                if (match.type !== 'match') {
+                  throw new Error('match type no longer matches the tournament fixture');
+                }
+                const matchResult: MatchFixtureResult = {
+                  ...fixture.result,
+                  scoreRed: match.result.scoreRed,
+                  scoreBlue: match.result.scoreBlue,
+                  beatmaps: match.result.beatmaps,
+                  ...(shouldBackfillRoom ? { roomIds: [roomId], activeRoomId: roomId } : {}),
+                };
+                logSummary = `result ${matchResult.scoreRed}-${matchResult.scoreBlue}`;
+                eventPayload = matchResult;
+                return { ...fixture, result: matchResult };
+              }),
             },
       ),
     };
     this.store.saveTournament(next);
-    this.log(
-      'info',
-      'tournament',
-      `committed ${result.scoreRed}-${result.scoreBlue} for match ${match.id}`,
-    );
     const committed: MatchSession = { ...session, committedAt: new Date().toISOString() };
     this.persistSession(committed);
-    this.appendEvent(
-      committed,
-      'result_committed',
-      `result ${result.scoreRed}-${result.scoreBlue}`,
-      result,
-    );
+    const summary = logSummary! || 'result';
+    this.log('info', 'tournament', `committed ${summary} for match ${match.id}`);
+    this.appendEvent(committed, 'result_committed', summary, eventPayload!);
     this.emit({ type: 'tournaments_changed' });
     return committed;
   }
@@ -2910,28 +3090,31 @@ export class ConnectionManager {
         tournament,
         players,
       );
-      const evaluation = evaluateWinBy({
-        scores: merged,
-        players,
-        teamOneMembers,
-        teamTwoMembers,
-        teamSize,
-        beatmapId: result.beatmapId,
-        category: slot.category,
-        sequence: Number(slotLabelSequence(result.slotLabel)) || 0,
-        decide: (slots, map, teams) => runWinBy(winBy.source, slots, map, teams),
-      });
+      const evaluation =
+        current.matchKind === 'lobby'
+          ? null
+          : evaluateWinBy({
+              scores: merged,
+              players,
+              teamOneMembers,
+              teamTwoMembers,
+              teamSize,
+              beatmapId: result.beatmapId,
+              category: slot.category,
+              sequence: Number(slotLabelSequence(result.slotLabel)) || 0,
+              decide: (slots, map, teams) => runWinBy(winBy.source, slots, map, teams),
+            });
       const corrected: BeatmapResult = {
         id: result.id,
         slotLabel: result.slotLabel,
         beatmapId: result.beatmapId,
         scores: merged,
-        winner: evaluation.winner,
-        teamMapScores: evaluation.teamMapScores,
+        winner: evaluation?.winner ?? null,
+        teamMapScores: evaluation?.teamMapScores ?? { team_one: null, team_two: null },
         source: 'irc',
         recordedAt: result.recordedAt,
-        winByRuleId: winBy.ruleId,
-        needsReview: evaluation.needsReview,
+        winByRuleId: evaluation ? winBy.ruleId : null,
+        needsReview: evaluation?.needsReview ?? false,
       };
       let next = amendResult(current, result.id, corrected, new Date().toISOString());
       next = this.updateSnapshotResult(next);
@@ -2947,7 +3130,7 @@ export class ConnectionManager {
         kind: 'success',
         message: this.scoreCorrectionMessage(result, corrected),
       });
-      if (evaluation.needsReview) {
+      if (evaluation?.needsReview) {
         this.emiteSystemChat(
           next,
           `Result for ${result.slotLabel} needs review: ${evaluation.reviewReason ?? 'unknown reason'}`,
@@ -2990,7 +3173,7 @@ export class ConnectionManager {
     // Referees may play straight from the room playlist without a pick; in that
     // case the completed item's beatmap identifies the mappool slot.
     if (!slot && pool) {
-      slot = pool.slots.find((candidate) => candidate.beatmapId === completedBeatmapId);
+      slot = labelSlots(pool.slots).find((candidate) => candidate.beatmapId === completedBeatmapId);
     }
     if (slot) {
       slotLabel = slot.label;
@@ -3920,7 +4103,19 @@ export class ConnectionManager {
     if (cached) return cached;
     const stage = findStageForMatch(tournament, session.matchId);
     const slot = stage && context.slot ? findSlotByLabel(stage, context.slot) : undefined;
-    return slot?.beatmap ? { ...slot.beatmap, mode: 'osu' } : null;
+    return slot?.beatmap
+      ? {
+          id: slot.beatmapId,
+          title: slot.beatmap.title,
+          artist: slot.beatmap.artist,
+          mapper: slot.beatmap.mapper,
+          difficultyName: slot.beatmap.difficultyName,
+          mode: slot.beatmap.mode ?? 'osu',
+          beatmapsetId: slot.beatmap.beatmapsetId,
+          beatmapUrl: beatmapUrlFor(slot.beatmapId),
+          coverUrl: slot.beatmap.coverUrl ?? '',
+        }
+      : null;
   }
 
   private automationContext(

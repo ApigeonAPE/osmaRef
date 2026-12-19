@@ -2,6 +2,7 @@ import {
   BUILTIN_WIN_BY_RULE_ID,
   TOURNAMENT_SCHEMA_VERSION,
   TournamentSchema,
+  createMatchId,
   emptyAutomationMessages,
   type Match,
   type MatchFlow,
@@ -31,10 +32,6 @@ const RULESET_MODES: TournamentMode[] = ['osu', 'taiko', 'catch', 'mania'];
 
 /**
  * Builds the throw-away configuration behind a "quick room".
- *
- * The room has no stored tournament, so the session keeps this snapshot. It
- * deliberately contains only what a referee needs before players arrive: one
- * beatmap, an auto-sized picks-only flow and score-v2 scoring.
  */
 export function buildQuickTournament(options: QuickRoomOptions): Tournament {
   const now = (options.now ?? new Date()).toISOString();
@@ -44,57 +41,58 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
     options.beatmapId && options.beatmapId > 0 ? Math.round(options.beatmapId) : null;
   const mode = RULESET_MODES[options.rulesetId] ?? 'osu';
   const platform: Platform = options.transport === 'referee_hub' ? 'lazer' : 'stable';
-  const roomWinCondition: 'score' | 'score_v2' =
-    platform === 'lazer' ? 'score' : 'score_v2';
 
   const flow: MatchFlow = {
-    id: 'flow_quick',
-    name: 'Quick picks',
     phases: [
       {
-        id: 'phase_quick_pick',
         action: 'pick',
-        countPerTeam: Math.max(1, Math.floor((bestOf - 1) / 2)),
-        phaseOrder: 'abab',
+        countPerTeam: Math.max(1, Math.min(15, Math.floor((bestOf - 1) / 2))),
+        order: 'abab',
       },
     ],
     triggers: [],
   };
   const match: Match = {
-    id: 'match_quick',
+    id: createMatchId(),
     type: 'match',
     groupId: null,
     teamRedId: 0,
     teamBlueId: 1,
-    refereeIds: options.referee ? [options.referee.userId] : [],
+    refereeIds:
+      options.referee && Number.isInteger(options.referee.userId) && options.referee.userId > 0
+        ? [options.referee.userId]
+        : [],
     scheduledAt: now,
     result: { scoreRed: 0, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] },
     roomMode: options.matchType,
   };
+  const rulesetId =
+    options.rulesetId >= 0 && options.rulesetId <= 3 ? options.rulesetId : null;
   const stage: Stage = {
-    id: 'stage_quick',
     name: 'Quick room',
-    order: 0,
     type: 'knockout',
-    groups: [],
-    bestOf,
-    winCondition: roomWinCondition,
+    ...(platform === 'stable' ? { winCondition: 'score_v2' as const } : {}),
     winByRuleId: BUILTIN_WIN_BY_RULE_ID,
     slots: beatmapId
       ? [
-          {
-            id: 'slot_quick_nm1',
-            label: 'NM1',
-            category: 'NM',
-            beatmapId,
-            beatmap: null,
-            rulesetId:
-              options.rulesetId >= 0 && options.rulesetId <= 3 ? options.rulesetId : null,
-            requiredMods: [],
-            allowedMods: [],
-            freestyle: false,
-            freemod: false,
-          },
+          platform === 'stable'
+            ? {
+                category: 'NM',
+                beatmapId,
+                beatmap: null,
+                rulesetId,
+                requiredMods: [],
+                freemod: false,
+              }
+            : {
+                category: 'NM',
+                beatmapId,
+                beatmap: null,
+                rulesetId,
+                requiredMods: [],
+                allowedMods: [],
+                freestyle: false,
+              },
         ]
       : [],
     flow,
@@ -102,16 +100,17 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
   };
 
   const tournament: Tournament = {
-    schemaVersion: TOURNAMENT_SCHEMA_VERSION,
+    version: TOURNAMENT_SCHEMA_VERSION,
     id: `adhoc_${suffix}`,
-    name: options.name,
+    name: (options.name ?? '').trim().slice(0, 120) || 'Quick room',
     abbreviation: 'QUICK',
     platform,
     mode,
     teamSize: 4,
+    sync: { status: 'local' },
     teams: [
-      { id: 0, name: 'Team 1', captainUserId: null, members: [], seed: null },
-      { id: 1, name: 'Team 2', captainUserId: null, members: [], seed: null },
+      { id: 0, name: 'Team 1', captainUserId: null, seed: null, members: [] },
+      { id: 1, name: 'Team 2', captainUserId: null, seed: null, members: [] },
     ],
     stages: [stage],
     automation: emptyAutomationMessages(),
@@ -119,14 +118,13 @@ export function buildQuickTournament(options: QuickRoomOptions): Tournament {
     revision: 1,
     createdAt: now,
     updatedAt: now,
-    source: null,
   };
 
   return TournamentSchema.parse(tournament);
 }
 
 export function normalizeBestOf(value: number): number {
-  const rounded = Number.isFinite(value) ? Math.round(value) : 1;
-  const clamped = Math.min(31, Math.max(1, rounded));
+  const rounded = Number.isFinite(value) ? Math.round(value) : 3;
+  const clamped = Math.min(31, Math.max(3, rounded));
   return clamped % 2 === 0 ? Math.min(31, clamped + 1) : clamped;
 }

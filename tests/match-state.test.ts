@@ -14,6 +14,7 @@ import {
   buildActionQueue,
   renderTemplate,
   protectedSlotLabels,
+  resolveOutcome,
   usedSlotLabels,
 } from '@osmaref/domain';
 import {
@@ -28,20 +29,16 @@ const TEAM_ONE = 'team_red';
 const TEAM_TWO = 'team_blue';
 
 const flow: MatchFlow = {
-  id: 'flow_test',
-  name: 'Test flow',
   phases: [
     {
-      id: 'phase_ban',
       action: 'ban',
       countPerTeam: 1,
-      phaseOrder: 'abab',
+      order: 'abab',
     },
     {
-      id: 'phase_pick',
       action: 'pick',
       countPerTeam: 1,
-      phaseOrder: 'abab',
+      order: 'abab',
     },
   ],
   triggers: [],
@@ -106,14 +103,11 @@ describe('flow expansion', () => {
   it('uses the phase ban count for every team', () => {
     const queue = buildActionQueue(
       {
-        id: 'ban-count',
-        name: 'ban count',
         phases: [
           {
-            id: 'b',
             action: 'ban',
             countPerTeam: 2,
-            phaseOrder: 'abab',
+            order: 'abab',
           },
         ],
         triggers: [],
@@ -128,14 +122,11 @@ describe('flow expansion', () => {
   it('supports per-team counts and AABB ordering', () => {
     const queue = buildActionQueue(
       {
-        id: 'f',
-        name: 'f',
         phases: [
           {
-            id: 'p',
             action: 'protect',
             countPerTeam: 2,
-            phaseOrder: 'aabb',
+            order: 'aabb',
           },
         ],
         triggers: [],
@@ -154,14 +145,11 @@ describe('flow expansion', () => {
   it('supports ABBA ordering', () => {
     const queue = buildActionQueue(
       {
-        id: 'f',
-        name: 'f',
         phases: [
           {
-            id: 'p',
             action: 'protect',
             countPerTeam: 3,
-            phaseOrder: 'abba',
+            order: 'abba',
           },
         ],
         triggers: [],
@@ -616,14 +604,11 @@ describe('match state machine', () => {
 
   it('ends with a review flag when the flow runs out before the target', () => {
     const shortFlow: MatchFlow = {
-      id: 'short',
-      name: 'short',
       phases: [
         {
-          id: 'p',
           action: 'pick',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
       ],
       triggers: [],
@@ -682,26 +667,21 @@ describe('match state machine', () => {
 describe('protect', () => {
   it('treats protect as protection, not as a consumed map', () => {
     const protectFlow: MatchFlow = {
-      id: 'protect_flow',
-      name: 'protect flow',
       phases: [
         {
-          id: 'p',
           action: 'protect',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
         {
-          id: 'b',
           action: 'ban',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
         {
-          id: 'pick',
           action: 'pick',
           countPerTeam: 1,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
       ],
       triggers: [],
@@ -771,20 +751,16 @@ describe('protect', () => {
 
   it('grants score-triggered actions and records trigger counts', () => {
     const triggerFlow: MatchFlow = {
-      id: 'trigger_flow',
-      name: 'trigger flow',
       phases: [
         {
-          id: 'p',
           action: 'pick',
           countPerTeam: 2,
-          phaseOrder: 'abab',
+          order: 'abab',
         },
       ],
       triggers: [
         {
-          id: 't1',
-          subject: 'team_one',
+          subject: 'red',
           threshold: 1,
           action: 'ban',
           count: 2,
@@ -792,8 +768,7 @@ describe('protect', () => {
           grantTo: 'opponent',
         },
         {
-          id: 't2',
-          subject: 'team_one',
+          subject: 'red',
           threshold: 2,
           action: 'protect',
           count: 1,
@@ -830,9 +805,9 @@ describe('protect', () => {
     });
     state = recordResult(state, result('team_one', 'NM1', 2));
 
-    expect(state.triggerCounts.t1).toBe(1);
+    expect(state.triggerCounts['0']).toBe(1);
     expect(state.queue[state.cursor]).toMatchObject({ kind: 'ban', side: 'team_two' });
-    expect(state.queue.filter((action) => action.stepId === 'trigger:t1')).toHaveLength(2);
+    expect(state.queue.filter((action) => action.stepId === 'trigger:0')).toHaveLength(2);
   });
 
   it('renders templates without executing code', () => {
@@ -872,13 +847,108 @@ describe('manual score and first teams', () => {
 
   it('alternates each step from the selected first team', () => {
     const state = setFirstTeams(session(), [
-      { stepId: 'phase_ban', teamId: TEAM_TWO },
-      { stepId: 'phase_pick', teamId: TEAM_ONE },
+      { stepId: 'phase:0', teamId: TEAM_TWO },
+      { stepId: 'phase:1', teamId: TEAM_ONE },
     ]);
     expect(state.firstTeamsSet).toBe(true);
     expect(state.queue[0]?.side).toBe('team_two');
     expect(state.queue[1]?.side).toBe('team_one');
     expect(state.queue[2]?.side).toBe('team_one');
     expect(state.queue[3]?.side).toBe('team_two');
+  });
+
+  it('does not crash when resolveOutcome fires triggers with empty results', () => {
+    const triggerFlow: MatchFlow = {
+      phases: [{ action: 'pick', countPerTeam: 2, order: 'abab' }],
+      triggers: [
+        { subject: 'red', threshold: 1, repeatEvery: 0, grantTo: 'opponent', action: 'ban', count: 1 },
+      ],
+    };
+    const base = createSession(
+      {
+        id: 'empty_res_trigger',
+        tournamentId: 't',
+        matchId: 'm',
+        matchName: 'm',
+        teamOneId: TEAM_ONE,
+        teamTwoId: TEAM_TWO,
+        tournamentRevision: 1,
+        rulesetId: 0,
+        matchType: 'team_versus',
+        transport: 'irc',
+        bestOf: 5,
+        now: at(0),
+      },
+      triggerFlow,
+    );
+    const updated = resolveOutcome({ ...base, wins: { team_one: 1, team_two: 0 } }, true);
+    expect(updated.queue[0]?.stepId).toBe('trigger:0');
+    expect(updated.queue[0]?.grantedByResultId).toBeUndefined();
+  });
+
+  it('keeps lobby phase and ignores wins/needsReview on undoLast and amendResult', () => {
+    const base = createSession(
+      {
+        id: 'lobby_ops',
+        tournamentId: 't',
+        matchId: 'm_lobby',
+        matchName: 'Lobby',
+        matchKind: 'lobby',
+        participantIds: [TEAM_ONE],
+        teamOneId: TEAM_ONE,
+        teamTwoId: '0',
+        tournamentRevision: 1,
+        rulesetId: 0,
+        matchType: 'head_to_head',
+        transport: 'irc',
+        bestOf: 1,
+        now: at(0),
+      },
+      null,
+    );
+    const withAction = {
+      ...base,
+      actions: [
+        {
+          id: 'a1',
+          kind: 'pick' as const,
+          direct: true,
+          teamId: null,
+          slotLabel: 'NM',
+          beatmapId: 100,
+          byUserId: null,
+          at: at(1),
+        },
+      ],
+      results: [
+        {
+          id: 'r1',
+          slotLabel: 'NM',
+          beatmapId: 100,
+          scores: [],
+          winner: null,
+          teamMapScores: { team_one: null, team_two: null },
+          source: 'irc' as const,
+          recordedAt: at(2),
+          winByRuleId: null,
+          needsReview: false,
+        },
+      ],
+    };
+    const undone = undoLast(withAction, at(3));
+    expect(undone.phase).toBe('lobby');
+
+    const amended = amendResult(
+      withAction,
+      'r1',
+      {
+        ...withAction.results[0]!,
+        winner: 'team_one',
+        needsReview: true,
+      },
+      at(3),
+    );
+    expect(amended.wins).toEqual({ team_one: 0, team_two: 0 });
+    expect(amended.needsReview).toEqual([]);
   });
 });

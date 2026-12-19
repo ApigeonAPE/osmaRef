@@ -5,21 +5,24 @@ import type { MatchFlow, MatchSession, PendingAction, TeamSide } from '@osmaref/
  *
  * Each phase expands to its own `countPerTeam` actions per team. Pick counts
  * are the regulation maps per team; the tiebreaker is an extra map.
+ * Phase `stepId` values are derived from array index (`phase:<index>`).
  */
 export function buildActionQueue(
-  flow: MatchFlow,
+  flow: MatchFlow | null,
   teamOneId: string,
   teamTwoId: string,
 ): PendingAction[] {
+  if (!flow) return [];
   const actions: PendingAction[] = [];
-  for (const phase of flow.phases) {
+  flow.phases.forEach((phase, phaseIndex) => {
     const count = phase.countPerTeam;
-    if (count <= 0) continue;
+    if (count <= 0) return;
+    const stepId = `phase:${phaseIndex}`;
     const sides: TeamSide[] = [];
-    if (phase.phaseOrder === 'aabb') {
+    if (phase.order === 'aabb') {
       for (let index = 0; index < count; index += 1) sides.push('team_one');
       for (let index = 0; index < count; index += 1) sides.push('team_two');
-    } else if (phase.phaseOrder === 'abba') {
+    } else if (phase.order === 'abba') {
       const pattern: TeamSide[] = ['team_one', 'team_two', 'team_two', 'team_one'];
       for (let index = 0; index < count * 2; index += 1) {
         sides.push(pattern[index % pattern.length]!);
@@ -29,10 +32,10 @@ export function buildActionQueue(
     }
     sides.forEach((side, index) => {
       actions.push(
-        makeAction(phase.id, phase.action, side, index + 1, count, teamOneId, teamTwoId),
+        makeAction(stepId, phase.action, side, index + 1, count, teamOneId, teamTwoId),
       );
     });
-  }
+  });
   return actions;
 }
 

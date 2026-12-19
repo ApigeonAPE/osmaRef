@@ -14,7 +14,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
   const toast = useToast();
   const [mode, setMode] = useState<'referee' | 'configured' | 'quick'>('referee');
   const [tournamentId, setTournamentId] = useState('');
-  const [stageId, setStageId] = useState('');
+  const [stageIndex, setStageIndex] = useState(0);
 
   const [quickName, setQuickName] = useState('Quick room');
   const [quickBeatmap, setQuickBeatmap] = useState('');
@@ -36,8 +36,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
 
   const selfUserId = model.state?.user?.userId ?? model.serverStatus?.userId ?? null;
   const selectedTournament = model.tournaments.find((entry) => entry.id === tournamentId) ?? null;
-  const selectedStage =
-    selectedTournament?.stages.find((stage) => stage.id === stageId) ?? null;
+  const selectedStage = selectedTournament?.stages[stageIndex] ?? null;
   const sourceMatches = useMemo(() => {
     if (mode === 'referee') return collectRefereeMatches(model.tournaments, selfUserId);
     if (mode === 'configured') return collectStageMatches(selectedTournament, selectedStage);
@@ -66,7 +65,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
 
   useEffect(() => {
     if (selectedStage) return;
-    setStageId(selectedTournament?.stages[0]?.id ?? '');
+    setStageIndex(0);
   }, [selectedTournament, selectedStage]);
 
   const run = async (label: string, action: () => Promise<unknown>) => {
@@ -162,7 +161,13 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
           <>
             <div className="open-row" data-testid="configured-form">
               <Field label={t('Tournament')}>
-                <select value={tournamentId} onChange={(event) => setTournamentId(event.target.value)}>
+                <select
+                  value={tournamentId}
+                  onChange={(event) => {
+                    setTournamentId(event.target.value);
+                    setStageIndex(0);
+                  }}
+                >
                   {model.tournaments.map((entry) => (
                     <option key={entry.id} value={entry.id}>
                       {entry.name}
@@ -172,12 +177,12 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
               </Field>
               <Field label={t('Stage')}>
                 <select
-                  value={stageId}
+                  value={selectedStage ? String(stageIndex) : ''}
                   disabled={!selectedTournament?.stages.length}
-                  onChange={(event) => setStageId(event.target.value)}
+                  onChange={(event) => setStageIndex(Number(event.target.value) || 0)}
                 >
-                  {(selectedTournament?.stages ?? []).map((stage) => (
-                    <option key={stage.id} value={stage.id}>
+                  {(selectedTournament?.stages ?? []).map((stage, index) => (
+                    <option key={`${stage.name}-${index}`} value={String(index)}>
                       {stage.name}
                     </option>
                   ))}
@@ -304,7 +309,7 @@ export function CreateRoomPage({ onCreated }: { onCreated: (sessionId: string) =
                           : null;
                       const tone = timeTone(entry.scheduledAt);
                       return (
-                        <div key={`${tournament.id}:${stage.id}:${entry.id}`} className="match-pick">
+                        <div key={`${tournament.id}:${entry.id}`} className="match-pick">
                           <div className="match-pick-main">
                             <span className={`match-pick-clock${tone ? ` ${tone}` : ''}`}>
                               {formatUtc(entry.scheduledAt).slice(11)}

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
+  beatmapUrlFor,
   canSelectBeatmapDirectly,
   findMatch,
   findSlotByLabel,
   findStageForMatch,
   isRoomOpen,
+  labelSlots,
   normalizeSlotLabel,
-  type MappoolSlot,
+  type LabeledMappoolSlot,
   type PlaylistEntry,
   type BeatmapInfo,
   type BeatmapLookupFailure,
@@ -131,14 +133,14 @@ export function WorkbenchPage({
   const [randomOpen, setRandomOpen] = useState(false);
   const [randomScope, setRandomScope] = useState<RandomPickScope>('remaining');
   const [randomPrompt, setRandomPrompt] = useState(DEFAULT_RANDOM_PROMPT);
-  const [randomSlots, setRandomSlots] = useState<MappoolSlot[]>([]);
+  const [randomSlots, setRandomSlots] = useState<LabeledMappoolSlot[]>([]);
   const [randomConfirming, setRandomConfirming] = useState(false);
   const randomConfirmRef = useRef<{ firstAt: number; timeout: ReturnType<typeof setTimeout> } | null>(
     null,
   );
-  const randomFlowRef = useRef<{ id: number; slots: MappoolSlot[] } | null>(null);
+  const randomFlowRef = useRef<{ id: number; slots: LabeledMappoolSlot[] } | null>(null);
   const [rollWait, setRollWait] = useState<RollWait | null>(null);
-  const [rollSlots, setRollSlots] = useState<MappoolSlot[]>([]);
+  const [rollSlots, setRollSlots] = useState<LabeledMappoolSlot[]>([]);
   const [rollResult, setRollResult] = useState<{
     username: string;
     score: string;
@@ -302,7 +304,6 @@ export function WorkbenchPage({
       isQuickRoom,
       teamSize: tournament.teamSize,
       matchType: room?.matchType ?? session.matchType,
-      transport: session.transport,
       redMembers,
       blueMembers,
     };
@@ -379,15 +380,26 @@ export function WorkbenchPage({
   const [beatmapFailures, setBeatmapFailures] = useState<Record<number, BeatmapLookupFailure>>({});
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const beatmapCache = useRef<Record<number, BeatmapInfo>>({});
+  const labeledPoolSlots = useMemo(() => (pool ? labelSlots(pool.slots) : []), [pool]);
   // Mappool slots already carry metadata saved from the tournament config.
   const savedBeatmaps = useMemo(() => {
     const map: Record<number, BeatmapInfo> = {};
-    pool?.slots.forEach((slot) => {
+    labeledPoolSlots.forEach((slot) => {
       if (!slot.beatmap) return;
-      map[slot.beatmapId] = { ...slot.beatmap, mode: 'osu' };
+      map[slot.beatmapId] = {
+        id: slot.beatmapId,
+        title: slot.beatmap.title,
+        artist: slot.beatmap.artist,
+        mapper: slot.beatmap.mapper,
+        difficultyName: slot.beatmap.difficultyName,
+        mode: slot.beatmap.mode ?? 'osu',
+        beatmapsetId: slot.beatmap.beatmapsetId,
+        beatmapUrl: beatmapUrlFor(slot.beatmapId),
+        coverUrl: slot.beatmap.coverUrl ?? '',
+      };
     });
     return map;
-  }, [pool]);
+  }, [labeledPoolSlots]);
   const resolvedBeatmaps = useMemo(
     () => ({ ...savedBeatmaps, ...beatmaps }),
     [savedBeatmaps, beatmaps],
@@ -726,7 +738,7 @@ export function WorkbenchPage({
     );
   };
 
-  const applySlot = (slot: MappoolSlot) => {
+  const applySlot = (slot: LabeledMappoolSlot) => {
     if (!session || !isRoomOpen(session) || busyRef.current !== null) return;
     if (directSelection) {
       void run('select', () =>
@@ -762,7 +774,7 @@ export function WorkbenchPage({
   };
 
   /** Chat chip tooltip: slot label, beatmap, and the action a click would take. */
-  const slotHint = (slot: MappoolSlot): string => {
+  const slotHint = (slot: LabeledMappoolSlot): string => {
     const lines = [slot.label];
     const beatmap = slot.beatmap;
     if (beatmap?.title) {
@@ -803,10 +815,9 @@ export function WorkbenchPage({
     setRandomConfirming(false);
   };
 
-  const scopeCandidates = (scope: RandomPickScope): MappoolSlot[] => {
-    const all = pool?.slots ?? [];
-    if (scope === 'all') return all;
-    return all.filter((slot) => !usedBySlot.has(normalizeSlotLabel(slot.label)));
+  const scopeCandidates = (scope: RandomPickScope): LabeledMappoolSlot[] => {
+    if (scope === 'all') return labeledPoolSlots;
+    return labeledPoolSlots.filter((slot) => !usedBySlot.has(normalizeSlotLabel(slot.label)));
   };
 
   const abortRandomFlow = () => {
@@ -832,7 +843,7 @@ export function WorkbenchPage({
     setRandomSlots(shuffleSlots(scopeCandidates(scope)));
   };
 
-  const confirmRandomRoll = (slot: MappoolSlot) => {
+  const confirmRandomRoll = (slot: LabeledMappoolSlot) => {
     randomFlowRef.current = null;
     setRollWait(null);
     setRollResult(null);
@@ -1069,10 +1080,10 @@ export function WorkbenchPage({
   ]);
 
   const filteredSlots = useMemo(() => {
-    if (!pool) return [];
+    if (labeledPoolSlots.length === 0) return [];
     const query = poolSearch.trim().toLowerCase();
-    if (!query) return pool.slots;
-    return pool.slots.filter((slot) => {
+    if (!query) return labeledPoolSlots;
+    return labeledPoolSlots.filter((slot) => {
       const info = resolvedBeatmaps[slot.beatmapId];
       const haystack = [
         slot.label,
@@ -1087,7 +1098,7 @@ export function WorkbenchPage({
         .toLowerCase();
       return haystack.includes(query);
     });
-  }, [pool, poolSearch, resolvedBeatmaps]);
+  }, [labeledPoolSlots, poolSearch, resolvedBeatmaps]);
 
   const channelLabel = channel === 'irc' ? 'stable' : 'lazer';
 
@@ -1426,6 +1437,7 @@ export function WorkbenchPage({
                   sessionId={session.id}
                   transport={session.transport}
                   slots={isChatOnly ? undefined : pool?.slots}
+                  players={isChatOnly ? undefined : room?.players}
                   onSelectSlot={applySlot}
                   slotHint={slotHint}
                   slotCheckContext={slotCheckContext}
@@ -1540,7 +1552,7 @@ export function WorkbenchPage({
                     const info = resolvedBeatmaps[entry.beatmapId];
                     const failure = beatmapFailures[entry.beatmapId];
                     const slotLabel =
-                      pool?.slots.find((slot) => slot.beatmapId === entry.beatmapId)?.label ?? '';
+                      labeledPoolSlots.find((slot) => slot.beatmapId === entry.beatmapId)?.label ?? '';
                     const canRemove =
                       session.transport === 'referee_hub' &&
                       roomOpen &&
@@ -1744,7 +1756,7 @@ export function WorkbenchPage({
                           : null;
                       return (
                         <MappoolSlotRow
-                          key={slot.id}
+                          key={slot.beatmapId}
                           slot={slot}
                           info={info}
                           failure={failure}

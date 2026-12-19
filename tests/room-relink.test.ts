@@ -20,17 +20,13 @@ import { WinByStore } from '../apps/desktop/src/main/winby-store';
 function fixture(): Tournament {
   const tournament = createEmptyTournament('Relink Cup');
   const stage = tournament.stages[0]!;
-  stage.bestOf = 3;
+  stage.flow = { phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }], triggers: [] };
   stage.slots = [
     {
-      id: 'slot_nm1',
-      label: 'NM1',
       category: 'NM',
       beatmapId: 1111,
       rulesetId: 0,
       requiredMods: [],
-      allowedMods: [],
-      freestyle: false,
       freemod: false,
       beatmap: null,
     },
@@ -38,7 +34,7 @@ function fixture(): Tournament {
   stage.matches = [
     {
       type: 'match',
-      id: 'match_a',
+      id: 'k7m2p9x4',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
@@ -94,11 +90,11 @@ describe('room relinking', () => {
     const { dir, store, manager } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      const first = await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
-      await manager.skipScore({ sessionId: first.id, slotLabel: 'NM1', winner: 'team_one' });
+      const first = await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
+      await manager.skipScore({ sessionId: first.id, slotLabel: 'NM', winner: 'team_one' });
       await manager.closeSession(first.id);
 
-      const reopened = await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
+      const reopened = await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
       expect(reopened.id).toBe(first.id);
       expect(reopened.status).toBe('active');
       expect(reopened.wins.team_one).toBe(1);
@@ -116,9 +112,9 @@ describe('room relinking', () => {
     const { dir, store, manager } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
+      await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
       await expect(
-        manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' }),
+        manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' }),
       ).rejects.toThrow(/already has an open room/);
     } finally {
       store.close();
@@ -130,9 +126,9 @@ describe('room relinking', () => {
     const { dir, store, manager } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      const first = await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
-      await manager.skipScore({ sessionId: first.id, slotLabel: 'NM1', winner: 'team_one' });
-      await manager.skipScore({ sessionId: first.id, slotLabel: 'NM1', winner: 'team_one' });
+      const first = await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
+      await manager.skipScore({ sessionId: first.id, slotLabel: 'NM', winner: 'team_one' });
+      await manager.skipScore({ sessionId: first.id, slotLabel: 'NM', winner: 'team_one' });
 
       await manager.closeSession(first.id);
       expect(store.getSession(first.id)!.status).toBe('finished');
@@ -146,7 +142,7 @@ describe('room relinking', () => {
     const { dir, store, manager, transport } = await setup();
     try {
       const tournament = store.saveTournament(fixture());
-      const first = await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
+      const first = await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
       await manager.closeSession(first.id);
 
       const renamed = store.getTournament(tournament.id)!;
@@ -154,7 +150,7 @@ describe('room relinking', () => {
       renamed.abbreviation = 'RENAMED';
       store.saveTournament(renamed);
 
-      await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
+      await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
       const reopenedCall = transport.createRoom.mock.calls[1]?.[0] as { name: string };
       expect(reopenedCall.name).toContain('RELINK CUP');
     } finally {
@@ -177,11 +173,11 @@ describe('room relinking', () => {
       };
       store.saveTournament(tournament);
 
-      const opened = await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
+      const opened = await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
       expect(opened.wins).toEqual({ team_one: 0, team_two: 0 });
       const result = opened.configSnapshot!.stages[0]!.matches[0]!.result;
-      expect(result.roomIds).toEqual([]);
-      expect(result.activeRoomId).toBeNull();
+      expect(result.roomIds).toEqual([121]);
+      expect(result.activeRoomId).toBe(121);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -205,9 +201,9 @@ describe('room relinking', () => {
         MatchSessionSchema.parse({
           id: 'sess_finished',
           tournamentId: tournament.id,
-          matchId: 'match_a',
+          matchId: 'k7m2p9x4',
           tournamentRevision: tournament.revision,
-          matchName: 'Relink Cup / match_a',
+          matchName: 'Relink Cup / k7m2p9x4',
           matchKind: 'match',
           teamOneId: String(tournament.teams[0]!.id),
           teamTwoId: String(tournament.teams[1]!.id),
@@ -224,14 +220,16 @@ describe('room relinking', () => {
         }),
       );
 
-      const reopened = await manager.openRoom({ tournamentId: tournament.id, matchId: 'match_a' });
+      const reopened = await manager.openRoom({ tournamentId: tournament.id, matchId: 'k7m2p9x4' });
       expect(reopened.id).not.toBe('sess_finished');
       expect(reopened.status).toBe('active');
       expect(reopened.wins).toEqual({ team_one: 0, team_two: 0 });
-      const result = reopened.configSnapshot!.stages[0]!.matches[0]!.result;
-      expect(result.roomIds).toEqual([]);
-      expect(result.activeRoomId).toBeNull();
-      expect(result.scoreRed).toBe(0);
+      const snapshotMatch = reopened.configSnapshot!.stages[0]!.matches[0]!;
+      expect(snapshotMatch.type).toBe('match');
+      if (snapshotMatch.type !== 'match') throw new Error('expected match fixture');
+      expect(snapshotMatch.result.roomIds).toEqual([121]);
+      expect(snapshotMatch.result.activeRoomId).toBe(121);
+      expect(snapshotMatch.result.scoreRed).toBe(0);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

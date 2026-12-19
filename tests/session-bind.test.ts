@@ -19,11 +19,11 @@ import { WinByStore } from '../apps/desktop/src/main/winby-store';
 function fixture(): Tournament {
   const tournament = createEmptyTournament('Bind Cup');
   const stage = tournament.stages[0]!;
-  stage.bestOf = 3;
+  stage.flow = { phases: [{ action: 'pick', countPerTeam: 1, order: 'abab' }], triggers: [] };
   stage.matches = [
     {
       type: 'match',
-      id: 'match_a',
+      id: 'k7m2p9x4',
       groupId: null,
       refereeIds: [],
       scheduledAt: '2026-01-02T12:00:00.000Z',
@@ -93,12 +93,12 @@ describe('binding a room to a stored match', () => {
       const bound = await manager.bindSessionRoom({
         sessionId: 'sess_quick',
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
       });
 
       expect(bound.id).toBe('sess_quick');
       expect(bound.tournamentId).toBe(tournament.id);
-      expect(bound.matchId).toBe('match_a');
+      expect(bound.matchId).toBe('k7m2p9x4');
       expect(bound.roomId).toBe('990001');
       expect(bound.transport).toBe('irc');
 
@@ -124,14 +124,16 @@ describe('binding a room to a stored match', () => {
       await manager.bindSessionRoom({
         sessionId: 'sess_quick',
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
       });
       const saved = store.getTournament(tournament.id)!;
-      const result = saved.stages[0]!.matches[0]!.result;
-      expect(result.roomIds).toEqual([123456, 990002]);
-      expect(result.activeRoomId).toBe(990002);
-      expect(result.scoreRed).toBe(0);
-      expect(result.beatmaps).toEqual([]);
+      const match = saved.stages[0]!.matches[0]!;
+      expect(match.type).toBe('match');
+      if (match.type !== 'match') throw new Error('expected match fixture');
+      expect(match.result.roomIds).toEqual([123456, 990002]);
+      expect(match.result.activeRoomId).toBe(990002);
+      expect(match.result.scoreRed).toBe(0);
+      expect(match.result.beatmaps).toEqual([]);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -148,7 +150,7 @@ describe('binding a room to a stored match', () => {
       const bound = await manager.bindSessionRoom({
         sessionId: 'sess_quick',
         tournamentId: tournament.id,
-        matchId: 'match_a',
+        matchId: 'k7m2p9x4',
       });
       store.saveSession(bound);
 
@@ -156,9 +158,94 @@ describe('binding a room to a stored match', () => {
         manager.bindSessionRoom({
           sessionId: bound.id,
           tournamentId: tournament.id,
-          matchId: 'match_a',
+          matchId: 'k7m2p9x4',
         }),
       ).rejects.toThrow('already bound');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('binds a room to a single-team lobby fixture', async () => {
+    const { dir, store, manager } = await setup();
+    try {
+      const tournament = createEmptyTournament('Solo Lobby Cup');
+      tournament.stages[0]!.flow = null;
+      tournament.stages[0]!.matches = [
+        {
+          type: 'lobby',
+          id: 'q0b1y2z3',
+          groupId: null,
+          refereeIds: [],
+          scheduledAt: '2026-01-02T12:00:00.000Z',
+          teamIds: [tournament.teams[0]!.id],
+          roomMode: 'head_to_head',
+          result: { roomIds: [], activeRoomId: null, beatmaps: [] },
+        },
+      ];
+      store.saveTournament(tournament);
+      store.saveSession(quickSession('990004'));
+
+      const bound = await manager.bindSessionRoom({
+        sessionId: 'sess_quick',
+        tournamentId: tournament.id,
+        matchId: 'q0b1y2z3',
+      });
+      expect(bound.matchKind).toBe('lobby');
+      expect(bound.participantIds).toEqual([String(tournament.teams[0]!.id)]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses binding across mismatched platforms', async () => {
+    const { dir, store, manager } = await setup();
+    try {
+      const tournament = fixture();
+      tournament.platform = 'lazer';
+      delete tournament.stages[0]!.winCondition;
+      store.saveTournament(tournament);
+      store.saveSession(quickSession('990005'));
+
+      await expect(
+        manager.bindSessionRoom({
+          sessionId: 'sess_quick',
+          tournamentId: tournament.id,
+          matchId: 'k7m2p9x4',
+        }),
+      ).rejects.toThrow('platform does not match');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses committing when fixture type changed after opening', async () => {
+    const { dir, store, manager } = await setup();
+    try {
+      const tournament = store.saveTournament(fixture());
+      store.saveSession(quickSession('990006'));
+      const bound = await manager.bindSessionRoom({
+        sessionId: 'sess_quick',
+        tournamentId: tournament.id,
+        matchId: 'k7m2p9x4',
+      });
+      const updated = store.getTournament(tournament.id)!;
+      updated.stages[0]!.matches[0] = {
+        type: 'lobby',
+        id: 'k7m2p9x4',
+        groupId: null,
+        refereeIds: [],
+        scheduledAt: '2026-01-02T12:00:00.000Z',
+        teamIds: [updated.teams[0]!.id],
+        roomMode: 'head_to_head',
+        result: { roomIds: [990006], activeRoomId: 990006, beatmaps: [] },
+      };
+      store.saveTournament(updated);
+
+      await expect(manager.syncMatch(bound.id)).rejects.toThrow('match type no longer matches');
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

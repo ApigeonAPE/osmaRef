@@ -35,7 +35,7 @@ export class DomainError extends Error {
   }
 }
 
-export function createSession(input: CreateSessionInput, flow: MatchFlow): MatchSession {
+export function createSession(input: CreateSessionInput, flow: MatchFlow | null): MatchSession {
   const queue = buildActionQueue(flow, input.teamOneId, input.teamTwoId);
   const session: MatchSession = {
     id: input.id,
@@ -56,7 +56,7 @@ export function createSession(input: CreateSessionInput, flow: MatchFlow): Match
     phase: queue[0]?.kind ?? 'lobby',
     bestOf: input.bestOf,
     queue,
-    flowTriggers: flow.triggers,
+    flowTriggers: flow?.triggers ?? [],
     triggerCounts: {},
     cursor: 0,
     wins: { team_one: 0, team_two: 0 },
@@ -254,6 +254,16 @@ export function amendResult(
     entryIndex === index ? result : entry,
   );
 
+  // Lobby sessions do not track team wins or review flags.
+  if (session.matchKind === 'lobby') {
+    return MatchSessionSchema.parse({
+      ...session,
+      results,
+      committedAt: null,
+      updatedAt: at,
+    });
+  }
+
   const wins = {
     team_one: Math.max(
       0,
@@ -280,7 +290,7 @@ export function amendResult(
 
   // A correction can arrive after the referee synced the original result.
   const next = { ...session, results, wins, needsReview, committedAt: null, updatedAt: at };
-  if (session.matchKind === 'lobby' || !isRoomOpen(session)) {
+  if (!isRoomOpen(session)) {
     return MatchSessionSchema.parse(next);
   }
 
@@ -350,7 +360,7 @@ export function undoLast(session: MatchSession, at: string): MatchSession {
     next.triggerCounts = triggered.counts;
   }
   if (status === 'active' && next.matchKind === 'match') return resolveOutcome(next, false);
-  if (status === 'active') next.phase = nextPhase(next);
+  if (status === 'active') next.phase = next.matchKind === 'lobby' ? 'lobby' : nextPhase(next);
   return MatchSessionSchema.parse(next);
 }
 
@@ -366,25 +376,27 @@ function applyScoreTriggers(session: MatchSession): {
   const counts = { ...session.triggerCounts };
   const granted: PendingAction[] = [];
 
-  for (const trigger of session.flowTriggers) {
-    const score =
-      trigger.subject === 'team_one' ? session.wins.team_one : session.wins.team_two;
-    if (score < trigger.threshold) continue;
+  session.flowTriggers.forEach((trigger, triggerIndex) => {
+    const triggerKey = String(triggerIndex);
+    const subjectSide = trigger.subject === 'red' ? 'team_one' : 'team_two';
+    const score = session.wins[subjectSide];
+    if (score < trigger.threshold) return;
 
     const desired = trigger.repeatEvery
       ? 1 + Math.floor((score - trigger.threshold) / trigger.repeatEvery)
       : 1;
-    const fired = counts[trigger.id] ?? 0;
-    if (desired <= fired) continue;
+    const fired = counts[triggerKey] ?? 0;
+    if (desired <= fired) return;
 
     const side =
-      trigger.grantTo === 'subject' ? trigger.subject : oppositeSide(trigger.subject);
+      trigger.grantTo === 'subject' ? subjectSide : oppositeSide(subjectSide);
+    const lastResultId = session.results.at(-1)?.id;
     for (let round = fired; round < desired; round += 1) {
       for (let index = 1; index <= trigger.count; index += 1) {
         granted.push({
-          id: `${session.id}:trigger:${trigger.id}:${round}:${index}`,
-          stepId: `trigger:${trigger.id}`,
-          grantedByResultId: session.results.at(-1)!.id,
+          id: `${session.id}:trigger:${triggerKey}:${round}:${index}`,
+          stepId: `trigger:${triggerKey}`,
+          ...(lastResultId ? { grantedByResultId: lastResultId } : {}),
           kind: trigger.action,
           side,
           index,
@@ -392,8 +404,8 @@ function applyScoreTriggers(session: MatchSession): {
         });
       }
     }
-    counts[trigger.id] = desired;
-  }
+    counts[triggerKey] = desired;
+  });
 
   if (granted.length > 0) {
     queue.splice(session.cursor, 0, ...granted);
@@ -409,19 +421,21 @@ function revokeResultTriggers(session: MatchSession, resultId: string) {
   const counts: Record<string, number> = {};
   const queue = session.queue.filter((entry, position) => {
     if (!entry.id.startsWith(`${session.id}:trigger:`)) return true;
-    const triggerId = entry.stepId.slice('trigger:'.length);
+    const triggerKey = entry.stepId.slice('trigger:'.length);
     const round = Number(entry.id.split(':').at(-2));
     if (position >= session.cursor) {
       if (entry.grantedByResultId === resultId) return false;
       if (!entry.grantedByResultId) {
-        const trigger = session.flowTriggers.find((item) => item.id === triggerId);
+        const triggerIndex = Number(triggerKey);
+        const trigger = Number.isInteger(triggerIndex) ? session.flowTriggers[triggerIndex] : undefined;
         if (trigger) {
-          const threshold = trigger.threshold + round * (trigger.repeatEvery ?? 0);
-          if (session.wins[trigger.subject] < threshold) return false;
+          const subjectSide = trigger.subject === 'red' ? 'team_one' : 'team_two';
+          const threshold = trigger.threshold + round * trigger.repeatEvery;
+          if (session.wins[subjectSide] < threshold) return false;
         }
       }
     }
-    counts[triggerId] = Math.max(counts[triggerId] ?? 0, round + 1);
+    counts[triggerKey] = Math.max(counts[triggerKey] ?? 0, round + 1);
     return true;
   });
   return { queue, counts };

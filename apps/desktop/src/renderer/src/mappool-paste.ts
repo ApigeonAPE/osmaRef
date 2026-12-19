@@ -26,13 +26,37 @@ function stripOuterQuotes(text: string): string {
   return trimmed;
 }
 
-function splitCells(line: string): string[] {
+function splitRawCells(line: string): string[] {
   const raw = line.includes('\t')
     ? line.split('\t')
     : line.includes(',')
       ? line.split(',')
       : line.trim().split(/\s{2,}/);
-  return raw.map((cell) => stripOuterQuotes(cell));
+  return raw.map((cell) => cell.trim());
+}
+
+function splitCells(line: string): string[] {
+  return splitRawCells(line).map((cell) => stripOuterQuotes(cell));
+}
+
+function stripWrappedTableQuotes(raw: string): string {
+  const trimmed = raw.replace(/\r\n?/g, '\n').trim();
+  if (trimmed.length < 2 || !trimmed.startsWith('"') || !trimmed.endsWith('"')) {
+    return trimmed;
+  }
+  const inner = trimmed.slice(1, -1);
+  if (!inner.includes('"')) return inner;
+  const nonEmptyLines = trimmed.split('\n').filter((line) => line.trim().length > 0);
+  if (nonEmptyLines.length === 0) return trimmed;
+  const firstCells = splitRawCells(nonEmptyLines[0]!);
+  const lastCells = splitRawCells(nonEmptyLines[nonEmptyLines.length - 1]!);
+  const firstCell = firstCells[0] ?? '';
+  const lastCell = lastCells[lastCells.length - 1] ?? '';
+  const firstUnclosed =
+    firstCell.startsWith('"') && !(firstCell.length >= 2 && firstCell.endsWith('"'));
+  const lastUnopened =
+    lastCell.endsWith('"') && !(lastCell.length >= 2 && lastCell.startsWith('"'));
+  return firstUnclosed && lastUnopened ? inner : trimmed;
 }
 
 function parseBeatmapIdCell(cell: string, allowSmall: boolean): number | null {
@@ -136,7 +160,7 @@ function extractCombinedCategory(cell: string): string | null {
 }
 
 export function parseMappoolTable(raw: string, platform: Platform): ParsedMappoolRow[] {
-  const cleaned = stripOuterQuotes(raw.replace(/\r\n?/g, '\n'));
+  const cleaned = stripWrappedTableQuotes(raw);
   const lines = cleaned.split('\n');
   const rows: ParsedMappoolRow[] = [];
 

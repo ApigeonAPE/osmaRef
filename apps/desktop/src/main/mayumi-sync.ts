@@ -60,10 +60,10 @@ export function mergeMatchUrls(
   return merged;
 }
 
-/** `mayumi:ABBR` is the import remote id; fall back to the tournament abbreviation. */
 export function mayumiAbbreviation(tournament: Tournament): string | null {
-  const remoteId = tournament.source?.remoteId ?? '';
-  if (remoteId.startsWith('mayumi:')) return remoteId.slice('mayumi:'.length) || null;
+  if (tournament.sync.remote?.provider === 'mayumi') {
+    return tournament.sync.remote.id || null;
+  }
   return tournament.abbreviation || null;
 }
 
@@ -96,7 +96,11 @@ export class MayumiSync {
 
     const tracked = store
       .listTournaments()
-      .filter((tournament) => tournament.source?.provider === 'mayumi' && tournament.source.tracing);
+      .filter(
+        (tournament) =>
+          tournament.sync.status === 'tracing' &&
+          tournament.sync.remote?.provider === 'mayumi',
+      );
 
     for (const entry of tracked) {
       const abbreviation = mayumiAbbreviation(entry);
@@ -104,7 +108,13 @@ export class MayumiSync {
       try {
         const snapshot = await mayumi.fetchSnapshot(abbreviation);
         const latest = store.getTournament(entry.id);
-        if (!latest || latest.source?.provider !== 'mayumi' || !latest.source.tracing) continue;
+        if (
+          !latest ||
+          latest.sync.status !== 'tracing' ||
+          latest.sync.remote?.provider !== 'mayumi'
+        ) {
+          continue;
+        }
         const merged = mergeMayumiSnapshot(latest, snapshot);
         if (!merged.changed) continue;
         const saved = store.saveTournament(merged.tournament);
@@ -126,20 +136,25 @@ export class MayumiSync {
   }
 
   /**
-   * A failed refresh turns tracing off: the remote no longer answers for this
-   * tournament, and retrying on every start would only repeat the failure. The
-   * user can switch it back on after fixing the source.
+   * A failed refresh turns tracing off while retaining the remote binding so
+   * MP link write-back keeps working and tracing can be re-enabled later.
    */
   private disableTracing(
     store: Pick<AppStore, 'getTournament' | 'saveTournament'>,
     id: string,
   ): void {
     const latest = store.getTournament(id);
-    if (!latest || latest.source?.provider !== 'mayumi' || !latest.source.tracing) return;
+    if (
+      !latest ||
+      latest.sync.status !== 'tracing' ||
+      latest.sync.remote?.provider !== 'mayumi'
+    ) {
+      return;
+    }
     try {
       const saved = store.saveTournament({
         ...latest,
-        source: { ...latest.source, tracing: false },
+        sync: { ...latest.sync, status: 'local' },
       });
       this.deps.logger?.runtime(
         'info',
@@ -163,26 +178,26 @@ export class MayumiSync {
     if (!cookie) return { status: 'not-signed-in' };
 
     const tournament = this.deps.store.getTournament(session.tournamentId);
-    if (!tournament || tournament.source?.provider !== 'mayumi') {
+    if (!tournament || tournament.sync.remote?.provider !== 'mayumi') {
       return { status: 'skipped' };
     }
     const match = findMatch(tournament, session.matchId);
-    if (!match?.source || match.source.provider !== 'mayumi') {
+    if (!match?.external || match.external.provider !== 'mayumi') {
       return { status: 'skipped' };
     }
     const abbreviation = mayumiAbbreviation(tournament);
     if (!abbreviation) return { status: 'skipped' };
 
     const local = [
-      ...match.source.matchUrls,
+      ...match.external.matchUrls,
       ...match.result.roomIds.map((id) => `https://osu.ppy.sh/community/matches/${id}`),
     ];
     if (local.length === 0) return { status: 'skipped' };
 
     const query = new URLSearchParams({
       tournament_name: abbreviation,
-      stage_name: match.source.stageName,
-      match_id: match.source.matchId,
+      stage_name: match.external.stageName,
+      match_id: match.external.matchId,
     });
 
     try {

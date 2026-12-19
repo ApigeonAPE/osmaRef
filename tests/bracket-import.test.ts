@@ -2,9 +2,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  MATCH_ID_PATTERN,
+  computeSlotLabels,
   convertBracketToTournament,
-  matchTeamIds,
+  deriveBestOf,
   parseTournament,
+  parseTournamentDocument,
   TOURNAMENT_ID_PATTERN,
 } from '@osmaref/contracts';
 
@@ -21,7 +24,7 @@ describe('osu! tournament bracket import', () => {
     name: 'PTCT 6.5',
   });
 
-  it('converts the sample bracket into a storable tournament', () => {
+  it('converts the sample bracket into a storable v10 tournament', () => {
     const parsed = parseTournament(tournament);
     if (!parsed.success) {
       throw new Error(JSON.stringify(parsed.error.issues, null, 2));
@@ -29,6 +32,7 @@ describe('osu! tournament bracket import', () => {
     expect(parsed.success).toBe(true);
     expect(notes).toEqual([]);
     expect(tournament.id).toMatch(TOURNAMENT_ID_PATTERN);
+    expect(tournament.sync).toEqual({ status: 'local' });
     expect(tournament.mode).toBe('mania');
     expect(tournament.teamSize).toBe(4);
     expect(
@@ -49,16 +53,17 @@ describe('osu! tournament bracket import', () => {
     expect(tfs?.captainUserId).toBeNull();
   });
 
-  it('keeps the generated example file loadable', () => {
+  it('keeps the generated example file loadable as a v10 document', () => {
     const stored = JSON.parse(
       readFileSync(resolve(process.cwd(), 'examples/tournament.from-bracket.json'), 'utf8'),
     ) as unknown;
-    const parsed = parseTournament(stored);
+    const parsed = parseTournamentDocument(stored);
     expect(parsed.success).toBe(true);
     if (!parsed.success) return;
+    expect(parsed.data.version).toBe(10);
     expect(parsed.data.teams).toHaveLength(5);
     expect(parsed.data.stages).toHaveLength(4);
-    expect(allMatches(parsed.data)).toHaveLength(7);
+    expect(parsed.data.stages.flatMap((stage) => stage.matches)).toHaveLength(7);
   });
 
   it('maps rounds to stages with their pools and tiebreakers', () => {
@@ -68,12 +73,11 @@ describe('osu! tournament bracket import', () => {
       '决赛',
       '总决赛',
     ]);
-    expect(tournament.stages.map((stage) => stage.bestOf)).toEqual([5, 9, 11, 13]);
-    expect(tournament.stages.map((stage) => stage.order)).toEqual([0, 1, 2, 3]);
+    expect(tournament.stages.map((stage) => deriveBestOf(stage.flow))).toEqual([5, 9, 11, 13]);
 
     const qualifiers = tournament.stages[0]!;
     expect(qualifiers.slots).toHaveLength(8);
-    expect(qualifiers.slots.map((slot) => slot.label)).toEqual([
+    expect(computeSlotLabels(qualifiers.slots)).toEqual([
       'HB1',
       'HB2',
       'LN1',
@@ -85,36 +89,50 @@ describe('osu! tournament bracket import', () => {
     ]);
 
     const semifinal = tournament.stages[1]!;
-    const tiebreaker = semifinal.slots.find((slot) => slot.label === 'TB');
+    const semiLabels = computeSlotLabels(semifinal.slots);
+    const tiebreaker = semifinal.slots[semiLabels.indexOf('TB')];
     expect(tiebreaker?.category).toBe('TB');
     expect(tiebreaker?.requiredMods).toEqual([]);
   });
 
   it('derives phase-based flows from the bracket', () => {
     const first = tournament.stages[0]!;
-    expect(first.flow.phases.map((phase) => phase.action)).toEqual(['ban', 'pick']);
-    expect(first.flow.phases[0]?.countPerTeam).toBe(1);
-    expect(first.flow.phases[1]?.countPerTeam).toBe(2);
+    expect(first.flow?.phases.map((phase) => phase.action)).toEqual(['ban', 'pick']);
+    expect(first.flow?.phases[0]?.countPerTeam).toBe(1);
+    expect(first.flow?.phases[1]?.countPerTeam).toBe(2);
     expect(tournament.platform).toBe('stable');
   });
 
-  it('nests matches under their stage with numeric teams and results', () => {
+  it('nests matches under their stage with opaque 8-char ids and results', () => {
     const matches = allMatches(tournament);
     expect(matches).toHaveLength(7);
+    for (const match of matches) {
+      expect(match.id).toMatch(MATCH_ID_PATTERN);
+    }
 
-    const matchTwo = matches.find((match) => match.id === 'match_2');
+    const matchTwo = tournament.stages[2]!.matches.find(
+      (match) => match.type === 'match' && match.teamRedId === 3 && match.teamBlueId === 1,
+    );
     expect(matchTwo?.type).toBe('match');
-    expect(tournament.stages[2]!.matches).toContain(matchTwo);
     if (matchTwo?.type !== 'match') throw new Error('expected a two-team match');
     expect(matchTwo.teamRedId).toBe(3);
     expect(matchTwo.teamBlueId).toBe(1);
     expect(matchTwo.scheduledAt).toBe('2026-10-25T13:00:00.000Z');
-    expect(matchTwo.result).toEqual({ scoreRed: 5, scoreBlue: 6, roomIds: [], activeRoomId: null, beatmaps: [] });
+    expect(matchTwo.result).toEqual({
+      scoreRed: 5,
+      scoreBlue: 6,
+      roomIds: [],
+      activeRoomId: null,
+      beatmaps: [],
+    });
     expect(matchTwo.roomMode).toBe('team_versus');
-    expect(matchTwo.notes).toContain('score 5-6');
-
-    const firstMatch = matches.find((match) => match.id === 'match_1');
-    expect(tournament.stages[1]!.matches).toContain(firstMatch);
+    expect(tournament.stages[1]!.matches).toHaveLength(2);
+    expect(
+      tournament.stages[1]!.matches.map((m) => (m.type === 'match' ? [m.teamRedId, m.teamBlueId] : [])),
+    ).toEqual([
+      [0, 3],
+      [1, 2],
+    ]);
   });
 });
 
@@ -163,7 +181,7 @@ describe('bracket conversion edge cases', () => {
     const { tournament, notes } = convertBracketToTournament(baseDocument(), {
       name: 'Edge Cup',
     });
-    expect(tournament.stages[0]?.bestOf).toBe(9);
+    expect(deriveBestOf(tournament.stages[0]!.flow)).toBe(9);
     expect(notes.join('\n')).toMatch(/best-of 8/);
     expect(parseTournament(tournament).success).toBe(true);
   });
@@ -212,7 +230,7 @@ describe('bracket conversion edge cases', () => {
     expect(notes.join('\n')).toMatch(/assigned to "Late"/);
   });
 
-  it('translates osu! mod codes into required mods and freestyle', () => {
+  it('translates osu! mod codes into required mods and stable freemod', () => {
     const document = baseDocument();
     document.Rounds[0]!.Beatmaps = [
       { ID: 1, Mods: 'HD' },
@@ -223,8 +241,9 @@ describe('bracket conversion edge cases', () => {
     const slots = tournament.stages[0]!.slots;
     expect(slots[0]?.requiredMods).toEqual(['HD']);
     expect(slots[1]?.freemod).toBe(true);
-    expect(slots[1]?.freestyle).toBe(false);
-    expect(slots[2]?.label).toBe('TB');
+    expect(slots[1]?.freestyle).toBeUndefined();
+    expect(slots[1]?.allowedMods).toBeUndefined();
+    expect(computeSlotLabels(slots)[2]).toBe('TB');
     expect(parseTournament(tournament).success).toBe(true);
   });
 
@@ -235,7 +254,7 @@ describe('bracket conversion edge cases', () => {
       { ID: 2, Mods: 'TB' },
     ];
     const { tournament, notes } = convertBracketToTournament(document);
-    expect(tournament.stages[0]?.slots.map((slot) => slot.label)).toEqual(['TB1', 'TB2']);
+    expect(computeSlotLabels(tournament.stages[0]!.slots)).toEqual(['TB1', 'TB2']);
     expect(notes.join('\n')).not.toMatch(/duplicate slot label/);
     expect(parseTournament(tournament).success).toBe(true);
   });
@@ -247,7 +266,7 @@ describe('bracket conversion edge cases', () => {
       { ID: 2, Mods: '2' },
     ];
     const { tournament, notes } = convertBracketToTournament(document);
-    expect(tournament.stages[0]?.slots.map((slot) => slot.label)).toEqual(['4K', 'NM']);
+    expect(computeSlotLabels(tournament.stages[0]!.slots)).toEqual(['4K', 'NM']);
     expect(notes.join('\n')).toMatch(/normalised/);
     expect(parseTournament(tournament).success).toBe(true);
   });
@@ -262,7 +281,7 @@ describe('bracket conversion edge cases', () => {
     ];
     const { tournament, notes } = convertBracketToTournament(document);
     const slots = tournament.stages[0]!.slots;
-    expect(slots.map((slot) => slot.label)).toEqual(['4K1', '4K2', '7K', 'TB']);
+    expect(computeSlotLabels(slots)).toEqual(['4K1', '4K2', '7K', 'TB']);
     expect(slots.map((slot) => slot.category)).toEqual(['4K', '4K', '7K', 'TB']);
     expect(notes.join('\n')).not.toMatch(/normalised/);
     expect(parseTournament(tournament).success).toBe(true);
@@ -339,8 +358,14 @@ describe('bracket files produced by the osu! client', () => {
     expect(matches[0].teamRedId).toBe(0);
     expect(matches[0].teamBlueId).toBe(1);
     expect(matches[0].scheduledAt).toBe('2026-10-25T07:00:00.000Z');
-    expect(matches[0].result).toEqual({ scoreRed: 5, scoreBlue: 0, roomIds: [], activeRoomId: null, beatmaps: [] });
-    expect(tournament.stages[0]?.slots.map((slot) => slot.label)).toEqual(['NM', 'TB']);
+    expect(matches[0].result).toEqual({
+      scoreRed: 5,
+      scoreBlue: 0,
+      roomIds: [],
+      activeRoomId: null,
+      beatmaps: [],
+    });
+    expect(computeSlotLabels(tournament.stages[0]!.slots)).toEqual(['NM', 'TB']);
     expect(notes.join('\n')).toMatch(/1 bracket match\(es\) have undecided teams/);
   });
 
@@ -349,5 +374,18 @@ describe('bracket files produced by the osu! client', () => {
     delete (source as { PlayersPerTeam?: number }).PlayersPerTeam;
     const { tournament } = convertBracketToTournament(source);
     expect(tournament.teamSize).toBe(4);
+  });
+
+  it('treats whitespace-only Seed as null and falls back from non-positive OnlineID', () => {
+    const source = document();
+    (source.Teams[0] as unknown as { Seed?: string }).Seed = '   ';
+    (source.Rounds[0]!.Beatmaps as unknown as Record<string, unknown>[])[0] = {
+      ID: 777001,
+      Mods: 'NM',
+      BeatmapInfo: { OnlineID: 0 },
+    };
+    const { tournament } = convertBracketToTournament(source);
+    expect(tournament.teams[0]!.seed).toBeNull();
+    expect(tournament.stages[0]!.slots[0]!.beatmapId).toBe(777001);
   });
 });

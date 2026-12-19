@@ -1,9 +1,49 @@
-import type { HubTeam, MatchType, TransportKind } from '@osmaref/contracts';
+import type { HubTeam, MatchType } from '@osmaref/contracts';
 
 const MAX_ROOM_SLOTS = 16;
 
-const BANCHO_SLOT_LINE =
-  /^Slot (\d+)\s+(Ready|Not Ready)\s+https?:\/\/osu\.ppy\.sh\/u\/(\d+)\s+([^[]+?)(?:\s+\[([^\]]*)\][^[]*)?\s*$/i;
+const BANCHO_SLOT_PREFIX =
+  /^Slot (\d+)\s+(Ready|Not Ready|No Map)\s+https?:\/\/osu\.ppy\.sh\/u\/(\d+)\s+(.+)$/i;
+const BANCHO_SLOT_TRAILING_DETAILS = /^(.+)\s+\[([^\]]*)\]([^[]*)$/;
+
+const BANCHO_SLOT_MODS = new Set([
+  'nofail',
+  'easy',
+  'touchdevice',
+  'hidden',
+  'hardrock',
+  'suddendeath',
+  'doubletime',
+  'relax',
+  'halftime',
+  'nightcore',
+  'flashlight',
+  'autoplay',
+  'spunout',
+  'relax2',
+  'autopilot',
+  'perfect',
+  'key1',
+  'key2',
+  'key3',
+  'key4',
+  'key5',
+  'key6',
+  'key7',
+  'key8',
+  'key9',
+  'keymod',
+  'keycoop',
+  'fadein',
+  'random',
+  'cinema',
+  'target',
+  'scorev2',
+  'mirror',
+  'novideo',
+  'freemod',
+  'none',
+]);
 
 export interface SlotCheckMember {
   userId: number;
@@ -17,12 +57,20 @@ export interface SlotCheckPlayer {
   team: HubTeam | null;
 }
 
+export interface ParsedBanchoSlotLine {
+  userId: number;
+  username: string;
+  slot: number;
+  team: HubTeam | null;
+  mods: string[];
+  ready: boolean;
+}
+
 export interface SlotCheckContext {
   matchKind: 'lobby' | 'match';
   isQuickRoom: boolean;
   teamSize: number;
   matchType: MatchType;
-  transport?: TransportKind;
   redMembers: readonly SlotCheckMember[];
   blueMembers: readonly SlotCheckMember[];
 }
@@ -81,12 +129,11 @@ export function formatExpectedSlots(expectedSlots: readonly number[]): string {
 
 /**
  * Resolves which match side a room player belongs to.
- * Matches by `userId` when positive; otherwise falls back to exact `===` username matching
- * (converting spaces in configured member usernames to `_` for IRC rooms).
+ * Matches by `userId` when positive; otherwise falls back to exact `===` username matching.
  */
 export function resolveMemberSide(
   player: Pick<SlotCheckPlayer, 'userId' | 'username'>,
-  context: Pick<SlotCheckContext, 'redMembers' | 'blueMembers' | 'transport'>,
+  context: Pick<SlotCheckContext, 'redMembers' | 'blueMembers'>,
 ): HubTeam | null {
   if (player.userId > 0) {
     if (context.redMembers.some((member) => member.userId === player.userId)) return 'red';
@@ -95,20 +142,10 @@ export function resolveMemberSide(
   }
   const username = player.username;
   if (!username) return null;
-  const formatMemberName = (name: string): string =>
-    context.transport === 'irc' ? name.replace(/ /g, '_') : name;
-  if (
-    context.redMembers.some(
-      (member) => member.username !== '' && formatMemberName(member.username) === username,
-    )
-  ) {
+  if (context.redMembers.some((member) => member.username !== '' && member.username === username)) {
     return 'red';
   }
-  if (
-    context.blueMembers.some(
-      (member) => member.username !== '' && formatMemberName(member.username) === username,
-    )
-  ) {
+  if (context.blueMembers.some((member) => member.username !== '' && member.username === username)) {
     return 'blue';
   }
   return null;
@@ -156,21 +193,57 @@ export function checkPlayerSlot(
   return { kind: 'ok' };
 }
 
-/** Parses one BanchoBot `!mp settings` slot line into a `SlotCheckPlayer`, or null otherwise. */
-export function parseBanchoSlotLine(text: string): SlotCheckPlayer | null {
-  const match = BANCHO_SLOT_LINE.exec(text.trim());
-  if (!match) return null;
-  const details = (match[5] ?? '')
+function isBanchoSlotDetails(inner: string): boolean {
+  const parts = inner
     .split('/')
     .map((part) => part.trim())
     .filter(Boolean);
-  const teamPart = details.find((part) => /^team\s+(red|blue)$/i.test(part));
-  const team: HubTeam | null = teamPart ? (/blue$/i.test(teamPart) ? 'blue' : 'red') : null;
+  if (parts.length === 0) return false;
+  return parts.every((part) => {
+    if (/^host$/i.test(part) || /^team\s+(red|blue)$/i.test(part)) return true;
+    const mods = part
+      .split(',')
+      .map((mod) => mod.trim().toLowerCase())
+      .filter(Boolean);
+    return mods.length > 0 && mods.every((mod) => BANCHO_SLOT_MODS.has(mod));
+  });
+}
+
+/** Parses one BanchoBot `!mp settings` slot line into a structured roster entry, or null otherwise. */
+export function parseBanchoSlotLine(text: string): ParsedBanchoSlotLine | null {
+  const match = BANCHO_SLOT_PREFIX.exec(text.trim());
+  if (!match) return null;
+  const rest = match[4]!.trim();
+  const trailing = BANCHO_SLOT_TRAILING_DETAILS.exec(rest);
+
+  let username = rest;
+  let team: HubTeam | null = null;
+  let mods: string[] = [];
+
+  if (trailing && isBanchoSlotDetails(trailing[2]!)) {
+    username = trailing[1]!.trim();
+    const details = trailing[2]!
+      .split('/')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const teamPart = details.find((part) => /^team\s+(red|blue)$/i.test(part));
+    team = teamPart ? (/blue$/i.test(teamPart) ? 'blue' : 'red') : null;
+    mods = details
+      .filter((part) => !/^host$/i.test(part) && part !== teamPart)
+      .join(',')
+      .split(',')
+      .map((mod) => mod.trim())
+      .filter(Boolean);
+  }
+
   return {
     userId: Number(match[3]),
-    username: match[4]!.trim(),
+    username,
+    // Bancho reports slots as 1-based; the room snapshot uses array indexes.
     slot: Number(match[1]) - 1,
     team,
+    mods,
+    ready: match[2]!.toLowerCase() === 'ready',
   };
 }
 
