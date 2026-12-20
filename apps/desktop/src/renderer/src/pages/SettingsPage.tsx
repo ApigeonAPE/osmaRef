@@ -16,6 +16,7 @@ import osmaRefLicense from '@assets/LICENSE?raw';
 import { ModBadge } from '../components/ModBadge';
 import { ModSelector } from '../components/ModSelector';
 import { useToast } from '../toast';
+import { useUpdate } from '../update';
 import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
 import { resolveLanguage, translate, useI18n } from '../i18n';
@@ -38,6 +39,14 @@ export function SettingsPage() {
   const model = useModel();
   const { t } = useI18n();
   const toast = useToast();
+  const {
+    state: updateState,
+    openDialog: openUpdateDialog,
+    check: checkForUpdate,
+    download: downloadUpdate,
+    cancelDownload,
+    install: installUpdate,
+  } = useUpdate();
   const { settings: savedSettings, save: saveSettings } = useSettings();
   const [settings, setSettings] = useState<Settings>(savedSettings);
   const [version, setVersion] = useState('');
@@ -46,47 +55,22 @@ export function SettingsPage() {
   const [mplinkHelpOpen, setMplinkHelpOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [licenseTab, setLicenseTab] = useState<'harmony' | 'osmaref'>('osmaref');
-  const [updateSupported, setUpdateSupported] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloaded, setDownloaded] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [update, setUpdate] = useState<{
-    version: string;
-    size: number;
-    notes: string | null;
-  } | null>(null);
+
+  const update = updateState.update;
+  const updateSupported = updateState.supported;
+  const checking = updateState.status === 'checking';
+  const downloading = updateState.status === 'downloading';
+  const downloaded = updateState.status === 'downloaded';
+  const progress = updateState.progress;
+  const updateTotal = progress?.total || update?.size || 0;
 
   useEffect(() => {
     void (async () => {
       setVersion(await window.osmaRef.app.getVersion());
-      setUpdateSupported(await window.osmaRef.app.isUpdateSupported());
       await model.refreshAll();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(
-    () =>
-      window.osmaRef.app.onEvent((event) => {
-        if (event.type === 'update_available') {
-          setUpdate({ version: event.version, size: event.size, notes: event.notes });
-          setDownloaded(false);
-          setProgress(null);
-        } else if (event.type === 'update_progress') {
-          setDownloading(true);
-          setProgress(event.percent);
-        } else if (event.type === 'update_downloaded') {
-          setDownloading(false);
-          setDownloaded(true);
-          setProgress(100);
-        } else if (event.type === 'update_error') {
-          // The message itself is surfaced by ToastProvider.
-          setDownloading(false);
-        }
-      }),
-    [toast],
-  );
 
   const patch = (key: keyof Settings, value: unknown) => {
     setSettings((previous) => ({ ...previous, [key]: value }));
@@ -201,34 +185,16 @@ export function SettingsPage() {
   };
 
   const checkUpdate = async () => {
-    setChecking(true);
     try {
-      const result = await window.osmaRef.app.checkUpdate();
+      const result = await checkForUpdate();
       if (result.status === 'none') {
         toast.info(t('osmaRef is up to date'));
-      } else if (result.status === 'available') {
-        setUpdate(result);
-        setDownloaded(false);
-        setProgress(null);
-      } else {
+      } else if (result.status === 'unsupported') {
         toast.info(t('This build does not support updates'));
       }
     } catch {
       // The updater reports failures through `update_error`, which ToastProvider
       // already shows; a second toast here would repeat the same message.
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const downloadUpdate = async () => {
-    setDownloading(true);
-    setProgress(0);
-    try {
-      await window.osmaRef.app.downloadUpdate();
-    } catch {
-      // See `checkUpdate`: the failure arrives as `update_error`.
-      setDownloading(false);
     }
   };
 
@@ -614,32 +580,57 @@ export function SettingsPage() {
         </p>
         {update ? (
           <div className="update-status">
-            <p className="about-version">
-              {`v${update.version}`}
-              {update.size ? ` · ${formatBytes(update.size)}` : ''}
-            </p>
+            <div className="update-offer">
+              <span className="update-offer-version">{`v${update.version}`}</span>
+              {updateTotal > 0 ? (
+                <span className="update-offer-size">
+                  {downloading && progress && progress.total > 0
+                    ? `${formatBytes(progress.transferred)} / ${formatBytes(progress.total)}`
+                    : formatBytes(updateTotal)}
+                </span>
+              ) : null}
+            </div>
             {downloading ? (
               <div className="update-progress">
-                <span>{`${Math.round(progress ?? 0)}%`}</span>
+                <span>{`${Math.round(progress?.percent ?? 0)}%`}</span>
                 <div className="update-progress-track">
                   <div
                     className="update-progress-fill"
-                    style={{ width: `${progress ?? 0}%` }}
+                    style={{ width: `${progress?.percent ?? 0}%` }}
                   />
                 </div>
+                <button
+                  type="button"
+                  className="ghost small danger"
+                  onClick={() => void cancelDownload()}
+                >
+                  {t('Stop')}
+                </button>
               </div>
             ) : downloaded ? (
               <button
                 type="button"
                 className="primary small"
-                onClick={() => void window.osmaRef.app.installUpdate()}
+                onClick={() => void installUpdate()}
               >
                 {t('Restart to install')}
               </button>
             ) : (
-              <button type="button" className="primary small" onClick={() => void downloadUpdate()}>
-                {t('Download')}
-              </button>
+              <div className="row-actions">
+                {update.notes ? (
+                  <button type="button" className="ghost small" onClick={openUpdateDialog}>
+                    {t('Details')}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="primary small"
+                  disabled={checking}
+                  onClick={() => void downloadUpdate()}
+                >
+                  {t('Download')}
+                </button>
+              </div>
             )}
           </div>
         ) : null}
@@ -648,6 +639,7 @@ export function SettingsPage() {
             <select
               className="update-channel"
               value={settings.updateChannel}
+              disabled={checking || downloading}
               onChange={(event) => void changeUpdateChannel(event.target.value as UpdateChannel)}
             >
               <option value="release">{t('Release')}</option>
@@ -658,7 +650,7 @@ export function SettingsPage() {
             <button
               type="button"
               className="ghost"
-              disabled={checking}
+              disabled={checking || downloading}
               onClick={() => void checkUpdate()}
             >
               {checking ? t('Checking…') : t('Check for updates')}

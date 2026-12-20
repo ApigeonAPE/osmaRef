@@ -1,15 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app } from 'electron';
-import { autoUpdater, type UpdateInfo } from 'electron-updater';
-import type { DesktopEvent, UpdateCheckResult } from '@osmaref/contracts';
+import { app, shell } from 'electron';
+import { autoUpdater, CancellationToken, type UpdateInfo } from 'electron-updater';
+import type {
+  AvailableUpdate,
+  DesktopEvent,
+  UpdateCheckResult,
+  UpdateMode,
+  UpdateProgress,
+  UpdateState,
+} from '@osmaref/contracts';
 import type { AppLogger } from './logger';
 import type { SettingsStore } from './settings';
 
 /**
- * The NSIS installer ships `resources/app-update.yml`, while the portable zip
- * does not. Its absence is the only reliable way to tell the two builds apart
- * at runtime, and it doubles as the updater feed itself.
+ * Only the Windows NSIS installer ships `resources/app-update.yml`. Builds
+ * without it (portable zip, macOS dmg, plain dev) still check for updates
+ * against the GitHub release feed and open the latest release page on download.
  *
  * `npm run dev:install` makes a development build behave like the installed
  * NSIS app: the updater reads `dev-app-update.yml` and the running version is
@@ -18,9 +25,10 @@ import type { SettingsStore } from './settings';
 const isWindows = process.platform === 'win32';
 export const devInstall = isWindows && !app.isPackaged && process.env.OSMAREF_DEV_INSTALL === '1';
 
-// The published update feed currently ships Windows installers only.
-export const updatesSupported =
+export const autoUpdateSupported =
   isWindows && ((app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))) || devInstall);
+
+export const updatesSupported = true;
 
 const NO_RELEASE_ERROR_CODES = new Set([
   'ERR_UPDATER_NO_PUBLISHED_VERSIONS',
@@ -83,8 +91,12 @@ interface FeedSource {
   repo: string;
 }
 
+const DEFAULT_FEED_SOURCE: FeedSource = { owner: 'ApigeonAPE', repo: 'osmaRef' };
 const RELEASE_CACHE_TTL = 10 * 60 * 1000;
-let releasesCache: { expiresAt: number; releases: AtomRelease[] } | null = null;
+
+function latestReleaseUrl(source: FeedSource): string {
+  return `https://github.com/${source.owner}/${source.repo}/releases/latest`;
+}
 
 /**
  * The updater feed is a GitHub release directory, so the owner and repo are
@@ -92,6 +104,7 @@ let releasesCache: { expiresAt: number; releases: AtomRelease[] } | null = null;
  * the repository moves instead of hardcoding it here.
  */
 function readFeedSource(): FeedSource | null {
+  if (!devInstall && !process.resourcesPath) return null;
   const configPath = devInstall
     ? join(app.getAppPath(), 'dev-app-update.yml')
     : join(process.resourcesPath, 'app-update.yml');
@@ -148,7 +161,6 @@ async function fetchAtomReleases(
   source: FeedSource,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AtomRelease[]> {
-  if (releasesCache && releasesCache.expiresAt > Date.now()) return releasesCache.releases;
   const response = await fetchWithTimeout(
     `https://github.com/${source.owner}/${source.repo}/releases.atom`,
     { headers: { 'user-agent': 'osmaRef-updater' } },
@@ -166,7 +178,6 @@ async function fetchAtomReleases(
     releases.push({ tag, notes: notes ? notes.slice(0, 4000) : null });
   }
   if (releases.length === 0) throw new Error('GitHub returned an empty release feed');
-  releasesCache = { expiresAt: Date.now() + RELEASE_CACHE_TTL, releases };
   return releases;
 }
 
@@ -211,9 +222,27 @@ async function channelFileAt(
   return null;
 }
 
+export interface UpdateManagerOptions {
+  supported?: boolean;
+  mode?: UpdateMode;
+  feedSource?: FeedSource | null;
+  currentVersion?: string;
+  openExternal?: (url: string) => Promise<void>;
+}
+
 export class UpdateManager {
+  private readonly supported: boolean;
+  private readonly mode: UpdateMode;
+  private readonly feedSourceOverride?: FeedSource | null;
+  private readonly versionOverride?: string;
+  private readonly openExternal: (url: string) => Promise<void>;
+  private releasesCache: { key: string; expiresAt: number; releases: AtomRelease[] } | null = null;
   private busy = false;
   private suppressAnnounce = false;
+  private state: UpdateState;
+  private downloadTask: Promise<void> | null = null;
+  private downloadToken: CancellationToken | null = null;
+  private pendingDownloadCleanup: Promise<void> | null = null;
   /** De-duplicates an error that arrives both as an event and as a rejection. */
   private lastError: { message: string; at: number } | null = null;
   /**
@@ -228,60 +257,129 @@ export class UpdateManager {
     private readonly settings: SettingsStore,
     private readonly emit: (event: DesktopEvent) => void,
     private readonly fetchImpl: typeof fetch = fetch,
+    options: UpdateManagerOptions = {},
   ) {
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
-    if (devInstall) {
-      autoUpdater.forceDevUpdateConfig = true;
-      // Electron's app.getVersion() cannot be overridden, but the updater keeps
-      // its own copy of the running version. Lowering it makes the published
-      // release look newer than this build.
-      (autoUpdater as { currentVersion: RunningSemVer }).currentVersion = new SemVerCtor('0.0.0');
-      this.logger.runtime('info', 'update', 'dev install mode: current version is 0.0.0');
-    }
-    autoUpdater.logger = {
-      info: (message?: unknown) => this.logger.runtime('info', 'update', String(message ?? '')),
-      warn: (message?: unknown) => this.logger.runtime('warn', 'update', String(message ?? '')),
-      error: (message?: unknown) => this.logger.runtime('error', 'update', String(message ?? '')),
-      debug: (message?: unknown) =>
-        this.logger.diagnostic('debug', 'update', String(message ?? '')),
+    this.supported = options.supported ?? updatesSupported;
+    this.mode = options.mode ?? (autoUpdateSupported ? 'auto' : 'manual');
+    this.feedSourceOverride = options.feedSource;
+    this.versionOverride = options.currentVersion;
+    this.openExternal = options.openExternal ?? ((url) => shell.openExternal(url));
+    this.state = {
+      supported: this.supported,
+      mode: this.mode,
+      status: 'idle',
+      update: null,
+      progress: null,
     };
 
-    autoUpdater.on('update-available', (info) => {
-      this.logger.runtime('info', 'update', `update ${info.version} is available`);
-      // check() announces the selected release itself.
-      if (this.suppressAnnounce) return;
-      this.announce(info, null);
-    });
-    autoUpdater.on('download-progress', (progress) => {
-      this.emit({
-        type: 'update_progress',
-        percent: Math.min(100, Math.max(0, progress.percent)),
-        transferred: progress.transferred,
-        total: progress.total,
-        bytesPerSecond: progress.bytesPerSecond,
-      });
-    });
-    autoUpdater.on('update-downloaded', () => {
-      this.logger.runtime('info', 'update', 'update downloaded');
-      this.emit({ type: 'update_downloaded' });
-    });
-    autoUpdater.on('error', (error) => {
-      if (isNoReleaseError(error)) {
-        this.logger.runtime('info', 'update', 'no release to compare against');
-        return;
+    if (this.mode === 'auto') {
+      autoUpdater.autoDownload = false;
+      autoUpdater.autoInstallOnAppQuit = false;
+      if (devInstall) {
+        autoUpdater.forceDevUpdateConfig = true;
+        // Electron's app.getVersion() cannot be overridden, but the updater keeps
+        // its own copy of the running version. Lowering it makes the published
+        // release look newer than this build.
+        (autoUpdater as { currentVersion: RunningSemVer }).currentVersion = new SemVerCtor('0.0.0');
+        this.logger.runtime('info', 'update', 'dev install mode: current version is 0.0.0');
       }
-      const raw = error instanceof Error ? error.message : String(error);
-      const message = friendlyUpdateError(error);
-      this.logger.runtime('error', 'update', raw);
-      this.emitError(message);
-    });
+      autoUpdater.logger = {
+        info: (message?: unknown) => this.logger.runtime('info', 'update', String(message ?? '')),
+        warn: (message?: unknown) => this.logger.runtime('warn', 'update', String(message ?? '')),
+        error: (message?: unknown) => this.logger.runtime('error', 'update', String(message ?? '')),
+        debug: (message?: unknown) =>
+          this.logger.diagnostic('debug', 'update', String(message ?? '')),
+      };
 
-    this.applyChannel(this.settings.get().updateChannel);
+      autoUpdater.on('update-available', (info) => {
+        this.logger.runtime('info', 'update', `update ${info.version} is available`);
+        // check() announces the selected release itself.
+        if (this.suppressAnnounce) return;
+        this.announce(info, null);
+      });
+      autoUpdater.on('download-progress', (progress) => {
+        if (!this.downloadToken || this.downloadToken.cancelled) return;
+        const normalized: UpdateProgress = {
+          percent: Math.min(100, Math.max(0, progress.percent)),
+          transferred: progress.transferred,
+          total: progress.total,
+          bytesPerSecond: progress.bytesPerSecond,
+        };
+        const wasDownloading = this.state.status === 'downloading';
+        this.state = {
+          ...this.state,
+          status: 'downloading',
+          progress: normalized,
+        };
+        if (!wasDownloading) {
+          this.emit({ type: 'update_state', state: this.getState() });
+        }
+        this.emit({
+          type: 'update_progress',
+          ...normalized,
+        });
+      });
+      autoUpdater.on('update-downloaded', () => {
+        if (this.state.status !== 'downloading' || !this.downloadToken || this.downloadToken.cancelled) {
+          return;
+        }
+        this.downloadToken = null;
+        this.logger.runtime('info', 'update', 'update downloaded');
+        const finalTotal = this.state.progress?.total || this.state.update?.size || 0;
+        const finalProgress: UpdateProgress | null =
+          finalTotal > 0
+            ? { percent: 100, transferred: finalTotal, total: finalTotal, bytesPerSecond: 0 }
+            : this.state.progress
+              ? { ...this.state.progress, percent: 100, bytesPerSecond: 0 }
+              : null;
+        this.setState({
+          ...this.state,
+          status: 'downloaded',
+          progress: finalProgress,
+        });
+        this.emit({ type: 'update_downloaded' });
+      });
+      autoUpdater.on('error', (error) => {
+        if (isNoReleaseError(error)) {
+          this.logger.runtime('info', 'update', 'no release to compare against');
+          return;
+        }
+        const raw = error instanceof Error ? error.message : String(error);
+        const message = friendlyUpdateError(error);
+        this.logger.runtime('error', 'update', raw);
+        if (this.state.status === 'downloading') {
+          this.setState({
+            ...this.state,
+            status: this.state.update ? 'available' : 'idle',
+            progress: null,
+          });
+        }
+        this.emitError(message);
+      });
+
+      this.applyChannel(this.settings.get().updateChannel);
+    }
+  }
+
+  private currentAppVersion(): string {
+    return this.versionOverride ?? app.getVersion();
   }
 
   isSupported(): boolean {
-    return updatesSupported;
+    return this.supported;
+  }
+
+  getState(): UpdateState {
+    return {
+      ...this.state,
+      update: this.state.update ? { ...this.state.update } : null,
+      progress: this.state.progress ? { ...this.state.progress } : null,
+    };
+  }
+
+  private setState(next: UpdateState): void {
+    this.state = next;
+    this.emit({ type: 'update_state', state: this.getState() });
   }
 
   /**
@@ -298,18 +396,61 @@ export class UpdateManager {
     this.emit({ type: 'update_error', message });
   }
 
+  private resolveFeedSource(): FeedSource | null {
+    if (this.feedSourceOverride !== undefined) return this.feedSourceOverride;
+    return readFeedSource() ?? (this.mode === 'manual' ? DEFAULT_FEED_SOURCE : null);
+  }
+
+  private async fetchAtomReleases(source: FeedSource): Promise<AtomRelease[]> {
+    const key = `${source.owner}/${source.repo}`;
+    if (
+      this.releasesCache &&
+      this.releasesCache.key === key &&
+      this.releasesCache.expiresAt > Date.now()
+    ) {
+      return this.releasesCache.releases;
+    }
+    const releases = await fetchAtomReleases(source, this.fetchImpl);
+    this.releasesCache = { key, expiresAt: Date.now() + RELEASE_CACHE_TTL, releases };
+    return releases;
+  }
+
   private applyChannel(channel: UpdaterChannel): void {
     autoUpdater.channel = channel === 'preview' ? 'preview' : 'latest';
     autoUpdater.allowPrerelease = channel === 'preview';
   }
 
-  private announce(info: UpdateInfo, notes: string | null): void {
+  private announceAvailable(
+    available: AvailableUpdate,
+    preserveDownloaded = false,
+  ): AvailableUpdate {
+    this.setState({
+      supported: this.supported,
+      mode: this.mode,
+      status: preserveDownloaded ? 'downloaded' : 'available',
+      update: available,
+      progress: preserveDownloaded ? this.state.progress : null,
+    });
     this.emit({
       type: 'update_available',
-      version: info.version,
-      size: info.files?.[0]?.size ?? 0,
-      notes: notes ?? releaseNotes(info),
+      ...available,
     });
+    return available;
+  }
+
+  private announce(
+    info: UpdateInfo,
+    notes: string | null,
+    preserveDownloaded = false,
+  ): AvailableUpdate {
+    return this.announceAvailable(
+      {
+        version: info.version,
+        size: info.files?.[0]?.size ?? 0,
+        notes: notes ?? releaseNotes(info),
+      },
+      preserveDownloaded,
+    );
   }
 
   private async runCheck(): Promise<UpdateInfo | null> {
@@ -333,14 +474,34 @@ export class UpdateManager {
    * checksums, differential patches and the installer handoff stay inside
    * electron-updater; only candidate selection happens here.
    */
+  private async selectManual(channel: UpdaterChannel): Promise<AvailableUpdate | null> {
+    const source = this.resolveFeedSource();
+    if (!source) return null;
+    const current = versionOf(this.currentAppVersion());
+    for (const { release, version } of byVersionDescending(
+      await this.fetchAtomReleases(source),
+    )) {
+      if (current && version.compare(current) <= 0) break;
+      const channelFile = await channelFileAt(source, release.tag, channel, this.fetchImpl);
+      if (!channelFile) continue;
+      this.logger.runtime('info', 'update', `update ${version.version} is available`);
+      return {
+        version: version.version,
+        size: 0,
+        notes: release.notes,
+      };
+    }
+    return null;
+  }
+
   private async select(
     channel: UpdaterChannel,
   ): Promise<{ info: UpdateInfo; notes: string | null } | null> {
-    const source = readFeedSource();
+    const source = this.resolveFeedSource();
     if (source) {
       try {
         for (const { release } of byVersionDescending(
-          await fetchAtomReleases(source, this.fetchImpl),
+          await this.fetchAtomReleases(source),
         )) {
           const channelFile = await channelFileAt(source, release.tag, channel, this.fetchImpl);
           if (!channelFile) continue;
@@ -364,22 +525,65 @@ export class UpdateManager {
   }
 
   async check(): Promise<UpdateCheckResult> {
-    if (!updatesSupported) return { status: 'unsupported' };
+    if (!this.supported) return { status: 'unsupported' };
     if (this.busy) throw new Error('an update check is already running');
+    if (this.state.status === 'downloading') {
+      throw new Error('an update download is already running');
+    }
+    const previous = this.getState();
     this.busy = true;
     this.suppressAnnounce = true;
+    this.setState({ ...previous, status: 'checking' });
     try {
-      const selected = await this.select(this.settings.get().updateChannel);
-      if (!selected) return { status: 'none', version: app.getVersion() };
-      this.announce(selected.info, selected.notes);
+      const channel = this.settings.get().updateChannel;
+      if (this.mode === 'manual') {
+        const available = await this.selectManual(channel);
+        if (!available) {
+          this.setState({
+            supported: this.supported,
+            mode: this.mode,
+            status: 'idle',
+            update: null,
+            progress: null,
+          });
+          return { status: 'none', version: this.currentAppVersion() };
+        }
+        this.announceAvailable(available);
+        return {
+          status: 'available',
+          ...available,
+        };
+      }
+      const selected = await this.select(channel);
+      if (!selected) {
+        this.setState({
+          supported: this.supported,
+          mode: this.mode,
+          status: 'idle',
+          update: null,
+          progress: null,
+        });
+        return { status: 'none', version: this.currentAppVersion() };
+      }
+      const keepDownloaded =
+        previous.status === 'downloaded' && previous.update?.version === selected.info.version;
+      const available = this.announce(selected.info, selected.notes, keepDownloaded);
       return {
         status: 'available',
-        version: selected.info.version,
-        size: selected.info.files?.[0]?.size ?? 0,
-        notes: selected.notes ?? releaseNotes(selected.info),
+        ...available,
       };
     } catch (error) {
-      if (isNoReleaseError(error)) return { status: 'none', version: app.getVersion() };
+      if (isNoReleaseError(error)) {
+        this.setState({
+          supported: this.supported,
+          mode: this.mode,
+          status: 'idle',
+          update: null,
+          progress: null,
+        });
+        return { status: 'none', version: this.currentAppVersion() };
+      }
+      this.setState(previous);
       this.emitError(friendlyUpdateError(error));
       throw error;
     } finally {
@@ -389,18 +593,101 @@ export class UpdateManager {
   }
 
   async download(): Promise<void> {
-    if (!updatesSupported) throw new Error('this build cannot download updates');
-    try {
-      await autoUpdater.downloadUpdate();
-    } catch (error) {
-      // The event may already have reported it; emitError drops the duplicate.
-      this.emitError(friendlyUpdateError(error));
-      throw error;
+    if (!this.supported) throw new Error('this build cannot download updates');
+    if (this.mode === 'manual') {
+      const source = this.resolveFeedSource() ?? DEFAULT_FEED_SOURCE;
+      try {
+        await this.openExternal(latestReleaseUrl(source));
+      } catch (error) {
+        this.emitError(friendlyUpdateError(error));
+        throw error;
+      }
+      return;
     }
+    if (this.downloadTask) return this.downloadTask;
+    if (this.state.status === 'downloaded') return;
+    if (this.state.status !== 'available' || !this.state.update) {
+      throw new Error('no update available to download');
+    }
+    const token = new CancellationToken();
+    this.downloadToken = token;
+    this.setState({
+      ...this.state,
+      status: 'downloading',
+      progress: {
+        percent: 0,
+        transferred: 0,
+        total: this.state.update.size,
+        bytesPerSecond: 0,
+      },
+    });
+    let task: Promise<void> | null = null;
+    const run = async (): Promise<void> => {
+      try {
+        const cleanup = this.pendingDownloadCleanup;
+        if (cleanup) await cleanup;
+        if (token.cancelled) return;
+        await autoUpdater.downloadUpdate(token);
+      } catch (error) {
+        if (token.cancelled) {
+          if (this.downloadToken === token && this.state.status === 'downloading') {
+            this.setState({
+              ...this.state,
+              status: this.state.update ? 'available' : 'idle',
+              progress: null,
+            });
+          }
+          return;
+        }
+        if (this.downloadToken === token && this.state.status === 'downloading') {
+          this.setState({
+            ...this.state,
+            status: this.state.update ? 'available' : 'idle',
+            progress: null,
+          });
+        }
+        // The event may already have reported it; emitError drops the duplicate.
+        this.emitError(friendlyUpdateError(error));
+        throw error;
+      } finally {
+        if (this.downloadToken === token) this.downloadToken = null;
+        if (task && this.downloadTask === task) this.downloadTask = null;
+        token.dispose();
+      }
+    };
+    task = run();
+    this.downloadTask = task;
+    return task;
+  }
+
+  cancelDownload(): void {
+    if (this.state.status !== 'downloading' && !this.downloadToken) return;
+    const token = this.downloadToken;
+    const task = this.downloadTask;
+    this.downloadToken = null;
+    this.downloadTask = null;
+    if (task) {
+      const cleanup = task.catch(() => undefined);
+      this.pendingDownloadCleanup = cleanup;
+      void cleanup.finally(() => {
+        if (this.pendingDownloadCleanup === cleanup) this.pendingDownloadCleanup = null;
+      });
+    }
+    if (token && !token.cancelled) {
+      token.cancel();
+    }
+    this.setState({
+      ...this.state,
+      status: this.state.update ? 'available' : 'idle',
+      progress: null,
+    });
+    this.logger.runtime('info', 'update', 'update download cancelled');
   }
 
   install(): void {
-    if (!updatesSupported) throw new Error('this build cannot install updates');
+    if (!this.supported || this.mode !== 'auto') {
+      throw new Error('this build cannot install updates');
+    }
     autoUpdater.quitAndInstall();
   }
 }

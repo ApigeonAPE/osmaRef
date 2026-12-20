@@ -4,6 +4,7 @@ import { I18nProvider, useI18n } from './i18n';
 import { SettingsProvider } from './settings';
 import { ThemeProvider } from './theme';
 import { ToastProvider } from './toast';
+import { UpdateProvider, useUpdate } from './update';
 import { UpdateDialog } from './UpdateDialog';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
@@ -29,10 +30,12 @@ export function App() {
       <ThemeProvider>
         <I18nProvider>
           <ToastProvider>
-            <ModelProvider>
-              <Shell />
-            </ModelProvider>
-            <UpdateDialog />
+            <UpdateProvider>
+              <ModelProvider>
+                <Shell />
+              </ModelProvider>
+              <UpdateDialog />
+            </UpdateProvider>
           </ToastProvider>
         </I18nProvider>
       </ThemeProvider>
@@ -70,6 +73,8 @@ function Shell() {
             <StatusRow kind="chat" label="Chat (osu!web)" />
           </div>
 
+          <SidebarUpdate />
+
           <SidebarUser onOpen={() => setPage('login')} />
         </aside>
       ) : null}
@@ -96,6 +101,40 @@ function Shell() {
         {page === 'settings' ? <SettingsPage /> : null}
       </main>
     </div>
+  );
+}
+
+function SidebarUpdate() {
+  const { state, openDialog } = useUpdate();
+  const { t } = useI18n();
+
+  if (!state.update || (state.status !== 'downloading' && state.status !== 'downloaded')) {
+    return null;
+  }
+
+  const percent = state.progress?.percent ?? 0;
+  const ready = state.status === 'downloaded';
+
+  return (
+    <button
+      type="button"
+      className={`sidebar-update${ready ? ' ready' : ''}`}
+      onClick={openDialog}
+    >
+      <span className="sidebar-update-head">
+        <span className="sidebar-update-title">
+          {ready ? `v${state.update.version}` : t('Downloading update')}
+        </span>
+        <span className="sidebar-update-meta">
+          {ready ? t('Restart to install') : `${Math.round(percent)}%`}
+        </span>
+      </span>
+      {ready ? null : (
+        <span className="update-progress-track">
+          <span className="update-progress-fill" style={{ width: `${percent}%` }} />
+        </span>
+      )}
+    </button>
   );
 }
 

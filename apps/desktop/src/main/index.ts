@@ -234,7 +234,7 @@ async function bootstrap(): Promise<void> {
   // Tracked Mayumi tournaments refresh in the background; nothing waits for it.
   void mayumiSync.traceOnStartup();
 
-  if (updatesSupported) {
+  if (updatesSupported && !smokeTest) {
     setTimeout(() => {
       void updates.check().catch((error: unknown) => {
         logger.runtime(

@@ -164,6 +164,45 @@ export const MpCommandResultSchema = z.object({
 });
 export type MpCommandResult = z.infer<typeof MpCommandResultSchema>;
 
+export const UpdateChannelSchema = z.enum(['release', 'preview']);
+export type UpdateChannel = z.infer<typeof UpdateChannelSchema>;
+
+export const AvailableUpdateSchema = z.object({
+  version: z.string().min(1),
+  size: z.number().nonnegative().default(0),
+  notes: z.string().nullable().default(null),
+});
+export type AvailableUpdate = z.infer<typeof AvailableUpdateSchema>;
+
+export const UpdateProgressSchema = z.object({
+  percent: z.number().min(0).max(100),
+  transferred: z.number().nonnegative(),
+  total: z.number().nonnegative(),
+  bytesPerSecond: z.number().nonnegative(),
+});
+export type UpdateProgress = z.infer<typeof UpdateProgressSchema>;
+
+export const UpdateStatusSchema = z.enum([
+  'idle',
+  'checking',
+  'available',
+  'downloading',
+  'downloaded',
+]);
+export type UpdateStatus = z.infer<typeof UpdateStatusSchema>;
+
+export const UpdateModeSchema = z.enum(['auto', 'manual']);
+export type UpdateMode = z.infer<typeof UpdateModeSchema>;
+
+export const UpdateStateSchema = z.object({
+  supported: z.boolean(),
+  mode: UpdateModeSchema.default('auto'),
+  status: UpdateStatusSchema,
+  update: AvailableUpdateSchema.nullable().default(null),
+  progress: UpdateProgressSchema.nullable().default(null),
+});
+export type UpdateState = z.infer<typeof UpdateStateSchema>;
+
 export const DesktopEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('app_state'), state: AppStateSchema }),
   z.object({ type: z.literal('chat_message'), message: ChatMessageSchema }),
@@ -195,6 +234,7 @@ export const DesktopEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('update_downloaded') }),
   z.object({ type: z.literal('update_error'), message: z.string().min(1) }),
+  z.object({ type: z.literal('update_state'), state: UpdateStateSchema }),
   z.object({ type: z.literal('tournaments_changed') }),
   /** A tracked remote tournament was rewritten from its source. */
   z.object({
@@ -276,9 +316,6 @@ export interface BeatmapLookupResult {
   beatmaps: BeatmapInfo[];
   failed: BeatmapLookupFailure[];
 }
-
-export const UpdateChannelSchema = z.enum(['release', 'preview']);
-export type UpdateChannel = z.infer<typeof UpdateChannelSchema>;
 
 export type UpdateCheckResult =
   | { status: 'unsupported' }
@@ -606,10 +643,12 @@ export interface DesktopApi {
     exportAllLogs(): Promise<string | null>;
     /** Reports a renderer failure; the main process logs it under `renderer`. */
     clientLog(input: ClientLogInput): Promise<void>;
-    /** Returns `unsupported` for the portable zip build, which has no updater feed. */
+    /** Whether update checks are enabled for this build. */
     isUpdateSupported(): Promise<boolean>;
+    getUpdateState(): Promise<UpdateState>;
     checkUpdate(): Promise<UpdateCheckResult>;
     downloadUpdate(): Promise<void>;
+    cancelUpdateDownload(): Promise<void>;
     installUpdate(): Promise<void>;
     onEvent(listener: (event: DesktopEvent) => void): () => void;
   };
@@ -757,7 +796,9 @@ export const IPC = {
   appClientLog: 'app:client-log',
   appUpdateCheck: 'app:update-check',
   appUpdateSupported: 'app:update-supported',
+  appUpdateState: 'app:update-state',
   appUpdateDownload: 'app:update-download',
+  appUpdateCancel: 'app:update-cancel',
   appUpdateInstall: 'app:update-install',
 
   tournamentsList: 'tournaments:list',

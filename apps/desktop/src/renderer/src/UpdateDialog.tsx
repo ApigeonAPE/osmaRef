@@ -1,11 +1,7 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { useI18n } from './i18n';
+import { useUpdate } from './update';
 import { Modal, formatBytes } from './ui';
-
-interface AvailableUpdate {
-  version: string;
-  notes: string | null;
-}
 
 /**
  * Global prompt shown the moment the updater reports a new version. The toast
@@ -14,55 +10,17 @@ interface AvailableUpdate {
  */
 export function UpdateDialog() {
   const { t } = useI18n();
-  const [update, setUpdate] = useState<AvailableUpdate | null>(null);
-  const [open, setOpen] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloaded, setDownloaded] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [transferred, setTransferred] = useState(0);
-  const [total, setTotal] = useState(0);
+  const { state, dialogOpen, closeDialog, download, cancelDownload, install } = useUpdate();
+  const update = state.update;
 
-  useEffect(
-    () =>
-      window.osmaRef.app.onEvent((event) => {
-        if (event.type === 'update_available') {
-          setUpdate({ version: event.version, notes: event.notes });
-          setDownloading(false);
-          setDownloaded(false);
-          setProgress(0);
-          setTransferred(0);
-          setTotal(0);
-          setOpen(true);
-        } else if (event.type === 'update_progress') {
-          setDownloading(true);
-          setProgress(event.percent);
-          setTransferred(event.transferred);
-          setTotal(event.total);
-        } else if (event.type === 'update_downloaded') {
-          setDownloading(false);
-          setDownloaded(true);
-          setProgress(100);
-        } else if (event.type === 'update_error') {
-          // The message itself is surfaced by ToastProvider.
-          setDownloading(false);
-        }
-      }),
-    [],
-  );
+  if (!update || !dialogOpen) return null;
 
-  const startDownload = async () => {
-    setDownloading(true);
-    setProgress(0);
-    try {
-      await window.osmaRef.app.downloadUpdate();
-    } catch {
-      setDownloading(false);
-    }
-  };
-
-  if (!update || !open) return null;
-
-  const close = () => setOpen(false);
+  const checking = state.status === 'checking';
+  const downloading = state.status === 'downloading';
+  const downloaded = state.status === 'downloaded';
+  const progress = state.progress?.percent ?? 0;
+  const transferred = state.progress?.transferred ?? 0;
+  const total = state.progress?.total || update.size;
 
   // GitHub's atom feed delivers release notes as rendered HTML, so long as it
   // has any markup it is shown as rich text; Markdown notes stay plain.
@@ -75,29 +33,40 @@ export function UpdateDialog() {
     if (/^https?:\/\//i.test(anchor.href)) void window.osmaRef.app.openExternal(anchor.href);
   };
 
+  const handleDownload = async () => {
+    const ok = await download();
+    if (ok && state.mode === 'manual') closeDialog();
+  };
+
   return (
     <Modal
       title={t(downloaded ? 'Update ready to install' : 'Update available')}
-      onClose={close}
+      onClose={closeDialog}
       footer={
         downloaded ? (
-          <button
-            type="button"
-            className="primary"
-            onClick={() => void window.osmaRef.app.installUpdate()}
-          >
-            {t('Restart to install')}
-          </button>
+          <>
+            <button type="button" className="ghost" onClick={closeDialog}>
+              {t('Later')}
+            </button>
+            <button type="button" className="primary" onClick={() => void install()}>
+              {t('Restart to install')}
+            </button>
+          </>
         ) : downloading ? (
-          <button type="button" className="ghost" onClick={close}>
+          <button type="button" className="ghost" onClick={closeDialog}>
             {t('Later')}
           </button>
         ) : (
           <>
-            <button type="button" className="ghost" onClick={close}>
+            <button type="button" className="ghost" onClick={closeDialog}>
               {t('Later')}
             </button>
-            <button type="button" className="primary" onClick={() => void startDownload()}>
+            <button
+              type="button"
+              className="primary"
+              disabled={checking}
+              onClick={() => void handleDownload()}
+            >
               {t('Download')}
             </button>
           </>
@@ -118,6 +87,13 @@ export function UpdateDialog() {
           <div className="update-progress-track">
             <div className="update-progress-fill" style={{ width: `${progress}%` }} />
           </div>
+          <button
+            type="button"
+            className="ghost small danger"
+            onClick={() => void cancelDownload()}
+          >
+            {t('Stop')}
+          </button>
         </div>
       ) : null}
       {update.notes ? (

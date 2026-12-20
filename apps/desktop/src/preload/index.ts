@@ -79,6 +79,7 @@ import {
   type Settings,
   type Tournament,
   type UpdateCheckResult,
+  type UpdateState,
   type WinByRule,
 } from '@osmaref/contracts';
 
@@ -119,8 +120,10 @@ const api: DesktopApi = {
     exportAllLogs: () => invoke<string | null>(IPC.appExportAllLogs),
     clientLog: (input) => invoke<void>(IPC.appClientLog, input),
     isUpdateSupported: () => invoke<boolean>(IPC.appUpdateSupported),
+    getUpdateState: () => invoke<UpdateState>(IPC.appUpdateState),
     checkUpdate: () => invoke<UpdateCheckResult>(IPC.appUpdateCheck),
     downloadUpdate: () => invoke<void>(IPC.appUpdateDownload),
+    cancelUpdateDownload: () => invoke<void>(IPC.appUpdateCancel),
     installUpdate: () => invoke<void>(IPC.appUpdateInstall),
     onEvent: (listener) => {
       const handler = (_event: unknown, payload: DesktopEvent) => listener(payload);

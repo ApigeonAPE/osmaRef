@@ -100,6 +100,65 @@
   background: var(--danger-solid);
 }
 
+.sidebar-update {
+  --button-bg: var(--surface-raised);
+  --button-bg-hover: var(--surface-control);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  text-align: left;
+}
+
+.sidebar-update.ready {
+  --button-bg: var(--accent-soft);
+  --button-bg-hover: var(--accent-soft-hover);
+  border-color: var(--border-accent);
+  color: var(--accent-text);
+}
+
+.sidebar-update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font-size: 12px;
+}
+
+.sidebar-update-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.sidebar-update.ready .sidebar-update-title {
+  color: var(--accent-text);
+}
+
+.sidebar-update-meta {
+  flex: none;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.sidebar-update.ready .sidebar-update-meta {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.sidebar-update .update-progress-track {
+  flex: none;
+  width: 100%;
+}
+
 .sidebar-user {
   --button-bg: transparent;
   --button-bg-hover: var(--neutral-soft);

@@ -190,8 +190,15 @@
   min-width: 140px;
 }
 
+.update-progress > span,
+.update-progress > button {
+  flex: none;
+}
+
 .update-progress-track {
+  display: block;
   flex: 1 1 auto;
+  min-width: 96px;
   height: 4px;
   border-radius: 999px;
   background: var(--surface-control-hover);
@@ -199,6 +206,7 @@
 }
 
 .update-progress-fill {
+  display: block;
   height: 100%;
   border-radius: 999px;
   background: var(--accent-solid);

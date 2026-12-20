@@ -140,8 +140,10 @@ export function registerIpc(ctx: IpcContext): void {
     ctx.logger.runtime(parsed.level, 'renderer', parsed.message, parsed.details ?? undefined);
   });
   handle(IPC.appUpdateSupported, () => ctx.updates.isSupported());
+  handle(IPC.appUpdateState, () => ctx.updates.getState());
   handle(IPC.appUpdateCheck, () => ctx.updates.check());
   handle(IPC.appUpdateDownload, () => ctx.updates.download());
+  handle(IPC.appUpdateCancel, () => ctx.updates.cancelDownload());
   handle(IPC.appUpdateInstall, () => ctx.updates.install());
 
   handle(IPC.winbyList, () => ctx.winby.list());
