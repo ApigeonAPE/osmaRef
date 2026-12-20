@@ -11,6 +11,16 @@ export interface OsuUserSummary {
   username: string;
 }
 
+export interface OsuCurrentUser extends OsuUserSummary {
+  avatarUrl: string | null;
+}
+
+function normalizeAvatarUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return /^https:\/\//i.test(trimmed) ? trimmed : null;
+}
+
 export interface OsuScorePage {
   scores: unknown[];
   complete: boolean;
@@ -82,11 +92,12 @@ export class OsuApiClient {
     this.options = options;
   }
 
-  async me(): Promise<OsuUserSummary> {
+  async me(): Promise<OsuCurrentUser> {
     const payload = await this.request<Record<string, unknown>>('/me');
     return {
       userId: Number(payload.id),
       username: String(payload.username ?? payload.id ?? 'unknown'),
+      avatarUrl: normalizeAvatarUrl(payload.avatar_url),
     };
   }
 

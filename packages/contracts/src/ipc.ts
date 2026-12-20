@@ -45,7 +45,11 @@ export type RoomSummary = z.infer<typeof RoomSummarySchema>;
 
 export const AppStateSchema = z.object({
   user: z
-    .object({ userId: z.number().int().positive(), username: z.string().min(1) })
+    .object({
+      userId: z.number().int().positive(),
+      username: z.string().min(1),
+      avatarUrl: z.string().nullable().default(null),
+    })
     .nullable()
     .default(null),
   server: z.object({
@@ -265,6 +269,7 @@ export interface ServerStatus {
   authenticated: boolean;
   username: string | null;
   userId: number | null;
+  avatarUrl: string | null;
   expiresAt: string | null;
 }
 

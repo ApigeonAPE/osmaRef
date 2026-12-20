@@ -45,6 +45,7 @@ import {
   type MpCommandResult,
   type PlayerScore,
   type RoomSnapshot,
+  type ServerStatus,
   type SessionEvent,
   type SessionEventCategory,
   type SessionEventType,
@@ -266,7 +267,7 @@ export class ConnectionManager {
   private readonly discardedSessions = new Set<string>();
 
   private activeSessionId: string | null = null;
-  private serverUser: { userId: number; username: string } | null = null;
+  private serverUser: { userId: number; username: string; avatarUrl: string | null } | null = null;
   private autoConnectAttempted = false;
   private readonly scoreRuns = new Map<string, ScoreRun>();
   /** Per-session scores reported by Bancho for the current map. */
@@ -334,11 +335,15 @@ export class ConnectionManager {
     this.emitState();
   }
 
-  async refreshServerStatus(): Promise<void> {
-    const status = await this.server.status();
+  async refreshServerStatus(preloaded?: ServerStatus): Promise<void> {
+    const status = preloaded ?? (await this.server.status());
     this.serverUser =
       status.authenticated && status.userId && status.username
-        ? { userId: status.userId, username: status.username }
+        ? {
+            userId: status.userId,
+            username: status.username,
+            avatarUrl: status.avatarUrl ?? null,
+          }
         : null;
     this.emitState();
   }
@@ -612,7 +617,13 @@ export class ConnectionManager {
       throw new Error('sign in to the companion server before connecting to the Referee Hub');
     }
     this.serverUser =
-      status.userId && status.username ? { userId: status.userId, username: status.username } : null;
+      status.userId && status.username
+        ? {
+            userId: status.userId,
+            username: status.username,
+            avatarUrl: status.avatarUrl ?? null,
+          }
+        : null;
 
     const hub = new RefereeHubTransport({
       baseUrl: this.settings.get().hubBaseUrl,
@@ -3626,7 +3637,10 @@ export class ConnectionManager {
         );
       }
     }
-    if (this.serverUser) users.set(this.serverUser.userId, this.serverUser);
+    const selfSummary = this.serverUser
+      ? { userId: this.serverUser.userId, username: this.serverUser.username }
+      : null;
+    if (selfSummary) users.set(selfSummary.userId, selfSummary);
     for (const user of this.resolvedUsers.values()) users.set(user.userId, user);
     for (const player of snapshot?.players ?? []) {
       const username = player.username ?? this.userNameCache.get(player.userId);
@@ -3636,7 +3650,7 @@ export class ConnectionManager {
     return {
       room: snapshot,
       users: [...users.values()],
-      self: this.serverUser,
+      self: selfSummary,
       defaultRulesetId: tournament ? resolveTournamentRuleset(tournament.mode, pool?.slots ?? []) : 0,
       defaultBeatmapId: pool?.slots[0]?.beatmapId ?? null,
       defaultMatchType:

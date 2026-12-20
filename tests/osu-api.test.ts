@@ -39,6 +39,32 @@ describe('osu! API client beatmap metadata', () => {
     });
   });
 });
+it('extracts versioned avatar_url from /me and drops non-https paths', async () => {
+  const responses = [
+    { id: 42, username: 'referee', avatar_url: 'https://a.ppy.sh/42?1734650000.jpeg' },
+    { id: 43, username: 'guest', avatar_url: '/images/layout/avatar-guest@2x.png' },
+  ];
+  const client = new OsuApiClient({
+    getAccessToken: async () => 'token',
+    fetchImpl: (async () =>
+      new Response(JSON.stringify(responses.shift()), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch,
+  });
+
+  await expect(client.me()).resolves.toEqual({
+    userId: 42,
+    username: 'referee',
+    avatarUrl: 'https://a.ppy.sh/42?1734650000.jpeg',
+  });
+  await expect(client.me()).resolves.toEqual({
+    userId: 43,
+    username: 'guest',
+    avatarUrl: null,
+  });
+});
+
 it('looks up a user by username', async () => {
   let requested = '';
   const client = new OsuApiClient({

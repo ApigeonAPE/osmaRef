@@ -142,11 +142,12 @@ function SidebarUser({ onOpen }: { onOpen: () => void }) {
   const model = useModel();
   const { t } = useI18n();
   const user = model.state?.user ?? null;
+  const avatarSrc = user ? (user.avatarUrl || `https://a.ppy.sh/${user.userId}`) : null;
   const [avatarFailed, setAvatarFailed] = useState(false);
 
   useEffect(() => {
     setAvatarFailed(false);
-  }, [user?.userId]);
+  }, [avatarSrc]);
 
   return (
     <button
@@ -157,12 +158,13 @@ function SidebarUser({ onOpen }: { onOpen: () => void }) {
     >
       {user ? (
         <>
-          {avatarFailed ? (
+          {avatarFailed || !avatarSrc ? (
             <span className="sidebar-avatar sidebar-avatar-fallback" aria-hidden="true" />
           ) : (
             <img
+              key={avatarSrc}
               className="sidebar-avatar"
-              src={`https://a.ppy.sh/${user.userId}`}
+              src={avatarSrc}
               alt=""
               onError={() => setAvatarFailed(true)}
             />

@@ -77,6 +77,13 @@ export function registerIpc(ctx: IpcContext): void {
     }
   };
 
+  const scheduleProfileRefresh = (force = false): void => {
+    void ctx.server
+      .refreshProfile({ force })
+      .then((changed) => (changed ? ctx.connections.refreshServerStatus() : undefined))
+      .catch(() => undefined);
+  };
+
   // Wire transport events to the renderer.
   ctx.connections.setEmitter(emit);
   ctx.logger.setEmitter(emit);
@@ -360,7 +367,8 @@ export function registerIpc(ctx: IpcContext): void {
 
   handle(IPC.authLogin, async () => {
     const status = await ctx.server.login();
-    await ctx.connections.refreshServerStatus();
+    await ctx.connections.refreshServerStatus(status);
+    if (status.authenticated) scheduleProfileRefresh(true);
     // Referee Hub connection is disabled while the client cannot request
     // multiplayer.write_manage; restore this block to re-enable it.
     // if (status.authenticated) {
@@ -380,12 +388,13 @@ export function registerIpc(ctx: IpcContext): void {
     } catch (error) {
       console.warn('[osmaRef] Referee Hub disconnect on logout failed:', error);
     }
-    await ctx.connections.refreshServerStatus();
+    await ctx.connections.refreshServerStatus(status);
     return status;
   });
   handle(IPC.authStatus, async () => {
     const status = await ctx.server.status();
-    await ctx.connections.refreshServerStatus();
+    await ctx.connections.refreshServerStatus(status);
+    if (status.authenticated) scheduleProfileRefresh(false);
     return status;
   });
 
