@@ -5,6 +5,7 @@ import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
 import { useI18n } from '../i18n';
 import { errorText } from '../errors';
+import { Icon } from '../components/Icon';
 import { Section, Field } from '../ui';
 
 /**
@@ -200,7 +201,7 @@ export function LoginPage() {
                   onError={() => setAvatarFailed(true)}
                 />
               ) : (
-                <span className="login-avatar-fallback" aria-hidden="true" />
+                <Icon name="person" size="lg" filled className="login-avatar-fallback" />
               )}
             </div>
             {user ? <span className="login-username">{user.username}</span> : null}

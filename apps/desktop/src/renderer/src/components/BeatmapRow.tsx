@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { BeatmapInfo, BeatmapLookupFailure } from '@osmaref/contracts';
 import { useI18n } from '../i18n';
+import { Icon } from './Icon';
 import { ModStack } from './ModBadge';
 
 export interface BeatmapRowAction {
@@ -167,7 +168,11 @@ export function BeatmapRow({
           className={`pool-overlay overlay-${overlay.kind}${teamClassFor(overlay.teamId)}`}
           aria-hidden="true"
         >
-          {overlay.kind !== 'pick' ? <span className="pool-overlay-icon" /> : null}
+          {overlay.kind === 'ban' ? (
+            <Icon name="block" size="xl" className="pool-overlay-icon" />
+          ) : overlay.kind === 'protect' ? (
+            <Icon name="shield" size="xl" className="pool-overlay-icon" />
+          ) : null}
         </span>
       ) : null}
     </div>

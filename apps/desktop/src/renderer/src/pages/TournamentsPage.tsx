@@ -39,6 +39,7 @@ import { parseMappoolTable } from '../mappool-paste';
 import { parseTeamsTable, applyParsedTeams } from '../team-paste';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
+import { Icon } from '../components/Icon';
 
 const RULESET_LABELS = ['osu!', 'osu!taiko', 'osu!catch', 'osu!mania'];
 const CONVERT_RULESETS: { id: RulesetId; label: string }[] = [
@@ -777,9 +778,12 @@ export function TournamentsPage() {
                         type="button"
                         className="mayumi-refresh"
                         title={t('Refresh')}
+                        aria-label={t('Refresh')}
                         disabled={mayumiBusy}
                         onClick={() => void loadMayumi()}
-                      />
+                      >
+                        <Icon name="refresh" size="sm" />
+                      </button>
                     </div>
                   </div>
                   {mayumiError ? <p className="muted small">{mayumiError}</p> : null}
@@ -799,9 +803,12 @@ export function TournamentsPage() {
                           type="button"
                           className="mayumi-download"
                           title={t('Download')}
+                          aria-label={t('Download')}
                           disabled={mayumiDownloading !== null}
                           onClick={() => void downloadMayumi(entry.abbreviation)}
-                        />
+                        >
+                          <Icon name="cloud_download" size="sm" />
+                        </button>
                       </div>
                     ))}
                     {mayumiList && visibleMayumi.length === 0 && !mayumiError ? (
@@ -832,8 +839,11 @@ export function TournamentsPage() {
                           type="button"
                           className="mayumi-delete"
                           title={t('Delete tournament')}
+                          aria-label={t('Delete tournament')}
                           onClick={() => void removeTournamentEntry(entry)}
-                        />
+                        >
+                          <Icon name="delete" size="sm" />
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -2899,7 +2909,9 @@ function MatchesEditor({
                       `https://osu.ppy.sh/community/matches/${match.result.activeRoomId}`,
                     )
                   }
-                />
+                >
+                  <Icon name="link" size="sm" />
+                </button>
                 <button
                   type="button"
                   className="ghost small danger"

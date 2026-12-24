@@ -6,6 +6,7 @@ import { ThemeProvider } from './theme';
 import { ToastProvider } from './toast';
 import { UpdateProvider, useUpdate } from './update';
 import { UpdateDialog } from './UpdateDialog';
+import { Icon } from './components/Icon';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { CreateRoomPage } from './pages/CreateRoomPage';
@@ -159,7 +160,9 @@ function SidebarUser({ onOpen }: { onOpen: () => void }) {
       {user ? (
         <>
           {avatarFailed || !avatarSrc ? (
-            <span className="sidebar-avatar sidebar-avatar-fallback" aria-hidden="true" />
+            <span className="sidebar-avatar sidebar-avatar-fallback" aria-hidden="true">
+              <Icon name="person" size="sm" filled />
+            </span>
           ) : (
             <img
               key={avatarSrc}

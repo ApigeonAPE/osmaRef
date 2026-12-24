@@ -96,11 +96,7 @@
 }
 
 .login-avatar-fallback {
-  width: 26px;
-  height: 26px;
-  background-color: var(--text-muted);
-  -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_contacts_filled.svg') center / contain no-repeat;
-  mask: url('@assets/HarmonyOS_Icons/ic_public_contacts_filled.svg') center / contain no-repeat;
+  color: var(--text-muted);
 }
 
 /* --- collapsed advanced settings ---------------------------------------- */

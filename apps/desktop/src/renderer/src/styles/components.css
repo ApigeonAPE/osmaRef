@@ -433,3 +433,56 @@
 .section-with-invite .card-head h2 {
   white-space: nowrap;
 }
+
+.material-symbols-rounded.icon {
+  --icon-fill: 0;
+  --icon-wght: 400;
+  --icon-grad: 0;
+  --icon-opsz: 20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 1;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+  font-style: normal;
+  font-variation-settings:
+    'FILL' var(--icon-fill),
+    'wght' var(--icon-wght),
+    'GRAD' var(--icon-grad),
+    'opsz' var(--icon-opsz);
+}
+
+.material-symbols-rounded.icon-sm {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  font-size: var(--icon-sm);
+  --icon-opsz: 20;
+}
+
+.material-symbols-rounded.icon-md {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  font-size: var(--icon-md);
+  --icon-opsz: 20;
+}
+
+.material-symbols-rounded.icon-lg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  font-size: var(--icon-lg);
+  --icon-opsz: 24;
+}
+
+.material-symbols-rounded.icon-xl {
+  width: var(--icon-xl);
+  height: var(--icon-xl);
+  font-size: var(--icon-xl);
+  --icon-opsz: 40;
+}
+
+.material-symbols-rounded.icon-filled {
+  --icon-fill: 1;
+}

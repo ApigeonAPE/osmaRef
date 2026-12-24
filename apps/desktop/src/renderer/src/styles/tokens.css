@@ -74,5 +74,10 @@
   --control-h-sm: 28px;
   --control-h-lg: 36px;
 
+  --icon-sm: 18px;
+  --icon-md: 20px;
+  --icon-lg: 28px;
+  --icon-xl: 40px;
+
   font-family: 'HarmonyOS Sans SC', 'Segoe UI', system-ui, -apple-system, sans-serif;
 }

@@ -149,12 +149,3 @@
   display: inline-grid;
   place-items: center;
 }
-
-.chat-send-icon {
-  display: block;
-  width: 18px;
-  height: 18px;
-  background-color: currentColor;
-  -webkit-mask: url('@assets/HarmonyOS_Icons/ic_public_email_send.svg') center / contain no-repeat;
-  mask: url('@assets/HarmonyOS_Icons/ic_public_email_send.svg') center / contain no-repeat;
-}

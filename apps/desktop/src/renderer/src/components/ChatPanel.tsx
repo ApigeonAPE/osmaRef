@@ -9,6 +9,7 @@ import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { useSettings } from '../settings';
 import { errorText } from '../errors';
+import { Icon } from './Icon';
 import { formatTime } from '../ui';
 
 export function ChatPanel({
@@ -281,7 +282,7 @@ export function ChatPanel({
           aria-label={t('Send')}
           title={t('Send')}
         >
-          <span className="chat-send-icon" aria-hidden="true" />
+          <Icon name="send" size="md" />
         </button>
       </form>
     </section>

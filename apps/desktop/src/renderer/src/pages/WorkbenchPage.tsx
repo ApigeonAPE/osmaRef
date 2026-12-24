@@ -38,6 +38,7 @@ import { JoinRoomDialog } from '../components/JoinRoomDialog';
 import { ModStack } from '../components/ModBadge';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
+import { Icon } from '../components/Icon';
 import { IdInput } from '../components/IdInput';
 import { SkipScoreDialog } from '../components/SkipScoreDialog';
 import { MatchResultDialog } from '../components/MatchResultDialog';
@@ -1575,7 +1576,7 @@ export function WorkbenchPage({
                                   if (entry.item) void removePlaylistBeatmap(entry.item);
                                 }}
                               >
-                                <span className="playlist-remove-icon" aria-hidden="true" />
+                                <Icon name="delete" size="sm" />
                               </button>
                             ) : null}
                           </span>
