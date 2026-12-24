@@ -16,6 +16,8 @@ afterPack: scripts/after-pack.js
 extraResources:
   - from: ../../assets/HarmonyOS_Sans_SC/LICENSE.txt
     to: licenses/HarmonyOS_Sans_LICENSE.txt
+  - from: ../../assets/LICENSE-MDI
+    to: licenses/Material_Symbols_LICENSE.txt
   - from: ../../LICENSE
     to: licenses/osmaRef_LICENSE.txt
 win:

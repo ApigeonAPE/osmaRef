@@ -12,6 +12,7 @@ import {
   type WinByRule,
 } from '@osmaref/contracts';
 import harmonyLicenseRaw from '@assets/HarmonyOS_Sans_SC/LICENSE.txt?raw';
+import mdiLicenseRaw from '@assets/LICENSE-MDI?raw';
 import osmaRefLicense from '@assets/LICENSE?raw';
 import { ModBadge } from '../components/ModBadge';
 import { ModSelector } from '../components/ModSelector';
@@ -24,6 +25,7 @@ import { errorText } from '../errors';
 import { Field, Modal, Section, formatBytes } from '../ui';
 
 const harmonyLicense = (harmonyLicenseRaw.split('\u0000')[0] ?? '').trim();
+const mdiLicense = mdiLicenseRaw.trim();
 
 const ACCENT_LABELS: Record<AccentSetting, string> = {
   pink: 'Pink',
@@ -54,7 +56,7 @@ export function SettingsPage() {
   const [freemodOpen, setFreemodOpen] = useState(false);
   const [mplinkHelpOpen, setMplinkHelpOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
-  const [licenseTab, setLicenseTab] = useState<'harmony' | 'osmaref'>('osmaref');
+  const [licenseTab, setLicenseTab] = useState<'osmaref' | 'harmony' | 'mdi'>('osmaref');
 
   const update = updateState.update;
   const updateSupported = updateState.supported;
@@ -726,9 +728,20 @@ export function SettingsPage() {
             >
               HarmonyOS Sans SC
             </button>
+            <button
+              type="button"
+              className={`ghost small${licenseTab === 'mdi' ? ' active' : ''}`}
+              onClick={() => setLicenseTab('mdi')}
+            >
+              Material Symbols
+            </button>
           </div>
           <pre className="license-text">
-            {licenseTab === 'harmony' ? harmonyLicense : osmaRefLicense}
+            {licenseTab === 'harmony'
+              ? harmonyLicense
+              : licenseTab === 'mdi'
+                ? mdiLicense
+                : osmaRefLicense}
           </pre>
         </Modal>
       ) : null}
