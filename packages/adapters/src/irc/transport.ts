@@ -175,11 +175,7 @@ export class IrcMatchTransport implements MatchTransport {
       client.join(channelForRoom(roomId));
       this.emit({ type: 'room_joined', snapshot: this.snapshot(roomId) });
       setTimeout(() => {
-        try {
-          this.requestRoomSettings(roomId);
-        } catch {
-          // disconnected again
-        }
+        void this.requestRoomSettings(roomId).catch(() => undefined);
       }, 800);
     }
     this.emit({ type: 'connection', status: 'connected', detail: this.options.username });
@@ -222,35 +218,55 @@ export class IrcMatchTransport implements MatchTransport {
   async createRoom(request: CreateRoomRequest): Promise<RoomSnapshot> {
     const client = this.requireClient();
     this.botLines.length = 0;
+    let pendingEntry: {
+      resolve: (roomId: string) => void;
+      reject: (error: Error) => void;
+    } | null = null;
+    let timer: NodeJS.Timeout | null = null;
     const created = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         const detail = this.botLines.length
           ? ` BanchoBot said: ${this.botLines.slice(-3).join(' | ')}`
           : '';
         reject(new Error(`Bancho did not confirm room creation.${detail}`));
       }, 25_000);
-      this.pendingCreated.push({
+      pendingEntry = {
         resolve: (roomId) => {
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
           resolve(roomId);
         },
         reject: (error) => {
-          clearTimeout(timer);
+          if (timer) clearTimeout(timer);
           reject(error);
         },
-      });
+      };
+      this.pendingCreated.push(pendingEntry);
     });
 
-    client.privmsg(BANCHO_BOT, `!mp make ${request.name}`);
+    try {
+      await client.privmsg(BANCHO_BOT, `!mp make ${request.name}`);
+    } catch (error) {
+      if (timer) clearTimeout(timer);
+      if (pendingEntry) {
+        const idx = this.pendingCreated.indexOf(pendingEntry);
+        if (idx >= 0) this.pendingCreated.splice(idx, 1);
+      }
+      throw error;
+    }
     const roomId = await created;
     client.join(channelForRoom(roomId));
     const teamValue = TEAM_MODE_NUMBER[request.teamMode];
     const winValue = WIN_CONDITION_NUMBER[request.winCondition];
     const size = request.maxParticipants > 0 ? ` ${request.maxParticipants}` : '';
-    client.privmsg(channelForRoom(roomId), `!mp set ${teamValue} ${winValue}${size}`);
+    const initTasks: Promise<void>[] = [
+      client.privmsg(channelForRoom(roomId), `!mp set ${teamValue} ${winValue}${size}`),
+    ];
     if (request.beatmapId && request.beatmapId > 0) {
-      client.privmsg(channelForRoom(roomId), `!mp map ${request.beatmapId} ${request.rulesetId}`);
+      initTasks.push(
+        client.privmsg(channelForRoom(roomId), `!mp map ${request.beatmapId} ${request.rulesetId}`),
+      );
     }
+    await Promise.all(initTasks);
 
     const state = createBanchoRoomState(roomId);
     state.name = request.name;
@@ -275,53 +291,55 @@ export class IrcMatchTransport implements MatchTransport {
     // Bancho only reports existing players, their slots and the room settings
     // when asked, so pull them once after joining.
     setTimeout(() => {
-      try {
-        this.requestRoomSettings(roomId);
-      } catch {
-        // transport disconnected in the meantime
-      }
+      void this.requestRoomSettings(roomId).catch(() => undefined);
     }, 800);
     return this.snapshot(roomId);
   }
 
   /** Asks BanchoBot for the authoritative room settings of a joined room. */
-  requestRoomSettings(roomId: string): void {
-    this.sendToRoom(roomId, '!mp settings');
+  requestRoomSettings(roomId: string): Promise<void> {
+    return this.sendToRoom(roomId, '!mp settings');
   }
 
   async closeRoom(roomId: string): Promise<void> {
-    this.sendToRoom(roomId, '!mp close');
+    await this.sendToRoom(roomId, '!mp close');
     this.rooms.delete(roomId);
     this.emit({ type: 'room_closed', roomId });
   }
 
   async invitePlayer(roomId: string, user: UserRef): Promise<void> {
-    this.sendToRoom(roomId, `!mp invite ${this.ircUserRef(user)}`);
+    await this.sendToRoom(roomId, `!mp invite ${this.ircUserRef(user)}`);
   }
 
   async kickPlayer(roomId: string, user: UserRef): Promise<void> {
-    this.sendToRoom(roomId, `!mp kick ${this.ircUserRef(user)}`);
+    await this.sendToRoom(roomId, `!mp kick ${this.ircUserRef(user)}`);
   }
 
   async banUser(roomId: string, user: UserRef): Promise<void> {
-    this.sendToRoom(roomId, `!mp ban ${this.ircUserRef(user)}`);
+    await this.sendToRoom(roomId, `!mp ban ${this.ircUserRef(user)}`);
   }
 
   async addReferee(roomId: string, user: UserRef): Promise<void> {
-    this.sendToRoom(roomId, `!mp addref ${this.ircUserRef(user)}`);
+    await this.sendToRoom(roomId, `!mp addref ${this.ircUserRef(user)}`);
   }
 
   async removeReferee(roomId: string, user: UserRef): Promise<void> {
-    this.sendToRoom(roomId, `!mp removeref ${this.ircUserRef(user)}`);
+    await this.sendToRoom(roomId, `!mp removeref ${this.ircUserRef(user)}`);
   }
 
   async changeSettings(roomId: string, patch: RoomSettingsPatch): Promise<void> {
-    if (patch.name !== undefined) this.sendToRoom(roomId, `!mp name ${patch.name}`);
+    const tasks: Promise<void>[] = [];
+    if (patch.name !== undefined) tasks.push(this.sendToRoom(roomId, `!mp name ${patch.name}`));
     if (patch.password !== undefined) {
-      this.sendToRoom(roomId, patch.password ? `!mp password ${patch.password}` : '!mp password');
+      tasks.push(
+        this.sendToRoom(
+          roomId,
+          patch.password ? `!mp password ${patch.password}` : '!mp password',
+        ),
+      );
     }
     if (patch.maxParticipants !== undefined) {
-      this.sendToRoom(roomId, `!mp size ${patch.maxParticipants}`);
+      tasks.push(this.sendToRoom(roomId, `!mp size ${patch.maxParticipants}`));
     }
 
     // Bancho applies these silently, so refresh the local snapshot immediately;
@@ -333,11 +351,14 @@ export class IrcMatchTransport implements MatchTransport {
         patch.winCondition ?? winConditionFromLabel(state?.winCondition ?? null);
       const size =
         patch.maxParticipants ?? state?.size ?? 0;
-      this.sendToRoom(
-        roomId,
-        `!mp set ${TEAM_MODE_NUMBER[teamMode]} ${WIN_CONDITION_NUMBER[winCondition]}${size > 0 ? ` ${size}` : ''}`,
+      tasks.push(
+        this.sendToRoom(
+          roomId,
+          `!mp set ${TEAM_MODE_NUMBER[teamMode]} ${WIN_CONDITION_NUMBER[winCondition]}${size > 0 ? ` ${size}` : ''}`,
+        ),
       );
     }
+    await Promise.all(tasks);
 
     if (state) {
       if (patch.name !== undefined) state.name = patch.name;
@@ -356,17 +377,21 @@ export class IrcMatchTransport implements MatchTransport {
   }
 
   async editBeatmap(roomId: string, patch: BeatmapPatch): Promise<void> {
+    const tasks: Promise<void>[] = [];
     if (patch.beatmapId !== undefined) {
       const mode = patch.rulesetId !== undefined ? ` ${patch.rulesetId}` : '';
-      this.sendToRoom(roomId, `!mp map ${patch.beatmapId}${mode}`);
+      tasks.push(this.sendToRoom(roomId, `!mp map ${patch.beatmapId}${mode}`));
     }
     if (patch.requiredMods !== undefined || patch.freemod !== undefined) {
       const mods = stableModArguments({
         requiredMods: patch.requiredMods ?? [],
         freemod: patch.freemod ?? false,
       });
-      this.sendToRoom(roomId, mods.length === 0 ? '!mp mods None' : `!mp mods ${mods.join(' ')}`);
+      tasks.push(
+        this.sendToRoom(roomId, mods.length === 0 ? '!mp mods None' : `!mp mods ${mods.join(' ')}`),
+      );
     }
+    await Promise.all(tasks);
 
     const state = this.rooms.get(roomId);
     if (state && patch.beatmapId !== undefined) {
@@ -378,16 +403,18 @@ export class IrcMatchTransport implements MatchTransport {
   async moveUser(roomId: string, request: MoveUserRequest): Promise<void> {
     const state = this.rooms.get(roomId);
     const username = request.username ?? this.usernameFor(request.userId, state);
+    const tasks: Promise<void>[] = [];
     if (request.slot !== undefined) {
-      this.sendToRoom(roomId, `!mp move ${ircName(username)} ${request.slot + 1}`);
+      tasks.push(this.sendToRoom(roomId, `!mp move ${ircName(username)} ${request.slot + 1}`));
     }
     if (request.team !== undefined) {
-      this.sendToRoom(roomId, `!mp team ${ircName(username)} ${request.team}`);
+      tasks.push(this.sendToRoom(roomId, `!mp team ${ircName(username)} ${request.team}`));
     }
+    await Promise.all(tasks);
   }
 
   async setLock(roomId: string, locked: boolean): Promise<void> {
-    this.sendToRoom(roomId, locked ? '!mp lock' : '!mp unlock');
+    await this.sendToRoom(roomId, locked ? '!mp lock' : '!mp unlock');
     const state = this.rooms.get(roomId);
     if (state) {
       state.locked = locked;
@@ -396,28 +423,28 @@ export class IrcMatchTransport implements MatchTransport {
   }
 
   async roll(roomId: string, max?: number): Promise<void> {
-    this.sendToRoom(roomId, max ? `!roll ${max}` : '!roll');
+    await this.sendToRoom(roomId, max ? `!roll ${max}` : '!roll');
   }
 
   async startMatch(roomId: string, countdown: number | null): Promise<void> {
-    this.sendToRoom(roomId, countdown === null ? '!mp start' : `!mp start ${countdown}`);
+    await this.sendToRoom(roomId, countdown === null ? '!mp start' : `!mp start ${countdown}`);
   }
 
   async stopCountdown(roomId: string): Promise<void> {
-    this.sendToRoom(roomId, '!mp aborttimer');
+    await this.sendToRoom(roomId, '!mp aborttimer');
   }
 
   async startTimer(roomId: string, seconds: number): Promise<void> {
     // Bancho has no way to label a timer, so an optional reason is dropped here.
-    this.sendToRoom(roomId, `!mp timer ${seconds}`);
+    await this.sendToRoom(roomId, `!mp timer ${seconds}`);
   }
 
   async stopTimer(roomId: string): Promise<void> {
-    this.sendToRoom(roomId, '!mp aborttimer');
+    await this.sendToRoom(roomId, '!mp aborttimer');
   }
 
   async abortMatch(roomId: string): Promise<void> {
-    this.sendToRoom(roomId, '!mp abort');
+    await this.sendToRoom(roomId, '!mp abort');
   }
 
   onEvent(listener: (event: TransportEvent) => void): () => void {
@@ -562,9 +589,9 @@ export class IrcMatchTransport implements MatchTransport {
     );
   }
 
-  private sendToRoom(roomId: string, command: string): void {
+  private sendToRoom(roomId: string, command: string): Promise<void> {
     const client = this.requireClient();
-    client.privmsg(channelForRoom(roomId), command);
+    return client.privmsg(channelForRoom(roomId), command);
   }
 
   private requireClient(): IrcClient {
@@ -643,7 +670,7 @@ export class IrcChatTransport implements ChatTransport {
   }
 
   async send(channelId: string, text: string): Promise<void> {
-    this.requireClient().privmsg(channelId, text);
+    await this.requireClient().privmsg(channelId, text);
   }
 
   private requireClient(): IrcClient {

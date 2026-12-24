@@ -11,6 +11,15 @@ import {
 import { unwrapCtcpAction } from './bancho';
 import type { IrcWireMessage } from '@osmaref/contracts';
 
+const DEFAULT_SEND_INTERVAL_MS = 100;
+
+interface QueuedMessage {
+  wire: IrcWireMessage;
+  line: string;
+  resolve: () => void;
+  reject: (error: Error) => void;
+}
+
 export interface IrcSocketTarget {
   host: string;
   port: number;
@@ -31,6 +40,8 @@ export interface IrcClientOptions {
   pingIntervalMs?: number;
   /** Milliseconds to wait for any server response after a keep-alive PING (default 15s). */
   pongTimeoutMs?: number;
+  /** Minimum milliseconds between outgoing PRIVMSG/NOTICE lines (default 100; 0 disables). */
+  sendIntervalMs?: number;
   /** Optional custom socket factory (e.g. to tunnel through a system proxy). */
   connectSocket?: (target: IrcSocketTarget) => Promise<net.Socket | tls.TLSSocket>;
   /** Observes every PRIVMSG/NOTICE that crosses the wire; never rewrites them. */
@@ -53,6 +64,9 @@ export class IrcClient extends EventEmitter {
   private readonly serverMessages: string[] = [];
   private pingTimer: NodeJS.Timeout | null = null;
   private pongTimer: NodeJS.Timeout | null = null;
+  private readonly sendQueue: QueuedMessage[] = [];
+  private sendTimer: NodeJS.Timeout | null = null;
+  private lastMessageSentAt: number | null = null;
 
   constructor(options: IrcClientOptions) {
     super();
@@ -76,6 +90,7 @@ export class IrcClient extends EventEmitter {
   private attempt(options: IrcClientOptions): Promise<void> {
     this.connected = false;
     this.lines.reset();
+    this.clearSendQueue(new Error('IRC socket is not connected'));
     this.serverMessages.length = 0;
     this.lastServerError = null;
 
@@ -138,6 +153,7 @@ export class IrcClient extends EventEmitter {
           const wasConnected = this.connected;
           this.connected = false;
           this.clearHeartbeat();
+          this.clearSendQueue(new Error('IRC socket is not connected'));
           if (this.socket === socket) this.socket = null;
           this.lines.reset();
           finish(new Error(formatIrcLoginFailure(this.serverMessages, this.lastServerError)));
@@ -193,34 +209,124 @@ export class IrcClient extends EventEmitter {
     this.send(`PART ${channel} :${reason}`);
   }
 
-  privmsg(target: string, text: string): void {
-    for (const line of text.split(/\r?\n/)) {
-      this.observe({
-        at: new Date().toISOString(),
+  privmsg(target: string, text: string): Promise<void> {
+    const lines = text.split(/\r?\n/);
+    const tasks = lines.map((line) =>
+      this.enqueueMessage(
+        {
+          at: '',
+          channel: target.startsWith('#') ? target : '',
+          direction: 'out',
+          command: 'PRIVMSG',
+          nick: this.options.username,
+          target,
+          text: line,
+          action: unwrapCtcpAction(line) !== null,
+        },
+        `PRIVMSG ${target} :${line}`,
+      ),
+    );
+    if (tasks.length === 1) return tasks[0]!;
+    return Promise.all(tasks).then(() => undefined);
+  }
+
+  notice(target: string, text: string): Promise<void> {
+    return this.enqueueMessage(
+      {
+        at: '',
         channel: target.startsWith('#') ? target : '',
         direction: 'out',
-        command: 'PRIVMSG',
+        command: 'NOTICE',
         nick: this.options.username,
         target,
-        text: line,
-        action: unwrapCtcpAction(line) !== null,
-      });
-      this.send(`PRIVMSG ${target} :${line}`);
+        text,
+        action: false,
+      },
+      `NOTICE ${target} :${text}`,
+    );
+  }
+
+  private get sendIntervalMs(): number {
+    return Math.max(0, this.options.sendIntervalMs ?? DEFAULT_SEND_INTERVAL_MS);
+  }
+
+  private enqueueMessage(wire: IrcWireMessage, line: string): Promise<void> {
+    if (!this.socket || this.socket.destroyed) {
+      return Promise.reject(new Error('IRC socket is not connected'));
+    }
+    const intervalMs = this.sendIntervalMs;
+    const canSendNow =
+      (intervalMs === 0 && this.sendQueue.length === 0) ||
+      (this.sendQueue.length === 0 &&
+        !this.sendTimer &&
+        (this.lastMessageSentAt === null || Date.now() - this.lastMessageSentAt >= intervalMs));
+
+    if (canSendNow) {
+      try {
+        this.writeMessage(wire, line);
+        return Promise.resolve();
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(errorMessage(error)));
+      }
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      this.sendQueue.push({ wire, line, resolve, reject });
+      this.scheduleSendQueue();
+    });
+  }
+
+  private writeMessage(wire: IrcWireMessage, line: string): void {
+    wire.at = new Date().toISOString();
+    this.observe(wire);
+    this.send(line);
+    this.lastMessageSentAt = Date.now();
+  }
+
+  private scheduleSendQueue(): void {
+    if (this.sendTimer || this.sendQueue.length === 0) return;
+    const intervalMs = this.sendIntervalMs;
+    const elapsed =
+      this.lastMessageSentAt === null ? intervalMs : Date.now() - this.lastMessageSentAt;
+    const waitMs = Math.max(0, intervalMs - elapsed);
+    this.sendTimer = setTimeout(() => {
+      this.sendTimer = null;
+      this.flushNextQueuedMessage();
+    }, waitMs);
+    this.sendTimer.unref?.();
+  }
+
+  private flushNextQueuedMessage(): void {
+    const next = this.sendQueue.shift();
+    if (!next) return;
+    if (!this.socket || this.socket.destroyed) {
+      const error = new Error('IRC socket is not connected');
+      next.reject(error);
+      this.clearSendQueue(error);
+      return;
+    }
+    try {
+      this.writeMessage(next.wire, next.line);
+      next.resolve();
+    } catch (error) {
+      next.reject(error instanceof Error ? error : new Error(errorMessage(error)));
+    }
+    if (this.sendQueue.length > 0) {
+      this.scheduleSendQueue();
     }
   }
 
-  notice(target: string, text: string): void {
-    this.observe({
-      at: new Date().toISOString(),
-      channel: target.startsWith('#') ? target : '',
-      direction: 'out',
-      command: 'NOTICE',
-      nick: this.options.username,
-      target,
-      text,
-      action: false,
-    });
-    this.send(`NOTICE ${target} :${text}`);
+  private clearSendQueue(error: Error): void {
+    if (this.sendTimer) {
+      clearTimeout(this.sendTimer);
+      this.sendTimer = null;
+    }
+    this.lastMessageSentAt = null;
+    if (this.sendQueue.length === 0) return;
+    const pending = this.sendQueue.splice(0, this.sendQueue.length);
+    for (const item of pending) {
+      item.reject(error);
+    }
   }
 
   send(line: string): void {
@@ -235,6 +341,7 @@ export class IrcClient extends EventEmitter {
   private destroy(): void {
     this.connected = false;
     this.clearHeartbeat();
+    this.clearSendQueue(new Error('IRC socket is not connected'));
     const socket = this.socket;
     this.socket = null;
     if (socket) {
