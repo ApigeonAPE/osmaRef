@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatMessage, LabeledMappoolSlot, MappoolSlot, RoomPlayer } from '@osmaref/contracts';
 import { checkBanchoSlotMessage, type SlotCheckContext } from '@osmaref/domain';
 import { buildSlotMatcher } from '../chat-slots';
@@ -83,7 +83,7 @@ export function ChatPanel({
     return -1;
   }, [messages]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     stickToBottom.current = true;
   }, [sessionId]);
 
@@ -103,12 +103,24 @@ export function ChatPanel({
     }
   }, [sessionId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = listRef.current;
     if (element && stickToBottom.current) {
       element.scrollTop = element.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, sessionId, slotCheckContext]);
+
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) {
+        element.scrollTop = element.scrollHeight;
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const submit = async () => {
     const value = text.trim();
