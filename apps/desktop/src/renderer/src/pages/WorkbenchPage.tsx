@@ -1099,7 +1099,7 @@ export function WorkbenchPage({
             {model.state?.connections.some((entry) => entry.status === 'error') ? (
         <div className="banner warn">
           {t(
-            'A connection reported an error. Check Settings → Diagnostics; room control needs an active platform.',
+            'A connection reported an error. Export logs for more details.',
           )}
         </div>
       ) : null}

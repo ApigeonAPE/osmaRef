@@ -70,8 +70,8 @@ export const zhCN: Record<string, string> = {
   'Discard unsaved changes?': '放弃未保存的修改？',
 
   // --- workbench -----------------------------------------------------------
-  'A connection reported an error. Check Settings → Diagnostics; room control needs an active platform.':
-    '有连接报错。请到设置 → 诊断查看；房间控制需要可用的平台连接。',
+  'A connection reported an error. Export logs for more details.':
+    '有连接报错。导出日志以获取更多信息。',
   Tournament: '赛事',
   Match: '比赛',
   Stage: '阶段',
