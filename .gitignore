@@ -26,3 +26,4 @@ PATH.txt
 .tmp-db/
 .tmp-build/
 for-test/private
+*.code-workspace
