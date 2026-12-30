@@ -9,7 +9,7 @@ import {
   type BanchoRoomState,
 } from './bancho';
 import { channelForRoom, roomIdFromChannel } from './parser';
-import { stableModArguments } from '@osmaref/domain';
+import { normalizeRoomWinCondition, stableModArguments } from '@osmaref/domain';
 import type {
   BeatmapPatch,
   ChatEnvelope,
@@ -46,14 +46,6 @@ const WIN_CONDITION_LABEL: Record<RoomWinCondition, string> = {
   combo: 'Combo',
   score_v2: 'ScoreV2',
 };
-
-function winConditionFromLabel(label: string | null): RoomWinCondition {
-  const normalized = (label ?? '').replace(/\s+/g, '').toLowerCase();
-  if (normalized === 'accuracy') return 'accuracy';
-  if (normalized === 'combo') return 'combo';
-  if (normalized === 'scorev2' || normalized === 'scorev2.0') return 'score_v2';
-  return 'score';
-}
 
 export interface IrcTransportOptions extends IrcClientOptions {
   channels?: string[];
@@ -338,17 +330,13 @@ export class IrcMatchTransport implements MatchTransport {
         ),
       );
     }
-    if (patch.maxParticipants !== undefined) {
-      tasks.push(this.sendToRoom(roomId, `!mp size ${patch.maxParticipants}`));
-    }
-
     // Bancho applies these silently, so refresh the local snapshot immediately;
     // `!mp settings` can still correct any server-side filtering later.
     const state = this.rooms.get(roomId);
     if (patch.teamMode !== undefined || patch.winCondition !== undefined) {
       const teamMode = patch.teamMode ?? state?.matchType ?? 'head_to_head';
       const winCondition =
-        patch.winCondition ?? winConditionFromLabel(state?.winCondition ?? null);
+        patch.winCondition ?? normalizeRoomWinCondition(state?.winCondition ?? null);
       const size =
         patch.maxParticipants ?? state?.size ?? 0;
       tasks.push(
@@ -357,6 +345,8 @@ export class IrcMatchTransport implements MatchTransport {
           `!mp set ${TEAM_MODE_NUMBER[teamMode]} ${WIN_CONDITION_NUMBER[winCondition]}${size > 0 ? ` ${size}` : ''}`,
         ),
       );
+    } else if (patch.maxParticipants !== undefined) {
+      tasks.push(this.sendToRoom(roomId, `!mp size ${patch.maxParticipants}`));
     }
     await Promise.all(tasks);
 

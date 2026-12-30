@@ -1000,4 +1000,66 @@ describe('IRC send rate limiting', () => {
       vi.useRealTimers();
     }
   });
+
+  it('sends a single !mp set when updating teamMode/winCondition with size, or !mp size for size only', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const transport = new IrcMatchTransport({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+
+      const connecting = transport.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+
+      const internal = transport as unknown as {
+        rooms: Map<string, ReturnType<typeof createBanchoRoomState>>;
+      };
+      const state = createBanchoRoomState('99');
+      state.matchType = 'team_versus';
+      state.winCondition = 'ScoreV2';
+      state.size = 8;
+      state.players.set('alice', {
+        userId: 1,
+        username: 'Alice',
+        slot: 0,
+        team: 'red',
+        mods: [],
+        ready: false,
+      });
+      internal.rooms.set('99', state);
+      socket.sent.length = 0;
+
+      // Size-only patch sends only `!mp size`.
+      await transport.changeSettings('99', { maxParticipants: 12 });
+      expect(socket.sent).toEqual(['PRIVMSG #mp_99 :!mp size 12\r\n']);
+      expect(transport.snapshot('99').maxParticipants).toBe(12);
+
+      socket.sent.length = 0;
+      await vi.advanceTimersByTimeAsync(100);
+
+      // Team mode + win condition + size sends a single `!mp set` command.
+      await transport.changeSettings('99', {
+        teamMode: 'head_to_head',
+        winCondition: 'accuracy',
+        maxParticipants: 6,
+      });
+      expect(socket.sent).toEqual(['PRIVMSG #mp_99 :!mp set 0 1 6\r\n']);
+      const updated = transport.snapshot('99');
+      expect(updated.matchType).toBe('head_to_head');
+      expect(updated.winCondition).toBe('Accuracy');
+      expect(updated.maxParticipants).toBe(6);
+      expect(updated.players[0]?.team).toBeNull();
+
+      await transport.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

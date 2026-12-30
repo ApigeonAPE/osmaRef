@@ -154,7 +154,7 @@ export function BindMatchDialog({
 
   return (
     <Modal
-      title={t('Competition settings')}
+      title={t('Match configuration')}
       onClose={onClose}
       footer={
         <>

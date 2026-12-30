@@ -13,6 +13,7 @@ import {
   type BeatmapInfo,
   type BeatmapLookupFailure,
   type ConnectionKind,
+  type MatchType,
   type RoomPlayer,
   type RoomSnapshot,
   type Platform,
@@ -23,6 +24,7 @@ import {
   parseRollReply,
   shuffleSlots,
   type RollReply,
+  type RoomSettingsPatchInput,
   type SlotCheckContext,
 } from '@osmaref/domain';
 import { formatSlotIssue } from '../slot-warning';
@@ -46,6 +48,7 @@ import { MappoolSlotRow } from '../components/MappoolSlotRow';
 import { BeatmapRow } from '../components/BeatmapRow';
 import { RandomPickDialog, type RandomPickScope } from '../components/RandomPickDialog';
 import { RandomRollDialog } from '../components/RandomRollDialog';
+import { RoomSettingsPanel } from '../components/RoomSettingsPanel';
 
 const DEFAULT_RANDOM_PROMPT = 'Will pick ONE map randomly from the list below.';
 const ROLL_LISTEN_TIMEOUT_MS = 10_000;
@@ -98,7 +101,7 @@ export function WorkbenchPage({
   const [playlistRulesetId, setPlaylistRulesetId] = useState(0);
   const [inviteUser, setInviteUser] = useState('');
   const [poolSearch, setPoolSearch] = useState('');
-  const [resultTab, setResultTab] = useState<'results' | 'teams'>('results');
+  const [resultTab, setResultTab] = useState<'results' | 'teams' | 'settings'>('results');
   const [leftWidth, setLeftWidth] = useState(() => loadWorkbenchLayout().leftWidth);
   const [rightWidth, setRightWidth] = useState(() => loadWorkbenchLayout().rightWidth);
   const [playlistHeight, setPlaylistHeight] = useState(() => loadWorkbenchLayout().playlistHeight);
@@ -608,6 +611,16 @@ export function WorkbenchPage({
         userId: player.userId,
       });
     });
+  };
+
+  const applyRoomSettings = async (patch: RoomSettingsPatchInput) => {
+    if (!session) return;
+    await run('room-settings', () =>
+      window.osmaRef.sessions.updateRoomSettings({
+        sessionId: session.id,
+        ...patch,
+      }),
+    );
   };
 
   const run = async (label: string, action: () => Promise<unknown>) => {
@@ -1666,7 +1679,7 @@ export function WorkbenchPage({
                       disabled={busy !== null}
                       onClick={() => setBindOpen(true)}
                     >
-                      {t('Settings')}
+                      {t('Config')}
                     </button>
                   </div>
                 </div>
@@ -1805,6 +1818,13 @@ export function WorkbenchPage({
                         onClick={() => setResultTab('teams')}
                       >
                         {t('Teams')}
+                      </button>
+                      <button
+                        type="button"
+                        className={`tab small${resultTab === 'settings' ? ' active' : ''}`}
+                        onClick={() => setResultTab('settings')}
+                      >
+                        {t('Settings')}
                       </button>
                       {syncable ? (
                         <button type="button" className="primary small" onClick={() => setResultOpen(true)}>
@@ -1945,7 +1965,7 @@ export function WorkbenchPage({
                           })}
                         </div>
                       )
-                    ) : (
+                    ) : resultTab === 'teams' ? (
                       <div className="team-list">
                         {matchTeams.length === 0 ? (
                           <p className="muted small">{t('No teams in this match.')}</p>
@@ -1983,6 +2003,14 @@ export function WorkbenchPage({
                           ))
                         )}
                       </div>
+                    ) : (
+                      <RoomSettingsPanel
+                        key={session.id}
+                        transport={session.transport}
+                        room={room}
+                        disabled={!roomOpen || busy !== null}
+                        onApply={applyRoomSettings}
+                      />
                     )}
                   </div>
                 </Section>
@@ -2211,6 +2239,19 @@ function roomRef(roomId: string | null): string {
   return roomId;
 }
 
+function statusBarMatchType(matchType: MatchType): string {
+  switch (matchType) {
+    case 'team_versus':
+      return 'Team VS.';
+    case 'tag_coop':
+      return 'Tag Coop';
+    case 'tag_team_versus':
+      return 'Tag Team VS.';
+    default:
+      return 'Head to Head';
+  }
+}
+
 const STATUS_DOTS: { kind: ConnectionKind; label: string }[] = [
   { kind: 'irc', label: 'IRC (stable)' },
   { kind: 'referee_hub', label: 'Referee Hub (lazer)' },
@@ -2334,7 +2375,7 @@ function WorkbenchStatusBar({
         {showRoomStatus ? (
           room ? (
             <div className="wb-status-item wb-status-room-info">
-              <span>{room.matchType === 'team_versus' ? 'Team VS.' : 'Head to Head'}</span>
+              <span>{statusBarMatchType(room.matchType)}</span>
               <span className="status-sep" aria-hidden="true" />
               <span>
                 {t('locked')}: {room.locked ? t('yes') : t('no')}

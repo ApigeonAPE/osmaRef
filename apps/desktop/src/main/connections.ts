@@ -12,6 +12,7 @@ import {
   findStageForMatch,
   findTeam,
   isRoomOpen,
+  isTeamModeAllowed,
   labelSlots,
   matchTeamIds,
   buildRoomName,
@@ -51,6 +52,7 @@ import {
   type SessionEventType,
   type Tournament,
   type TournamentMode,
+  type UpdateRoomSettingsInput,
   type Webhook,
   sessionEventCategory,
   toLobbyLogSession,
@@ -74,6 +76,7 @@ import {
   automationActionsFor,
   expandAutomationMessages,
   formatResultMessages,
+  isSlotSizeAllowed,
   type TemplateContext,
   linkRoom,
   normalizeBestOf,
@@ -115,6 +118,7 @@ import {
   type MatchTransport,
   type MplinkGame,
   type MpContext,
+  type RoomSettingsPatch,
   type TransportEvent,
 } from '@osmaref/adapters';
 import type { AppStore } from './store';
@@ -1378,6 +1382,46 @@ export class ConnectionManager {
 
   async kickPlayer(input: { sessionId: string; userId: number }): Promise<void> {
     await this.applyPlayerAction(input, 'kick');
+  }
+
+  async updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void> {
+    const session = this.requireSession(input.sessionId);
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
+    if (!session.roomId) throw new Error('the session has no room');
+    const transport = session.transport === 'irc' ? this.irc : this.hub;
+    if (!transport) {
+      throw new Error(
+        session.transport === 'irc'
+          ? 'connect to IRC first'
+          : 'connect to the Referee Hub first',
+      );
+    }
+    const platform = session.transport === 'referee_hub' ? 'lazer' : 'stable';
+    const patch: RoomSettingsPatch = {};
+    if (input.teamMode !== undefined) {
+      if (!isTeamModeAllowed(platform, input.teamMode)) {
+        throw new Error(`team mode ${input.teamMode} is not supported on ${platform}`);
+      }
+      patch.teamMode = input.teamMode;
+    }
+    if (input.winCondition !== undefined) {
+      if (session.transport !== 'irc') {
+        throw new Error('win condition is only available on stable');
+      }
+      patch.winCondition = input.winCondition;
+    }
+    if (input.maxParticipants !== undefined) {
+      if (!isSlotSizeAllowed(session.transport, input.maxParticipants)) {
+        throw new Error(
+          session.transport === 'referee_hub'
+            ? 'room size must be 0 or between 2 and 16'
+            : 'room size must be between 1 and 16',
+        );
+      }
+      patch.maxParticipants = input.maxParticipants;
+    }
+    if (Object.keys(patch).length === 0) return;
+    await transport.changeSettings(session.roomId, patch);
   }
 
   private async applyPlayerAction(

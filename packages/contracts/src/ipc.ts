@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   EmbeddedWinByRuleSchema,
+  MatchTypeSchema,
+  RoomWinConditionSchema,
   TournamentSchema,
   type EmbeddedWinByRule,
   type Tournament,
@@ -588,6 +590,14 @@ export const PlayerActionInputSchema = z.object({
   userId: z.number().int().positive(),
 });
 
+export const UpdateRoomSettingsInputSchema = z.object({
+  sessionId: z.string().min(1).max(128),
+  teamMode: MatchTypeSchema.optional(),
+  winCondition: RoomWinConditionSchema.optional(),
+  maxParticipants: z.number().int().min(0).max(16).optional(),
+});
+export type UpdateRoomSettingsInput = z.infer<typeof UpdateRoomSettingsInputSchema>;
+
 export const PlayerInviteInputSchema = z.object({
   sessionId: z.string().min(1).max(128),
   /** Username, `#user_id`, or a cleaned user URL. */
@@ -738,6 +748,7 @@ export interface DesktopApi {
     removePlaylistBeatmap(input: { sessionId: string; playlistItemId: string }): Promise<void>;
     invitePlayer(input: { sessionId: string; user: string }): Promise<void>;
     kickPlayer(input: { sessionId: string; userId: number }): Promise<void>;
+    updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void>;
     getEvents(sessionId: string, limit?: number): Promise<SessionEvent[]>;
     getRoom(sessionId: string): Promise<RoomSnapshot | null>;
     /** Room logs, including rooms already removed from the session list. */
@@ -854,6 +865,7 @@ export const IPC = {
   sessionsRemovePlaylistBeatmap: 'sessions:remove-playlist-beatmap',
   sessionsInvitePlayer: 'sessions:invite-player',
   sessionsKickPlayer: 'sessions:kick-player',
+  sessionsUpdateRoomSettings: 'sessions:update-room-settings',
   sessionsEvents: 'sessions:events',
   sessionsRoom: 'sessions:room',
 

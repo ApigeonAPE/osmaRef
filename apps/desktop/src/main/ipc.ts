@@ -23,6 +23,7 @@ import {
   BindMatchInputSchema,
   SetFirstTeamsInputSchema,
   TournamentSchema,
+  UpdateRoomSettingsInputSchema,
   type DesktopEvent,
   type Settings,
 } from '@osmaref/contracts';
@@ -339,6 +340,11 @@ export function registerIpc(ctx: IpcContext): void {
   );
   handle(IPC.sessionsKickPlayer, (input) =>
     ctx.connections.kickPlayer(parse(PlayerActionInputSchema, input, 'player kick')),
+  );
+  handle(IPC.sessionsUpdateRoomSettings, (input) =>
+    ctx.connections.updateRoomSettings(
+      parse(UpdateRoomSettingsInputSchema, input, 'room settings'),
+    ),
   );
   handle(IPC.sessionsEvents, (id, limit) =>
     ctx.store.listEvents(

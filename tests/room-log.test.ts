@@ -48,12 +48,13 @@ describe('room snapshot → lobby log changes', () => {
 
   it('reports settings changes as one entry', () => {
     const changes = diffRoomSnapshots(
-      snapshot({ name: 'Old', maxParticipants: 8, locked: false }),
-      snapshot({ name: 'New', maxParticipants: 16, locked: true }),
+      snapshot({ name: 'Old', winCondition: 'Score', maxParticipants: 8, locked: false }),
+      snapshot({ name: 'New', winCondition: 'ScoreV2', maxParticipants: 16, locked: true }),
     );
     expect(changes).toHaveLength(1);
     expect(changes[0]?.type).toBe('room_settings_changed');
     expect(changes[0]?.summary).toContain('name "Old" -> "New"');
+    expect(changes[0]?.summary).toContain('win condition Score -> ScoreV2');
     expect(changes[0]?.summary).toContain('max participants 8 -> 16');
     expect(changes[0]?.summary).toContain('locked false -> true');
   });
