@@ -51,6 +51,8 @@ import { RandomRollDialog } from '../components/RandomRollDialog';
 import { RoomSettingsPanel } from '../components/RoomSettingsPanel';
 
 const DEFAULT_RANDOM_PROMPT = 'Will pick ONE map randomly from the list below.';
+/** Chat backends rate-limit bursts; keep the pool listing readable and deliverable. */
+const RANDOM_PICK_SEND_INTERVAL_MS = 400;
 const ROLL_LISTEN_TIMEOUT_MS = 10_000;
 /** Upper bound of the start countdown in seconds (50 minutes). */
 const COUNTDOWN_MAX_SECONDS = 3000;
@@ -63,6 +65,10 @@ function normalizeCountdownInput(raw: string): string {
   if (value > COUNTDOWN_MAX_SECONDS) return String(COUNTDOWN_MAX_SECONDS);
   if (value < 0) return '0';
   return raw;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 interface RollWait {
@@ -882,6 +888,7 @@ export function WorkbenchPage({
         if (prompt) {
           await model.sendChat(target.id, prompt);
           if (cancelled()) return;
+          await delay(RANDOM_PICK_SEND_INTERVAL_MS);
         }
         for (let index = 0; index < flowSlots.length; index += 1) {
           if (cancelled()) return;
@@ -892,6 +899,7 @@ export function WorkbenchPage({
             formatRandomPickMessage(index + 1, slot, resolvedBeatmaps[slot.beatmapId]),
           );
           if (cancelled()) return;
+          await delay(RANDOM_PICK_SEND_INTERVAL_MS);
         }
         if (cancelled()) return;
         setRollSlots(flowSlots);

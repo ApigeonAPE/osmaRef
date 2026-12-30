@@ -47,6 +47,7 @@ export class ServerClient {
   private authRevision = 0;
   private refreshTask: Promise<string> | null = null;
   private profileTask: Promise<boolean> | null = null;
+  private tokenWriteChain: Promise<void> = Promise.resolve();
   private lastProfileSyncAt = 0;
   readonly osu: OsuApiClient;
 
@@ -221,24 +222,23 @@ export class ServerClient {
       try {
         const me = await this.osu.me();
         if (revision !== this.authRevision) return false;
-        const current = this.deps.getTokens();
-        if (!current || !Number.isSafeInteger(me.userId) || current.userId !== me.userId) {
-          return false;
-        }
-        this.lastProfileSyncAt = Date.now();
-        const nextUsername = me.username.trim() || current.username;
-        const nextAvatarUrl = normalizeAvatarUrl(me.avatarUrl);
-        const prevAvatarUrl = normalizeAvatarUrl(current.avatarUrl);
-        if (current.username === nextUsername && prevAvatarUrl === nextAvatarUrl) {
-          return false;
-        }
-        const next: OAuthTokenSet = {
-          ...current,
-          username: nextUsername,
-          avatarUrl: nextAvatarUrl,
-        };
-        await this.deps.setTokens(next);
-        return revision === this.authRevision;
+        return await this.updateTokens(revision, (current) => {
+          if (!current || !Number.isSafeInteger(me.userId) || current.userId !== me.userId) {
+            return null;
+          }
+          this.lastProfileSyncAt = Date.now();
+          const nextUsername = me.username.trim() || current.username;
+          const nextAvatarUrl = normalizeAvatarUrl(me.avatarUrl);
+          const prevAvatarUrl = normalizeAvatarUrl(current.avatarUrl);
+          if (current.username === nextUsername && prevAvatarUrl === nextAvatarUrl) {
+            return null;
+          }
+          return {
+            ...current,
+            username: nextUsername,
+            avatarUrl: nextAvatarUrl,
+          };
+        });
       } catch (error) {
         this.diag(
           'warn',
@@ -271,6 +271,27 @@ export class ServerClient {
     return this.osu.getUserByName(username);
   }
 
+  private updateTokens(
+    expectedRevision: number,
+    buildNext: (current: OAuthTokenSet | null) => OAuthTokenSet | null,
+  ): Promise<boolean> {
+    const run = async (): Promise<boolean> => {
+      if (expectedRevision !== this.authRevision) return false;
+      const current = this.deps.getTokens();
+      const next = buildNext(current);
+      if (!next) return false;
+      if (expectedRevision !== this.authRevision) return false;
+      await this.deps.setTokens(next);
+      return expectedRevision === this.authRevision;
+    };
+    const task = this.tokenWriteChain.then(run, run);
+    this.tokenWriteChain = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
   private refresh(): Promise<string> {
     if (this.refreshTask) return this.refreshTask;
     const tokens = this.deps.getTokens();
@@ -282,18 +303,26 @@ export class ServerClient {
         method: 'POST',
         body: { refreshToken: tokens.refreshToken },
       });
-      const next: OAuthTokenSet = {
-        accessToken: payload.accessToken,
-        refreshToken: payload.refreshToken,
-        expiresAt: Date.parse(payload.expiresAt),
-        userId: tokens.userId,
-        username: tokens.username,
-        avatarUrl: normalizeAvatarUrl(tokens.avatarUrl),
-      };
       if (revision !== this.authRevision) throw new Error('login session changed');
-      await this.deps.setTokens(next);
-      if (revision !== this.authRevision) throw new Error('login session changed');
-      return next.accessToken;
+      const expiresAt = Date.parse(payload.expiresAt);
+      let accessToken: string | null = null;
+      const saved = await this.updateTokens(revision, (current) => {
+        const base = current ?? tokens;
+        const next: OAuthTokenSet = {
+          accessToken: payload.accessToken,
+          refreshToken: payload.refreshToken,
+          expiresAt,
+          userId: base.userId,
+          username: base.username,
+          avatarUrl: normalizeAvatarUrl(base.avatarUrl),
+        };
+        accessToken = next.accessToken;
+        return next;
+      });
+      if (!saved || !accessToken || revision !== this.authRevision) {
+        throw new Error('login session changed');
+      }
+      return accessToken;
     })().finally(() => {
       if (this.refreshTask === task) this.refreshTask = null;
     });

@@ -1080,8 +1080,100 @@ describe('IRC send rate limiting', () => {
       internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Players: 0');
       expect(transport.snapshot('99').players).toEqual([]);
 
+      // Interleaved BanchoBot notices and joins during `!mp settings` do not cancel stale pruning.
+      state.players.set('ghost', {
+        userId: 9,
+        username: 'Ghost',
+        slot: 0,
+        team: null,
+        mods: [],
+        ready: false,
+      });
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Players: 2');
+      internalBot.handleBotMessage(
+        'BanchoBot',
+        '#mp_99',
+        'Slot 1  Ready     https://osu.ppy.sh/u/1 Alice',
+      );
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Countdown ends in 10 seconds');
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'All players are ready');
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Charlie joined in slot 3.');
+      internalBot.handleBotMessage(
+        'BanchoBot',
+        '#mp_99',
+        'Slot 2  Not Ready https://osu.ppy.sh/u/2 Bob',
+      );
+      expect(transport.snapshot('99').players.map((p) => p.username)).toEqual([
+        'Alice',
+        'Bob',
+        'Charlie',
+      ]);
+
       await transport.disconnect();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cleans up timed-out createRoom entries without unhandled rejections', async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const socket = new FakeIrcSocket();
+      const transport = new IrcMatchTransport({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        sendIntervalMs: 30_000,
+        pingIntervalMs: 600_000,
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+
+      const connecting = transport.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+
+      // Occupy the send interval so `!mp make` waits longer than the 25s timeout.
+      await transport.irc!.privmsg('#lobby', 'occupy');
+      const firstCreate = transport.createRoom({
+        name: 'First',
+        rulesetId: 0,
+        teamMode: 'team_versus',
+        winCondition: 'score_v2',
+        maxParticipants: 8,
+      });
+      const firstAssertion = expect(firstCreate).rejects.toThrow(
+        'Bancho did not confirm room creation.',
+      );
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await firstAssertion;
+      expect(unhandled).toEqual([]);
+
+      // A subsequent room creation must not consume the expired pending entry.
+      await vi.advanceTimersByTimeAsync(30_000);
+      const secondCreate = transport.createRoom({
+        name: 'Second',
+        rulesetId: 0,
+        teamMode: 'team_versus',
+        winCondition: 'score_v2',
+        maxParticipants: 8,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(
+        ':BanchoBot!cho@ppy.sh PRIVMSG referee :Created the tournament match https://osu.ppy.sh/mp/55555 Second',
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      const snapshot = await secondCreate;
+      expect(snapshot.roomId).toBe('55555');
+
+      await transport.disconnect();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
       vi.useRealTimers();
     }
   });

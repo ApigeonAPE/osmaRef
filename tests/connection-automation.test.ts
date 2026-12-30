@@ -799,6 +799,43 @@ describe('automatic messages in an IRC room', () => {
         ['#mp_123', 'Alpha score: 900000 | Beta score: 800000'],
         ['#mp_123', 'Alpha | 1 - 0 | Beta \\\\ Next pick: Beta'],
       ]);
+
+      // Manual send queues behind in-flight automation instead of interleaving lines.
+      const ordered: string[] = [];
+      let releaseFirstAuto!: () => void;
+      const firstAutoGate = new Promise<void>((resolve) => { releaseFirstAuto = resolve; });
+      const slowSend = vi.fn(async (_channel: string, text: string) => {
+        ordered.push(text);
+        if (ordered.length === 1) await firstAutoGate;
+        return undefined;
+      });
+      internal.ircChat = { send: slowSend };
+      const latestTournament = store.getTournament(tournament.id)!;
+      latestTournament.automation.beatmap_completed = [
+        { type: 'chat', template: 'auto-1' },
+        { type: 'chat', template: 'auto-2' },
+      ];
+      store.saveTournament(latestTournament);
+      const savedSession = store.getSession(session.id)!;
+      const autoInternal = manager as unknown as {
+        runAutomation: (
+          t: Tournament,
+          s: MatchSession,
+          trigger: 'beatmap_completed',
+        ) => void;
+      };
+      autoInternal.runAutomation(latestTournament, savedSession, 'beatmap_completed');
+      const manualPromise = manager.sendLastMapResult(session.id);
+      await vi.waitFor(() => expect(ordered).toEqual(['auto-1']));
+      releaseFirstAuto();
+      await manualPromise;
+      expect(ordered).toEqual([
+        'auto-1',
+        'auto-2',
+        'NM1 finished | Alpha win by 100000',
+        'Alpha score: 900000 | Beta score: 800000',
+        'Alpha | 1 - 0 | Beta \\\\ Next pick: Beta',
+      ]);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

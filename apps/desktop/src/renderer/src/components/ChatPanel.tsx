@@ -41,6 +41,7 @@ export function ChatPanel({
   const { settings } = useSettings();
   const listRef = useRef<HTMLDivElement | null>(null);
   const stickToBottom = useRef(true);
+  const lastClientHeight = useRef<number | null>(null);
   const splitText = useMemo(() => buildSlotMatcher(slots ?? []), [slots]);
   const resolveAuthorTeam = useMemo(
     () => buildChatTeamResolver(players ?? [], transport),
@@ -86,6 +87,7 @@ export function ChatPanel({
 
   useLayoutEffect(() => {
     stickToBottom.current = true;
+    lastClientHeight.current = listRef.current?.clientHeight ?? null;
   }, [sessionId]);
 
   useEffect(() => {
@@ -106,7 +108,9 @@ export function ChatPanel({
 
   useLayoutEffect(() => {
     const element = listRef.current;
-    if (element && stickToBottom.current) {
+    if (!element) return;
+    lastClientHeight.current = element.clientHeight;
+    if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight;
     }
   }, [messages, sessionId, slotCheckContext]);
@@ -114,7 +118,9 @@ export function ChatPanel({
   useEffect(() => {
     const element = listRef.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
+    lastClientHeight.current = element.clientHeight;
     const observer = new ResizeObserver(() => {
+      lastClientHeight.current = element.clientHeight;
       if (stickToBottom.current) {
         element.scrollTop = element.scrollHeight;
       }
@@ -174,6 +180,13 @@ export function ChatPanel({
         ref={listRef}
         onScroll={(event) => {
           const element = event.currentTarget;
+          const heightChanged =
+            lastClientHeight.current !== null && element.clientHeight !== lastClientHeight.current;
+          lastClientHeight.current = element.clientHeight;
+          if (heightChanged && stickToBottom.current) {
+            element.scrollTop = element.scrollHeight;
+            return;
+          }
           stickToBottom.current =
             element.scrollHeight - element.scrollTop - element.clientHeight < 40;
         }}

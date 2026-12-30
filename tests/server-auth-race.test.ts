@@ -213,3 +213,118 @@ it('preserves avatarUrl on token refresh and merges /me onto refreshed tokens', 
     }),
   );
 });
+
+it('does not overwrite concurrent profile updates when token refresh finishes later', async () => {
+  let tokens: OAuthTokenSet | null = {
+    accessToken: 'expiring-access',
+    refreshToken: 'old-refresh',
+    expiresAt: Date.now() + 30_000,
+    userId: 42,
+    username: 'old-name',
+    avatarUrl: 'https://a.ppy.sh/42?100.jpeg',
+  };
+  let resolveRefresh!: (response: Response) => void;
+  const refreshResponse = new Promise<Response>((resolve) => { resolveRefresh = resolve; });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: Parameters<typeof fetch>[0]) => {
+      if (String(input).endsWith('/auth/osu/refresh')) return refreshResponse;
+      return Promise.resolve(
+        Response.json({
+          id: 42,
+          username: 'new-name',
+          avatar_url: 'https://a.ppy.sh/42?500.jpeg',
+        }),
+      );
+    }),
+  );
+
+  const client = new ServerClient({
+    getSettings: () => DEFAULT_SETTINGS,
+    getTokens: () => tokens,
+    setTokens: (value) => { tokens = value; },
+  });
+
+  // Start token refresh first so its request is in flight.
+  const refreshPending = client.accessToken();
+  // Simulate a profile update arriving while refresh is still in flight.
+  tokens = {
+    ...tokens,
+    expiresAt: Date.now() + 300_000,
+  };
+  await expect(client.refreshProfile({ force: true })).resolves.toBe(true);
+  expect(tokens?.username).toBe('new-name');
+  expect(tokens?.avatarUrl).toBe('https://a.ppy.sh/42?500.jpeg');
+
+  resolveRefresh(
+    Response.json({
+      accessToken: 'fresh-access',
+      refreshToken: 'fresh-refresh',
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    }),
+  );
+  await expect(refreshPending).resolves.toBe('fresh-access');
+  expect(tokens).toMatchObject({
+    accessToken: 'fresh-access',
+    refreshToken: 'fresh-refresh',
+    username: 'new-name',
+    avatarUrl: 'https://a.ppy.sh/42?500.jpeg',
+  });
+});
+
+it('does not overwrite refreshed tokens when profile sync finishes its write later', async () => {
+  let tokens: OAuthTokenSet | null = {
+    accessToken: 'old-access',
+    refreshToken: 'old-refresh',
+    expiresAt: Date.now() + 300_000,
+    userId: 42,
+    username: 'old-name',
+    avatarUrl: null,
+  };
+  let resolveMe!: (response: Response) => void;
+  const meResponse = new Promise<Response>((resolve) => { resolveMe = resolve; });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: Parameters<typeof fetch>[0]) => {
+      if (String(input).endsWith('/auth/osu/refresh')) {
+        return Promise.resolve(
+          Response.json({
+            accessToken: 'fresh-access',
+            refreshToken: 'fresh-refresh',
+            expiresAt: new Date(Date.now() + 600_000).toISOString(),
+          }),
+        );
+      }
+      return meResponse;
+    }),
+  );
+
+  const client = new ServerClient({
+    getSettings: () => DEFAULT_SETTINGS,
+    getTokens: () => tokens,
+    setTokens: async (value) => {
+      await Promise.resolve();
+      tokens = value;
+    },
+  });
+
+  const profilePending = client.refreshProfile({ force: true });
+  // Expire current token and refresh while /me is still pending.
+  tokens = { ...tokens, expiresAt: 0 };
+  await expect(client.accessToken()).resolves.toBe('fresh-access');
+
+  resolveMe(
+    Response.json({
+      id: 42,
+      username: 'new-name',
+      avatar_url: 'https://a.ppy.sh/42?777.jpeg',
+    }),
+  );
+  await expect(profilePending).resolves.toBe(true);
+  expect(tokens).toMatchObject({
+    accessToken: 'fresh-access',
+    refreshToken: 'fresh-refresh',
+    username: 'new-name',
+    avatarUrl: 'https://a.ppy.sh/42?777.jpeg',
+  });
+});

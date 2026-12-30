@@ -544,11 +544,17 @@ describe('UpdateManager', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('opens the latest release page on download without invoking autoUpdater.downloadUpdate', async () => {
+    it('opens the matched release tag page on download (including previews) and falls back to latest when unchecked', async () => {
       const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         if (url.endsWith('/releases.atom')) {
-          return new Response(makeAtomXml([{ tag: 'v0.9.0' }]), { status: 200 });
+          return new Response(
+            makeAtomXml([{ tag: 'v0.10.0-preview' }, { tag: 'v0.9.0' }]),
+            { status: 200 },
+          );
+        }
+        if (init?.method === 'HEAD' && url.endsWith('/v0.10.0-preview/preview.yml')) {
+          return new Response(null, { status: 200 });
         }
         if (init?.method === 'HEAD' && url.endsWith('/v0.9.0/latest.yml')) {
           return new Response(null, { status: 200 });
@@ -564,9 +570,23 @@ describe('UpdateManager', () => {
       );
       await defaultManager.check();
       await defaultManager.download();
-      expect(defaultOpen).toHaveBeenCalledWith('https://github.com/ApigeonAPE/osmaRef/releases/latest');
+      expect(defaultOpen).toHaveBeenCalledWith(
+        'https://github.com/ApigeonAPE/osmaRef/releases/tag/v0.9.0',
+      );
       expect(defaultManager.getState().status).toBe('available');
       expect(mockState.downloadUpdate).not.toHaveBeenCalled();
+
+      const previewOpen = vi.fn().mockResolvedValue(undefined);
+      const { manager: previewManager } = createManager(
+        { updateChannel: 'preview' },
+        { mode: 'manual', feedSource: undefined, currentVersion: '0.8.0', openExternal: previewOpen },
+        fetchMock,
+      );
+      await previewManager.check();
+      await previewManager.download();
+      expect(previewOpen).toHaveBeenCalledWith(
+        'https://github.com/ApigeonAPE/osmaRef/releases/tag/v0.10.0-preview',
+      );
 
       const customOpen = vi.fn().mockResolvedValue(undefined);
       const { manager: customManager } = createManager(

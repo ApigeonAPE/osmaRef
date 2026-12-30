@@ -98,6 +98,10 @@ function latestReleaseUrl(source: FeedSource): string {
   return `https://github.com/${source.owner}/${source.repo}/releases/latest`;
 }
 
+function releaseTagUrl(source: FeedSource, tag: string): string {
+  return `https://github.com/${source.owner}/${source.repo}/releases/tag/${encodeURIComponent(tag)}`;
+}
+
 /**
  * The updater feed is a GitHub release directory, so the owner and repo are
  * already part of the packaged config. Reading them keeps this in sync when
@@ -240,6 +244,7 @@ export class UpdateManager {
   private busy = false;
   private suppressAnnounce = false;
   private state: UpdateState;
+  private availableReleaseTag: string | null = null;
   private downloadTask: Promise<void> | null = null;
   private downloadToken: CancellationToken | null = null;
   private pendingDownloadCleanup: Promise<void> | null = null;
@@ -474,7 +479,9 @@ export class UpdateManager {
    * checksums, differential patches and the installer handoff stay inside
    * electron-updater; only candidate selection happens here.
    */
-  private async selectManual(channel: UpdaterChannel): Promise<AvailableUpdate | null> {
+  private async selectManual(
+    channel: UpdaterChannel,
+  ): Promise<{ available: AvailableUpdate; tag: string } | null> {
     const source = this.resolveFeedSource();
     if (!source) return null;
     const current = versionOf(this.currentAppVersion());
@@ -486,9 +493,12 @@ export class UpdateManager {
       if (!channelFile) continue;
       this.logger.runtime('info', 'update', `update ${version.version} is available`);
       return {
-        version: version.version,
-        size: 0,
-        notes: release.notes,
+        tag: release.tag,
+        available: {
+          version: version.version,
+          size: 0,
+          notes: release.notes,
+        },
       };
     }
     return null;
@@ -531,14 +541,16 @@ export class UpdateManager {
       throw new Error('an update download is already running');
     }
     const previous = this.getState();
+    const previousTag = this.availableReleaseTag;
     this.busy = true;
     this.suppressAnnounce = true;
     this.setState({ ...previous, status: 'checking' });
     try {
       const channel = this.settings.get().updateChannel;
       if (this.mode === 'manual') {
-        const available = await this.selectManual(channel);
-        if (!available) {
+        const selected = await this.selectManual(channel);
+        if (!selected) {
+          this.availableReleaseTag = null;
           this.setState({
             supported: this.supported,
             mode: this.mode,
@@ -548,14 +560,16 @@ export class UpdateManager {
           });
           return { status: 'none', version: this.currentAppVersion() };
         }
-        this.announceAvailable(available);
+        this.availableReleaseTag = selected.tag;
+        this.announceAvailable(selected.available);
         return {
           status: 'available',
-          ...available,
+          ...selected.available,
         };
       }
       const selected = await this.select(channel);
       if (!selected) {
+        this.availableReleaseTag = null;
         this.setState({
           supported: this.supported,
           mode: this.mode,
@@ -574,6 +588,7 @@ export class UpdateManager {
       };
     } catch (error) {
       if (isNoReleaseError(error)) {
+        this.availableReleaseTag = null;
         this.setState({
           supported: this.supported,
           mode: this.mode,
@@ -583,6 +598,7 @@ export class UpdateManager {
         });
         return { status: 'none', version: this.currentAppVersion() };
       }
+      this.availableReleaseTag = previousTag;
       this.setState(previous);
       this.emitError(friendlyUpdateError(error));
       throw error;
@@ -596,8 +612,11 @@ export class UpdateManager {
     if (!this.supported) throw new Error('this build cannot download updates');
     if (this.mode === 'manual') {
       const source = this.resolveFeedSource() ?? DEFAULT_FEED_SOURCE;
+      const targetUrl = this.availableReleaseTag
+        ? releaseTagUrl(source, this.availableReleaseTag)
+        : latestReleaseUrl(source);
       try {
-        await this.openExternal(latestReleaseUrl(source));
+        await this.openExternal(targetUrl);
       } catch (error) {
         this.emitError(friendlyUpdateError(error));
         throw error;

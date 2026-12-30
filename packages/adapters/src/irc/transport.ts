@@ -215,8 +215,14 @@ export class IrcMatchTransport implements MatchTransport {
       reject: (error: Error) => void;
     } | null = null;
     let timer: NodeJS.Timeout | null = null;
+    const removePending = () => {
+      if (!pendingEntry) return;
+      const idx = this.pendingCreated.indexOf(pendingEntry);
+      if (idx >= 0) this.pendingCreated.splice(idx, 1);
+    };
     const created = new Promise<string>((resolve, reject) => {
       timer = setTimeout(() => {
+        removePending();
         const detail = this.botLines.length
           ? ` BanchoBot said: ${this.botLines.slice(-3).join(' | ')}`
           : '';
@@ -234,15 +240,14 @@ export class IrcMatchTransport implements MatchTransport {
       };
       this.pendingCreated.push(pendingEntry);
     });
+    // Prevent an unhandled rejection if `created` settles while `privmsg` is still queued.
+    created.catch(() => undefined);
 
     try {
       await client.privmsg(BANCHO_BOT, `!mp make ${request.name}`);
     } catch (error) {
       if (timer) clearTimeout(timer);
-      if (pendingEntry) {
-        const idx = this.pendingCreated.indexOf(pendingEntry);
-        if (idx >= 0) this.pendingCreated.splice(idx, 1);
-      }
+      removePending();
       throw error;
     }
     const roomId = await created;

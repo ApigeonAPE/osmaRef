@@ -1414,14 +1414,28 @@ export class ConnectionManager {
     });
     const hasMapScores = lastResult.scores.length > 0;
     const messages = formatResultMessages(context, hasMapScores, session.matchKind !== 'lobby');
-    const target = this.chatTargetFor(session);
-    for (const message of messages) {
-      await target.transport.send(target.channelId, message);
-      if (session.transport !== 'irc' || !target.channelId.startsWith('#')) {
-        this.appendLocalChat(session, message, target.channelId, session.transport);
+    // Validate chat transport up front so a disconnected session fails fast.
+    this.chatTargetFor(session);
+
+    const previous = this.automationQueues.get(session.id) ?? Promise.resolve();
+    const sendTask = previous.then(async () => {
+      const target = this.chatTargetFor(session);
+      for (const message of messages) {
+        await target.transport.send(target.channelId, message);
+        if (session.transport !== 'irc' || !target.channelId.startsWith('#')) {
+          this.appendLocalChat(session, message, target.channelId, session.transport);
+        }
+        this.log('info', 'automation', `sent manual result: ${message}`);
       }
-      this.log('info', 'automation', `sent manual result: ${message}`);
-    }
+    });
+    const queued = sendTask.catch(() => undefined);
+    this.automationQueues.set(session.id, queued);
+    void queued.finally(() => {
+      if (this.automationQueues.get(session.id) === queued) {
+        this.automationQueues.delete(session.id);
+      }
+    });
+    await sendTask;
   }
 
   async updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void> {
