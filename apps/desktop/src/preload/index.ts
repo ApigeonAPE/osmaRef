@@ -178,6 +178,7 @@ const api: DesktopApi = {
     invitePlayer: (input) => invoke<void>(IPC.sessionsInvitePlayer, input),
     kickPlayer: (input) => invoke<void>(IPC.sessionsKickPlayer, input),
     syncRoom: (sessionId) => invoke<void>(IPC.sessionsSyncRoom, sessionId),
+    sendLastMapResult: (sessionId) => invoke<void>(IPC.sessionsSendLastMapResult, sessionId),
     updateRoomSettings: (input) => invoke<void>(IPC.sessionsUpdateRoomSettings, input),
     getEvents: (id, limit) => invoke<SessionEvent[]>(IPC.sessionsEvents, id, limit),
     getRoom: (id) => invoke<RoomSnapshot | null>(IPC.sessionsRoom, id),

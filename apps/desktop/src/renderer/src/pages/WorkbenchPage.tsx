@@ -618,6 +618,11 @@ export function WorkbenchPage({
     await run('sync-lobby', () => window.osmaRef.sessions.syncRoom(session.id));
   };
 
+  const sendLastMapResult = async () => {
+    if (!session) return;
+    await run('send-last-result', () => window.osmaRef.sessions.sendLastMapResult(session.id));
+  };
+
   const applyRoomSettings = async (patch: RoomSettingsPatchInput) => {
     if (!session) return;
     await run('room-settings', () =>
@@ -1800,6 +1805,14 @@ export function WorkbenchPage({
                           onClick={() => void syncLobby()}
                         >
                           {t('Sync lobby')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null || !roomOpen || session.results.length === 0}
+                          onClick={() => void sendLastMapResult()}
+                        >
+                          {t('Send last map result')}
                         </button>
                         <button
                           type="button"

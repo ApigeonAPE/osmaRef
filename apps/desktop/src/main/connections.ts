@@ -1399,6 +1399,31 @@ export class ConnectionManager {
     await transport.syncRoom(session.roomId);
   }
 
+  async sendLastMapResult(sessionId: string): Promise<void> {
+    const session = this.requireSession(sessionId);
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
+    const lastResult = session.results.at(-1);
+    if (!lastResult) throw new Error('no map result to send');
+    const tournament = this.tournamentForSession(session);
+    if (!tournament) throw new Error('tournament not found');
+
+    const context = this.automationContext(tournament, session, 'beatmap_completed', {
+      winner: lastResult.winner ?? '',
+      slot: lastResult.slotLabel,
+      beatmap_id: String(lastResult.beatmapId),
+    });
+    const hasMapScores = lastResult.scores.length > 0;
+    const messages = formatResultMessages(context, hasMapScores, session.matchKind !== 'lobby');
+    const target = this.chatTargetFor(session);
+    for (const message of messages) {
+      await target.transport.send(target.channelId, message);
+      if (session.transport !== 'irc' || !target.channelId.startsWith('#')) {
+        this.appendLocalChat(session, message, target.channelId, session.transport);
+      }
+      this.log('info', 'automation', `sent manual result: ${message}`);
+    }
+  }
+
   async updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void> {
     const session = this.requireSession(input.sessionId);
     if (!isRoomOpen(session)) throw new Error('the room is no longer active');

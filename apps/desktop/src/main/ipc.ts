@@ -344,6 +344,9 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.sessionsSyncRoom, (sessionId) =>
     ctx.connections.syncRoom(parse(z.string().min(1).max(128), sessionId, 'session id')),
   );
+  handle(IPC.sessionsSendLastMapResult, (sessionId) =>
+    ctx.connections.sendLastMapResult(parse(z.string().min(1).max(128), sessionId, 'session id')),
+  );
   handle(IPC.sessionsUpdateRoomSettings, (input) =>
     ctx.connections.updateRoomSettings(
       parse(UpdateRoomSettingsInputSchema, input, 'room settings'),
