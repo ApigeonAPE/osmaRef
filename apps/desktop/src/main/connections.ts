@@ -1384,6 +1384,21 @@ export class ConnectionManager {
     await this.applyPlayerAction(input, 'kick');
   }
 
+  async syncRoom(sessionId: string): Promise<void> {
+    const session = this.requireSession(sessionId);
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
+    if (!session.roomId) throw new Error('the session has no room');
+    const transport = session.transport === 'irc' ? this.irc : this.hub;
+    if (!transport) {
+      throw new Error(
+        session.transport === 'irc'
+          ? 'connect to IRC first'
+          : 'connect to the Referee Hub first',
+      );
+    }
+    await transport.syncRoom(session.roomId);
+  }
+
   async updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void> {
     const session = this.requireSession(input.sessionId);
     if (!isRoomOpen(session)) throw new Error('the room is no longer active');

@@ -341,6 +341,9 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.sessionsKickPlayer, (input) =>
     ctx.connections.kickPlayer(parse(PlayerActionInputSchema, input, 'player kick')),
   );
+  handle(IPC.sessionsSyncRoom, (sessionId) =>
+    ctx.connections.syncRoom(parse(z.string().min(1).max(128), sessionId, 'session id')),
+  );
   handle(IPC.sessionsUpdateRoomSettings, (input) =>
     ctx.connections.updateRoomSettings(
       parse(UpdateRoomSettingsInputSchema, input, 'room settings'),

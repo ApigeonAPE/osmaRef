@@ -101,7 +101,7 @@ export function WorkbenchPage({
   const [playlistRulesetId, setPlaylistRulesetId] = useState(0);
   const [inviteUser, setInviteUser] = useState('');
   const [poolSearch, setPoolSearch] = useState('');
-  const [resultTab, setResultTab] = useState<'results' | 'teams' | 'settings'>('results');
+  const [resultTab, setResultTab] = useState<'tools' | 'results' | 'teams' | 'settings'>('results');
   const [leftWidth, setLeftWidth] = useState(() => loadWorkbenchLayout().leftWidth);
   const [rightWidth, setRightWidth] = useState(() => loadWorkbenchLayout().rightWidth);
   const [playlistHeight, setPlaylistHeight] = useState(() => loadWorkbenchLayout().playlistHeight);
@@ -611,6 +611,11 @@ export function WorkbenchPage({
         userId: player.userId,
       });
     });
+  };
+
+  const syncLobby = async () => {
+    if (!session) return;
+    await run('sync-lobby', () => window.osmaRef.sessions.syncRoom(session.id));
   };
 
   const applyRoomSettings = async (patch: RoomSettingsPatchInput) => {
@@ -1633,57 +1638,6 @@ export function WorkbenchPage({
               />
 
               <aside className="wb-column wb-right">
-                <div className="card room-status-card">
-                  <div className="room-status-actions">
-                    <button
-                      type="button"
-                      className="ghost small"
-                      disabled={busy !== null || !roomOpen}
-                      onClick={() => setFirstTeamsOpen(true)}
-                    >
-                      {t('First teams')}
-                    </button>
-                    {roomOpen ? (
-                      <button
-                        type="button"
-                        className="ghost small"
-                        disabled={busy !== null}
-                        onClick={() => {
-                          if (window.confirm(t('Close this multiplayer room?'))) {
-                            void run('close', async () => {
-                              await window.osmaRef.sessions.close(session.id);
-                              if (session.matchKind !== 'lobby') {
-                                setActiveId(null);
-                                onSessionChange(null);
-                              }
-                              await model.refreshSessions();
-                            });
-                          }
-                        }}
-                      >
-                        {t('Close room')}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ghost small danger"
-                        disabled={busy !== null}
-                        onClick={() => void removeSession(session.id)}
-                      >
-                        {t('Remove room')}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="ghost small"
-                      disabled={busy !== null}
-                      onClick={() => setBindOpen(true)}
-                    >
-                      {t('Config')}
-                    </button>
-                  </div>
-                </div>
-
             <div
               className="wb-right-split"
               style={{
@@ -1807,6 +1761,13 @@ export function WorkbenchPage({
                     <div className="result-tabs">
                       <button
                         type="button"
+                        className={`tab small${resultTab === 'tools' ? ' active' : ''}`}
+                        onClick={() => setResultTab('tools')}
+                      >
+                        {t('Tools')}
+                      </button>
+                      <button
+                        type="button"
                         className={`tab small${resultTab === 'results' ? ' active' : ''}`}
                         onClick={() => setResultTab('results')}
                       >
@@ -1826,16 +1787,76 @@ export function WorkbenchPage({
                       >
                         {t('Settings')}
                       </button>
-                      {syncable ? (
-                        <button type="button" className="primary small" onClick={() => setResultOpen(true)}>
-                          {t('Sync to tournament')}
-                        </button>
-                      ) : null}
                     </div>
                   }
                 >
                   <div className="panel-scroll">
-                    {resultTab === 'results' ? (
+                    {resultTab === 'tools' ? (
+                      <div className="room-tools">
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null || !roomOpen || !session.roomId}
+                          onClick={() => void syncLobby()}
+                        >
+                          {t('Sync lobby')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null || !roomOpen}
+                          onClick={() => setFirstTeamsOpen(true)}
+                        >
+                          {t('First teams')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null}
+                          onClick={() => setBindOpen(true)}
+                        >
+                          {t('Match configuration')}
+                        </button>
+                        <button
+                          type="button"
+                          className={syncable ? 'primary' : 'ghost'}
+                          disabled={busy !== null || !syncable}
+                          onClick={() => setResultOpen(true)}
+                        >
+                          {t('Sync to tournament')}
+                        </button>
+                        {roomOpen ? (
+                          <button
+                            type="button"
+                            className="ghost danger"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              if (window.confirm(t('Close this multiplayer room?'))) {
+                                void run('close', async () => {
+                                  await window.osmaRef.sessions.close(session.id);
+                                  if (session.matchKind !== 'lobby') {
+                                    setActiveId(null);
+                                    onSessionChange(null);
+                                  }
+                                  await model.refreshSessions();
+                                });
+                              }
+                            }}
+                          >
+                            {t('Close room')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ghost danger"
+                            disabled={busy !== null}
+                            onClick={() => void removeSession(session.id)}
+                          >
+                            {t('Remove room')}
+                          </button>
+                        )}
+                      </div>
+                    ) : resultTab === 'results' ? (
                       session.results.length === 0 ? (
                         <p className="muted small">{t('No results recorded yet.')}</p>
                       ) : (

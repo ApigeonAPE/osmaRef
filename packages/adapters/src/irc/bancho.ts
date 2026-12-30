@@ -316,6 +316,8 @@ export interface BanchoRoomState {
   beatmapTitle: string | null;
   /** Keyed by lower-cased username. */
   players: Map<string, BanchoPlayer>;
+  /** Tracks a `!mp settings` roster burst so departed players are pruned cleanly. */
+  pendingRoster: { expected: number; keys: Set<string> } | null;
   lastRoll: { username: string; value: number } | null;
   startedAt: string | null;
 }
@@ -334,12 +336,16 @@ export function createBanchoRoomState(roomId: string): BanchoRoomState {
     beatmapId: null,
     beatmapTitle: null,
     players: new Map(),
+    pendingRoster: null,
     lastRoll: null,
     startedAt: null,
   };
 }
 
 export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): void {
+  if (event.kind !== 'roster' && !(event.kind === 'room_settings' && event.players !== undefined)) {
+    state.pendingRoster = null;
+  }
   switch (event.kind) {
     case 'room_name':
       state.name = event.name;
@@ -353,7 +359,15 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       }
       if (event.winCondition) state.winCondition = event.winCondition;
       if (event.slots !== undefined) state.size = event.slots;
-      if (event.players !== undefined) state.playerCount = event.players;
+      if (event.players !== undefined) {
+        state.playerCount = event.players;
+        if (event.players <= 0) {
+          state.players.clear();
+          state.pendingRoster = null;
+        } else {
+          state.pendingRoster = { expected: event.players, keys: new Set() };
+        }
+      }
       return;
     case 'lock_state':
       state.locked = event.locked;
@@ -392,9 +406,22 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       state.beatmapId = event.beatmapId;
       state.beatmapTitle = event.title;
       return;
-    case 'roster':
-      state.players.set(event.player.username.toLowerCase(), event.player);
+    case 'roster': {
+      const key = event.player.username.toLowerCase();
+      state.players.set(key, event.player);
+      if (state.pendingRoster) {
+        state.pendingRoster.keys.add(key);
+        if (state.pendingRoster.keys.size >= state.pendingRoster.expected) {
+          for (const existingKey of [...state.players.keys()]) {
+            if (!state.pendingRoster.keys.has(existingKey)) {
+              state.players.delete(existingKey);
+            }
+          }
+          state.pendingRoster = null;
+        }
+      }
       return;
+    }
     case 'player_joined': {
       const key = event.username.toLowerCase();
       const existing = state.players.get(key);

@@ -96,6 +96,8 @@ export const zhCN: Record<string, string> = {
   'Match finished': '比赛结束',
   'Lobby finished': 'Lobby 结束',
   'Sync to tournament': '同步到赛事',
+  'Sync lobby': '同步状态',
+  Tools: '工具',
   Sync: '同步',
   'Syncing…': '同步中…',
   'Synced tournament config': '已同步赛事配置',

@@ -293,6 +293,10 @@ export class IrcMatchTransport implements MatchTransport {
     return this.sendToRoom(roomId, '!mp settings');
   }
 
+  async syncRoom(roomId: string): Promise<void> {
+    await this.requestRoomSettings(roomId);
+  }
+
   async closeRoom(roomId: string): Promise<void> {
     await this.sendToRoom(roomId, '!mp close');
     this.rooms.delete(roomId);

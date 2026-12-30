@@ -748,6 +748,7 @@ export interface DesktopApi {
     removePlaylistBeatmap(input: { sessionId: string; playlistItemId: string }): Promise<void>;
     invitePlayer(input: { sessionId: string; user: string }): Promise<void>;
     kickPlayer(input: { sessionId: string; userId: number }): Promise<void>;
+    syncRoom(sessionId: string): Promise<void>;
     updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void>;
     getEvents(sessionId: string, limit?: number): Promise<SessionEvent[]>;
     getRoom(sessionId: string): Promise<RoomSnapshot | null>;
@@ -865,6 +866,7 @@ export const IPC = {
   sessionsRemovePlaylistBeatmap: 'sessions:remove-playlist-beatmap',
   sessionsInvitePlayer: 'sessions:invite-player',
   sessionsKickPlayer: 'sessions:kick-player',
+  sessionsSyncRoom: 'sessions:sync-room',
   sessionsUpdateRoomSettings: 'sessions:update-room-settings',
   sessionsEvents: 'sessions:events',
   sessionsRoom: 'sessions:room',

@@ -1057,6 +1057,29 @@ describe('IRC send rate limiting', () => {
       expect(updated.maxParticipants).toBe(6);
       expect(updated.players[0]?.team).toBeNull();
 
+      // syncRoom sends `!mp settings` and the resulting Players/Slot burst prunes departed players.
+      socket.sent.length = 0;
+      await vi.advanceTimersByTimeAsync(100);
+      await transport.syncRoom('99');
+      expect(socket.sent).toEqual(['PRIVMSG #mp_99 :!mp settings\r\n']);
+
+      const internalBot = transport as unknown as {
+        handleBotMessage: (from: string, target: string, text: string) => void;
+      };
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Players: 1');
+      // Still keeps the existing roster until all expected slots arrive.
+      expect(transport.snapshot('99').players.map((p) => p.username)).toEqual(['Alice']);
+      internalBot.handleBotMessage(
+        'BanchoBot',
+        '#mp_99',
+        'Slot 2  Ready     https://osu.ppy.sh/u/2 Bob [Team Blue]',
+      );
+      expect(transport.snapshot('99').players.map((p) => p.username)).toEqual(['Bob']);
+
+      // Players: 0 clears stale players immediately.
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Players: 0');
+      expect(transport.snapshot('99').players).toEqual([]);
+
       await transport.disconnect();
     } finally {
       vi.useRealTimers();
