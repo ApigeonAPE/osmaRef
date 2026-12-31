@@ -13,6 +13,7 @@ import {
   type BeatmapInfo,
   type BeatmapLookupFailure,
   type ConnectionKind,
+  type MatchType,
   type RoomPlayer,
   type RoomSnapshot,
   type Platform,
@@ -23,6 +24,7 @@ import {
   parseRollReply,
   shuffleSlots,
   type RollReply,
+  type RoomSettingsPatchInput,
   type SlotCheckContext,
 } from '@osmaref/domain';
 import { formatSlotIssue } from '../slot-warning';
@@ -38,6 +40,7 @@ import { JoinRoomDialog } from '../components/JoinRoomDialog';
 import { ModStack } from '../components/ModBadge';
 import { useToast } from '../toast';
 import { errorText } from '../errors';
+import { Icon } from '../components/Icon';
 import { IdInput } from '../components/IdInput';
 import { SkipScoreDialog } from '../components/SkipScoreDialog';
 import { MatchResultDialog } from '../components/MatchResultDialog';
@@ -45,6 +48,7 @@ import { MappoolSlotRow } from '../components/MappoolSlotRow';
 import { BeatmapRow } from '../components/BeatmapRow';
 import { RandomPickDialog, type RandomPickScope } from '../components/RandomPickDialog';
 import { RandomRollDialog } from '../components/RandomRollDialog';
+import { RoomSettingsPanel } from '../components/RoomSettingsPanel';
 
 const DEFAULT_RANDOM_PROMPT = 'Will pick ONE map randomly from the list below.';
 /** Chat backends rate-limit bursts; keep the pool listing readable and deliverable. */
@@ -103,7 +107,7 @@ export function WorkbenchPage({
   const [playlistRulesetId, setPlaylistRulesetId] = useState(0);
   const [inviteUser, setInviteUser] = useState('');
   const [poolSearch, setPoolSearch] = useState('');
-  const [resultTab, setResultTab] = useState<'results' | 'teams'>('results');
+  const [resultTab, setResultTab] = useState<'tools' | 'results' | 'teams' | 'settings'>('results');
   const [leftWidth, setLeftWidth] = useState(() => loadWorkbenchLayout().leftWidth);
   const [rightWidth, setRightWidth] = useState(() => loadWorkbenchLayout().rightWidth);
   const [playlistHeight, setPlaylistHeight] = useState(() => loadWorkbenchLayout().playlistHeight);
@@ -615,6 +619,26 @@ export function WorkbenchPage({
     });
   };
 
+  const syncLobby = async () => {
+    if (!session) return;
+    await run('sync-lobby', () => window.osmaRef.sessions.syncRoom(session.id));
+  };
+
+  const sendLastMapResult = async () => {
+    if (!session) return;
+    await run('send-last-result', () => window.osmaRef.sessions.sendLastMapResult(session.id));
+  };
+
+  const applyRoomSettings = async (patch: RoomSettingsPatchInput) => {
+    if (!session) return;
+    await run('room-settings', () =>
+      window.osmaRef.sessions.updateRoomSettings({
+        sessionId: session.id,
+        ...patch,
+      }),
+    );
+  };
+
   const run = async (label: string, action: () => Promise<unknown>) => {
     busyRef.current = label;
     setBusy(label);
@@ -1107,7 +1131,7 @@ export function WorkbenchPage({
             {model.state?.connections.some((entry) => entry.status === 'error') ? (
         <div className="banner warn">
           {t(
-            'A connection reported an error. Check Settings → Diagnostics; room control needs an active platform.',
+            'A connection reported an error. Export logs for more details.',
           )}
         </div>
       ) : null}
@@ -1583,7 +1607,7 @@ export function WorkbenchPage({
                                   if (entry.item) void removePlaylistBeatmap(entry.item);
                                 }}
                               >
-                                <span className="playlist-remove-icon" aria-hidden="true" />
+                                <Icon name="delete" size="sm" />
                               </button>
                             ) : null}
                           </span>
@@ -1627,57 +1651,6 @@ export function WorkbenchPage({
               />
 
               <aside className="wb-column wb-right">
-                <div className="card room-status-card">
-                  <div className="room-status-actions">
-                    <button
-                      type="button"
-                      className="ghost small"
-                      disabled={busy !== null || !roomOpen}
-                      onClick={() => setFirstTeamsOpen(true)}
-                    >
-                      {t('First teams')}
-                    </button>
-                    {roomOpen ? (
-                      <button
-                        type="button"
-                        className="ghost small"
-                        disabled={busy !== null}
-                        onClick={() => {
-                          if (window.confirm(t('Close this multiplayer room?'))) {
-                            void run('close', async () => {
-                              await window.osmaRef.sessions.close(session.id);
-                              if (session.matchKind !== 'lobby') {
-                                setActiveId(null);
-                                onSessionChange(null);
-                              }
-                              await model.refreshSessions();
-                            });
-                          }
-                        }}
-                      >
-                        {t('Close room')}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ghost small danger"
-                        disabled={busy !== null}
-                        onClick={() => void removeSession(session.id)}
-                      >
-                        {t('Remove room')}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="ghost small"
-                      disabled={busy !== null}
-                      onClick={() => setBindOpen(true)}
-                    >
-                      {t('Settings')}
-                    </button>
-                  </div>
-                </div>
-
             <div
               className="wb-right-split"
               style={{
@@ -1801,6 +1774,13 @@ export function WorkbenchPage({
                     <div className="result-tabs">
                       <button
                         type="button"
+                        className={`tab small${resultTab === 'tools' ? ' active' : ''}`}
+                        onClick={() => setResultTab('tools')}
+                      >
+                        {t('Tools')}
+                      </button>
+                      <button
+                        type="button"
                         className={`tab small${resultTab === 'results' ? ' active' : ''}`}
                         onClick={() => setResultTab('results')}
                       >
@@ -1813,16 +1793,91 @@ export function WorkbenchPage({
                       >
                         {t('Teams')}
                       </button>
-                      {syncable ? (
-                        <button type="button" className="primary small" onClick={() => setResultOpen(true)}>
-                          {t('Sync to tournament')}
-                        </button>
-                      ) : null}
+                      <button
+                        type="button"
+                        className={`tab small${resultTab === 'settings' ? ' active' : ''}`}
+                        onClick={() => setResultTab('settings')}
+                      >
+                        {t('Settings')}
+                      </button>
                     </div>
                   }
                 >
                   <div className="panel-scroll">
-                    {resultTab === 'results' ? (
+                    {resultTab === 'tools' ? (
+                      <div className="room-tools">
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null || !roomOpen || !session.roomId}
+                          onClick={() => void syncLobby()}
+                        >
+                          {t('Sync lobby')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null || !roomOpen || session.results.length === 0}
+                          onClick={() => void sendLastMapResult()}
+                        >
+                          {t('Send last map result')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null || !roomOpen}
+                          onClick={() => setFirstTeamsOpen(true)}
+                        >
+                          {t('First teams')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy !== null}
+                          onClick={() => setBindOpen(true)}
+                        >
+                          {t('Match configuration')}
+                        </button>
+                        <button
+                          type="button"
+                          className={syncable ? 'primary' : 'ghost'}
+                          disabled={busy !== null || !syncable}
+                          onClick={() => setResultOpen(true)}
+                        >
+                          {t('Sync to tournament')}
+                        </button>
+                        {roomOpen ? (
+                          <button
+                            type="button"
+                            className="ghost danger"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              if (window.confirm(t('Close this multiplayer room?'))) {
+                                void run('close', async () => {
+                                  await window.osmaRef.sessions.close(session.id);
+                                  if (session.matchKind !== 'lobby') {
+                                    setActiveId(null);
+                                    onSessionChange(null);
+                                  }
+                                  await model.refreshSessions();
+                                });
+                              }
+                            }}
+                          >
+                            {t('Close room')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ghost danger"
+                            disabled={busy !== null}
+                            onClick={() => void removeSession(session.id)}
+                          >
+                            {t('Remove room')}
+                          </button>
+                        )}
+                      </div>
+                    ) : resultTab === 'results' ? (
                       session.results.length === 0 ? (
                         <p className="muted small">{t('No results recorded yet.')}</p>
                       ) : (
@@ -1952,7 +2007,7 @@ export function WorkbenchPage({
                           })}
                         </div>
                       )
-                    ) : (
+                    ) : resultTab === 'teams' ? (
                       <div className="team-list">
                         {matchTeams.length === 0 ? (
                           <p className="muted small">{t('No teams in this match.')}</p>
@@ -1990,6 +2045,14 @@ export function WorkbenchPage({
                           ))
                         )}
                       </div>
+                    ) : (
+                      <RoomSettingsPanel
+                        key={session.id}
+                        transport={session.transport}
+                        room={room}
+                        disabled={!roomOpen || busy !== null}
+                        onApply={applyRoomSettings}
+                      />
                     )}
                   </div>
                 </Section>
@@ -2218,6 +2281,19 @@ function roomRef(roomId: string | null): string {
   return roomId;
 }
 
+function statusBarMatchType(matchType: MatchType): string {
+  switch (matchType) {
+    case 'team_versus':
+      return 'Team VS.';
+    case 'tag_coop':
+      return 'Tag Coop';
+    case 'tag_team_versus':
+      return 'Tag Team VS.';
+    default:
+      return 'Head to Head';
+  }
+}
+
 const STATUS_DOTS: { kind: ConnectionKind; label: string }[] = [
   { kind: 'irc', label: 'IRC (stable)' },
   { kind: 'referee_hub', label: 'Referee Hub (lazer)' },
@@ -2341,7 +2417,7 @@ function WorkbenchStatusBar({
         {showRoomStatus ? (
           room ? (
             <div className="wb-status-item wb-status-room-info">
-              <span>{room.matchType === 'team_versus' ? 'Team VS.' : 'Head to Head'}</span>
+              <span>{statusBarMatchType(room.matchType)}</span>
               <span className="status-sep" aria-hidden="true" />
               <span>
                 {t('locked')}: {room.locked ? t('yes') : t('no')}

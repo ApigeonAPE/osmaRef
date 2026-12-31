@@ -23,6 +23,7 @@ import {
   BindMatchInputSchema,
   SetFirstTeamsInputSchema,
   TournamentSchema,
+  UpdateRoomSettingsInputSchema,
   type DesktopEvent,
   type Settings,
 } from '@osmaref/contracts';
@@ -75,6 +76,13 @@ export function registerIpc(ctx: IpcContext): void {
     if (window && !window.isDestroyed()) {
       window.webContents.send(IPC.event, event);
     }
+  };
+
+  const scheduleProfileRefresh = (force = false): void => {
+    void ctx.server
+      .refreshProfile({ force })
+      .then((changed) => (changed ? ctx.connections.refreshServerStatus() : undefined))
+      .catch(() => undefined);
   };
 
   // Wire transport events to the renderer.
@@ -140,8 +148,10 @@ export function registerIpc(ctx: IpcContext): void {
     ctx.logger.runtime(parsed.level, 'renderer', parsed.message, parsed.details ?? undefined);
   });
   handle(IPC.appUpdateSupported, () => ctx.updates.isSupported());
+  handle(IPC.appUpdateState, () => ctx.updates.getState());
   handle(IPC.appUpdateCheck, () => ctx.updates.check());
   handle(IPC.appUpdateDownload, () => ctx.updates.download());
+  handle(IPC.appUpdateCancel, () => ctx.updates.cancelDownload());
   handle(IPC.appUpdateInstall, () => ctx.updates.install());
 
   handle(IPC.winbyList, () => ctx.winby.list());
@@ -331,6 +341,17 @@ export function registerIpc(ctx: IpcContext): void {
   handle(IPC.sessionsKickPlayer, (input) =>
     ctx.connections.kickPlayer(parse(PlayerActionInputSchema, input, 'player kick')),
   );
+  handle(IPC.sessionsSyncRoom, (sessionId) =>
+    ctx.connections.syncRoom(parse(z.string().min(1).max(128), sessionId, 'session id')),
+  );
+  handle(IPC.sessionsSendLastMapResult, (sessionId) =>
+    ctx.connections.sendLastMapResult(parse(z.string().min(1).max(128), sessionId, 'session id')),
+  );
+  handle(IPC.sessionsUpdateRoomSettings, (input) =>
+    ctx.connections.updateRoomSettings(
+      parse(UpdateRoomSettingsInputSchema, input, 'room settings'),
+    ),
+  );
   handle(IPC.sessionsEvents, (id, limit) =>
     ctx.store.listEvents(
       String(id),
@@ -358,7 +379,8 @@ export function registerIpc(ctx: IpcContext): void {
 
   handle(IPC.authLogin, async () => {
     const status = await ctx.server.login();
-    await ctx.connections.refreshServerStatus();
+    await ctx.connections.refreshServerStatus(status);
+    if (status.authenticated) scheduleProfileRefresh(true);
     // Referee Hub connection is disabled while the client cannot request
     // multiplayer.write_manage; restore this block to re-enable it.
     // if (status.authenticated) {
@@ -378,12 +400,13 @@ export function registerIpc(ctx: IpcContext): void {
     } catch (error) {
       console.warn('[osmaRef] Referee Hub disconnect on logout failed:', error);
     }
-    await ctx.connections.refreshServerStatus();
+    await ctx.connections.refreshServerStatus(status);
     return status;
   });
   handle(IPC.authStatus, async () => {
     const status = await ctx.server.status();
-    await ctx.connections.refreshServerStatus();
+    await ctx.connections.refreshServerStatus(status);
+    if (status.authenticated) scheduleProfileRefresh(false);
     return status;
   });
 

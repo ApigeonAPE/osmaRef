@@ -682,6 +682,165 @@ describe('automatic messages in an IRC room', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('sends the last map result manually with the same output as built-in result automation', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'osmaref-conn-manual-result-'));
+    const store = await createAppStore(dir);
+    const send = vi.fn(async (_channel: string, _text: string) => undefined);
+    const logger = {
+      runtime: vi.fn(),
+      diagnostic: vi.fn(),
+      setEmitter: vi.fn(),
+      getRuntimeLogs: vi.fn(() => []),
+      getDiagnostics: vi.fn(() => []),
+    } as unknown as AppLogger;
+    const settings = {
+      get: () => ({ ...DEFAULT_SETTINGS }),
+      getIrcPassword: () => null,
+    } as unknown as SettingsStore;
+    const server = { osu: {} } as unknown as ServerClient;
+    const manager = new ConnectionManager({
+      store,
+      settings,
+      winby: new WinByStore(dir),
+      server,
+      logger,
+      emit: () => undefined,
+    });
+
+    try {
+      const tournament = createEmptyTournament('Cup');
+      tournament.teams = [
+        { id: 0, name: 'Alpha', seed: null, captainUserId: null, members: [] },
+        { id: 1, name: 'Beta', seed: null, captainUserId: null, members: [] },
+      ];
+      // Deliberately leave automation.beatmap_completed empty: manual send does not depend on it.
+      tournament.automation.beatmap_completed = [];
+      store.saveTournament(tournament);
+
+      const session = MatchSessionSchema.parse({
+        id: 'session-manual-1',
+        tournamentId: tournament.id,
+        matchId: 'match-1',
+        tournamentRevision: tournament.revision,
+        matchName: 'Alpha vs Beta',
+        teamOneId: '0',
+        teamTwoId: '1',
+        transport: 'irc',
+        status: 'active',
+        bestOf: 5,
+        roomId: '123',
+        roomName: 'Room',
+        wins: { team_one: 1, team_two: 0 },
+        queue: [{ id: 'q-0', stepId: 'phase:0', kind: 'pick', side: 'team_two', index: 1, count: 1 }],
+        cursor: 0,
+        results: [],
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      });
+      store.saveSession(session);
+
+      const internal = manager as unknown as {
+        ircChat: { send: typeof send };
+        channels: Map<string, string>;
+      };
+      internal.ircChat = { send };
+      internal.channels.set(session.id, '#mp_123');
+
+      await expect(manager.sendLastMapResult(session.id)).rejects.toThrow('no map result to send');
+
+      store.saveSession({
+        ...session,
+        matchPlayers: [
+          { userId: 10, username: 'P1', team: 'red', slot: 0 },
+          { userId: 20, username: 'P2', team: 'blue', slot: 1 },
+        ],
+        results: [
+          {
+            id: 'r1',
+            slotLabel: 'NM1',
+            beatmapId: 1001,
+            scores: [
+              {
+                userId: 10,
+                username: 'P1',
+                score: 900000,
+                accuracy: 0.99,
+                maxCombo: 500,
+                misses: 0,
+                mods: [],
+                passed: true,
+              },
+              {
+                userId: 20,
+                username: 'P2',
+                score: 800000,
+                accuracy: 0.97,
+                maxCombo: 450,
+                misses: 1,
+                mods: [],
+                passed: true,
+              },
+            ],
+            winner: 'team_one',
+            teamMapScores: { team_one: 900000, team_two: 800000 },
+            source: 'irc',
+            recordedAt: '2026-01-01T00:05:00.000Z',
+            winByRuleId: 'builtin:higher-score',
+            needsReview: false,
+          },
+        ],
+      });
+
+      await manager.sendLastMapResult(session.id);
+
+      expect(send.mock.calls).toEqual([
+        ['#mp_123', 'NM1 finished | Alpha win by 100000'],
+        ['#mp_123', 'Alpha score: 900000 | Beta score: 800000'],
+        ['#mp_123', 'Alpha | 1 - 0 | Beta \\\\ Next pick: Beta'],
+      ]);
+
+      // Manual send queues behind in-flight automation instead of interleaving lines.
+      const ordered: string[] = [];
+      let releaseFirstAuto!: () => void;
+      const firstAutoGate = new Promise<void>((resolve) => { releaseFirstAuto = resolve; });
+      const slowSend = vi.fn(async (_channel: string, text: string) => {
+        ordered.push(text);
+        if (ordered.length === 1) await firstAutoGate;
+        return undefined;
+      });
+      internal.ircChat = { send: slowSend };
+      const latestTournament = store.getTournament(tournament.id)!;
+      latestTournament.automation.beatmap_completed = [
+        { type: 'chat', template: 'auto-1' },
+        { type: 'chat', template: 'auto-2' },
+      ];
+      store.saveTournament(latestTournament);
+      const savedSession = store.getSession(session.id)!;
+      const autoInternal = manager as unknown as {
+        runAutomation: (
+          t: Tournament,
+          s: MatchSession,
+          trigger: 'beatmap_completed',
+        ) => void;
+      };
+      autoInternal.runAutomation(latestTournament, savedSession, 'beatmap_completed');
+      const manualPromise = manager.sendLastMapResult(session.id);
+      await vi.waitFor(() => expect(ordered).toEqual(['auto-1']));
+      releaseFirstAuto();
+      await manualPromise;
+      expect(ordered).toEqual([
+        'auto-1',
+        'auto-2',
+        'NM1 finished | Alpha win by 100000',
+        'Alpha score: 900000 | Beta score: 800000',
+        'Alpha | 1 - 0 | Beta \\\\ Next pick: Beta',
+      ]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('slot ruleset resolution (Keep mode)', () => {

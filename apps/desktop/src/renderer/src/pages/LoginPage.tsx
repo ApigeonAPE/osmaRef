@@ -5,6 +5,7 @@ import { useModel } from '../useOsmaRef';
 import { useSettings } from '../settings';
 import { useI18n } from '../i18n';
 import { errorText } from '../errors';
+import { Icon } from '../components/Icon';
 import { Section, Field } from '../ui';
 
 /**
@@ -37,7 +38,7 @@ export function LoginPage() {
   >(undefined);
 
   const user = model.state?.user ?? null;
-  const userId = user?.userId ?? null;
+  const avatarSrc = user ? (user.avatarUrl || `https://a.ppy.sh/${user.userId}`) : null;
   const ircConnected =
     model.state?.connections.find((entry) => entry.kind === 'irc')?.status === 'connected';
   const authorized = Boolean(model.serverStatus?.authenticated);
@@ -56,7 +57,7 @@ export function LoginPage() {
 
   useEffect(() => {
     setAvatarFailed(false);
-  }, [userId]);
+  }, [avatarSrc]);
 
   const authorize = async () => {
     setBusy('authorize');
@@ -192,15 +193,15 @@ export function LoginPage() {
         <div className="login-row login-oauth">
           <div className="login-identity">
             <div className="login-avatar" title={user?.username ?? undefined}>
-              {user && userId !== null && !avatarFailed ? (
+              {user && avatarSrc && !avatarFailed ? (
                 <img
-                  key={userId}
-                  src={`https://a.ppy.sh/${userId}`}
+                  key={avatarSrc}
+                  src={avatarSrc}
                   alt={user.username}
                   onError={() => setAvatarFailed(true)}
                 />
               ) : (
-                <span className="login-avatar-fallback" aria-hidden="true" />
+                <Icon name="person" size="lg" filled className="login-avatar-fallback" />
               )}
             </div>
             {user ? <span className="login-username">{user.username}</span> : null}

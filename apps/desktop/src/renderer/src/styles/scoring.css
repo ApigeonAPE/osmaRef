@@ -181,7 +181,26 @@
 
 .result-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
+}
+
+.room-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.room-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.room-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
 }
 
 .result-diff {

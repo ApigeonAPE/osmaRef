@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   EmbeddedWinByRuleSchema,
+  MatchTypeSchema,
+  RoomWinConditionSchema,
   TournamentSchema,
   type EmbeddedWinByRule,
   type Tournament,
@@ -45,7 +47,11 @@ export type RoomSummary = z.infer<typeof RoomSummarySchema>;
 
 export const AppStateSchema = z.object({
   user: z
-    .object({ userId: z.number().int().positive(), username: z.string().min(1) })
+    .object({
+      userId: z.number().int().positive(),
+      username: z.string().min(1),
+      avatarUrl: z.string().nullable().default(null),
+    })
     .nullable()
     .default(null),
   server: z.object({
@@ -164,6 +170,45 @@ export const MpCommandResultSchema = z.object({
 });
 export type MpCommandResult = z.infer<typeof MpCommandResultSchema>;
 
+export const UpdateChannelSchema = z.enum(['release', 'preview']);
+export type UpdateChannel = z.infer<typeof UpdateChannelSchema>;
+
+export const AvailableUpdateSchema = z.object({
+  version: z.string().min(1),
+  size: z.number().nonnegative().default(0),
+  notes: z.string().nullable().default(null),
+});
+export type AvailableUpdate = z.infer<typeof AvailableUpdateSchema>;
+
+export const UpdateProgressSchema = z.object({
+  percent: z.number().min(0).max(100),
+  transferred: z.number().nonnegative(),
+  total: z.number().nonnegative(),
+  bytesPerSecond: z.number().nonnegative(),
+});
+export type UpdateProgress = z.infer<typeof UpdateProgressSchema>;
+
+export const UpdateStatusSchema = z.enum([
+  'idle',
+  'checking',
+  'available',
+  'downloading',
+  'downloaded',
+]);
+export type UpdateStatus = z.infer<typeof UpdateStatusSchema>;
+
+export const UpdateModeSchema = z.enum(['auto', 'manual']);
+export type UpdateMode = z.infer<typeof UpdateModeSchema>;
+
+export const UpdateStateSchema = z.object({
+  supported: z.boolean(),
+  mode: UpdateModeSchema.default('auto'),
+  status: UpdateStatusSchema,
+  update: AvailableUpdateSchema.nullable().default(null),
+  progress: UpdateProgressSchema.nullable().default(null),
+});
+export type UpdateState = z.infer<typeof UpdateStateSchema>;
+
 export const DesktopEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('app_state'), state: AppStateSchema }),
   z.object({ type: z.literal('chat_message'), message: ChatMessageSchema }),
@@ -195,6 +240,7 @@ export const DesktopEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('update_downloaded') }),
   z.object({ type: z.literal('update_error'), message: z.string().min(1) }),
+  z.object({ type: z.literal('update_state'), state: UpdateStateSchema }),
   z.object({ type: z.literal('tournaments_changed') }),
   /** A tracked remote tournament was rewritten from its source. */
   z.object({
@@ -225,6 +271,7 @@ export interface ServerStatus {
   authenticated: boolean;
   username: string | null;
   userId: number | null;
+  avatarUrl: string | null;
   expiresAt: string | null;
 }
 
@@ -276,9 +323,6 @@ export interface BeatmapLookupResult {
   beatmaps: BeatmapInfo[];
   failed: BeatmapLookupFailure[];
 }
-
-export const UpdateChannelSchema = z.enum(['release', 'preview']);
-export type UpdateChannel = z.infer<typeof UpdateChannelSchema>;
 
 export type UpdateCheckResult =
   | { status: 'unsupported' }
@@ -546,6 +590,14 @@ export const PlayerActionInputSchema = z.object({
   userId: z.number().int().positive(),
 });
 
+export const UpdateRoomSettingsInputSchema = z.object({
+  sessionId: z.string().min(1).max(128),
+  teamMode: MatchTypeSchema.optional(),
+  winCondition: RoomWinConditionSchema.optional(),
+  maxParticipants: z.number().int().min(0).max(16).optional(),
+});
+export type UpdateRoomSettingsInput = z.infer<typeof UpdateRoomSettingsInputSchema>;
+
 export const PlayerInviteInputSchema = z.object({
   sessionId: z.string().min(1).max(128),
   /** Username, `#user_id`, or a cleaned user URL. */
@@ -606,10 +658,12 @@ export interface DesktopApi {
     exportAllLogs(): Promise<string | null>;
     /** Reports a renderer failure; the main process logs it under `renderer`. */
     clientLog(input: ClientLogInput): Promise<void>;
-    /** Returns `unsupported` for the portable zip build, which has no updater feed. */
+    /** Whether update checks are enabled for this build. */
     isUpdateSupported(): Promise<boolean>;
+    getUpdateState(): Promise<UpdateState>;
     checkUpdate(): Promise<UpdateCheckResult>;
     downloadUpdate(): Promise<void>;
+    cancelUpdateDownload(): Promise<void>;
     installUpdate(): Promise<void>;
     onEvent(listener: (event: DesktopEvent) => void): () => void;
   };
@@ -694,6 +748,9 @@ export interface DesktopApi {
     removePlaylistBeatmap(input: { sessionId: string; playlistItemId: string }): Promise<void>;
     invitePlayer(input: { sessionId: string; user: string }): Promise<void>;
     kickPlayer(input: { sessionId: string; userId: number }): Promise<void>;
+    syncRoom(sessionId: string): Promise<void>;
+    sendLastMapResult(sessionId: string): Promise<void>;
+    updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void>;
     getEvents(sessionId: string, limit?: number): Promise<SessionEvent[]>;
     getRoom(sessionId: string): Promise<RoomSnapshot | null>;
     /** Room logs, including rooms already removed from the session list. */
@@ -757,7 +814,9 @@ export const IPC = {
   appClientLog: 'app:client-log',
   appUpdateCheck: 'app:update-check',
   appUpdateSupported: 'app:update-supported',
+  appUpdateState: 'app:update-state',
   appUpdateDownload: 'app:update-download',
+  appUpdateCancel: 'app:update-cancel',
   appUpdateInstall: 'app:update-install',
 
   tournamentsList: 'tournaments:list',
@@ -808,6 +867,9 @@ export const IPC = {
   sessionsRemovePlaylistBeatmap: 'sessions:remove-playlist-beatmap',
   sessionsInvitePlayer: 'sessions:invite-player',
   sessionsKickPlayer: 'sessions:kick-player',
+  sessionsSyncRoom: 'sessions:sync-room',
+  sessionsSendLastMapResult: 'sessions:send-last-map-result',
+  sessionsUpdateRoomSettings: 'sessions:update-room-settings',
   sessionsEvents: 'sessions:events',
   sessionsRoom: 'sessions:room',
 

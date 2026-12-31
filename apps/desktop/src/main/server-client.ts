@@ -38,12 +38,17 @@ class ServerRequestError extends Error {
  * need the client secret). It returns the token set once; afterwards all
  * osu!web calls happen locally through {@link OsuApiClient}.
  */
+const PROFILE_REFRESH_COOLDOWN_MS = 60_000;
+
 export class ServerClient {
   private readonly deps: ServerClientDeps;
   private loginAbort: AbortController | null = null;
   private loginTask: Promise<ServerStatus> | null = null;
   private authRevision = 0;
   private refreshTask: Promise<string> | null = null;
+  private profileTask: Promise<boolean> | null = null;
+  private tokenWriteChain: Promise<void> = Promise.resolve();
+  private lastProfileSyncAt = 0;
   readonly osu: OsuApiClient;
 
   constructor(deps: ServerClientDeps) {
@@ -133,6 +138,8 @@ export class ServerClient {
           }
           const signedInRevision = ++this.authRevision;
           this.refreshTask = null;
+          this.profileTask = null;
+          this.lastProfileSyncAt = 0;
           await this.deps.setTokens(tokens);
           return signedInRevision === this.authRevision ? this.toStatus(tokens) : this.anonymous();
         }
@@ -189,8 +196,63 @@ export class ServerClient {
     this.authRevision += 1;
     this.cancelLogin();
     this.refreshTask = null;
+    this.profileTask = null;
+    this.lastProfileSyncAt = 0;
     await this.deps.setTokens(null);
     return this.anonymous();
+  }
+
+  /**
+   * Refreshes the signed-in account's username and versioned avatar URL from
+   * osu! `/me`. Returns true only when stored profile fields changed.
+   */
+  refreshProfile(options?: { force?: boolean }): Promise<boolean> {
+    if (!this.deps.getTokens()) return Promise.resolve(false);
+    if (
+      !options?.force &&
+      this.lastProfileSyncAt > 0 &&
+      Date.now() - this.lastProfileSyncAt < PROFILE_REFRESH_COOLDOWN_MS
+    ) {
+      return Promise.resolve(false);
+    }
+    if (this.profileTask) return this.profileTask;
+
+    const revision = this.authRevision;
+    const task = (async () => {
+      try {
+        const me = await this.osu.me();
+        if (revision !== this.authRevision) return false;
+        return await this.updateTokens(revision, (current) => {
+          if (!current || !Number.isSafeInteger(me.userId) || current.userId !== me.userId) {
+            return null;
+          }
+          this.lastProfileSyncAt = Date.now();
+          const nextUsername = me.username.trim() || current.username;
+          const nextAvatarUrl = normalizeAvatarUrl(me.avatarUrl);
+          const prevAvatarUrl = normalizeAvatarUrl(current.avatarUrl);
+          if (current.username === nextUsername && prevAvatarUrl === nextAvatarUrl) {
+            return null;
+          }
+          return {
+            ...current,
+            username: nextUsername,
+            avatarUrl: nextAvatarUrl,
+          };
+        });
+      } catch (error) {
+        this.diag(
+          'warn',
+          'auth',
+          `profile refresh failed: ${errorMessage(error)}`,
+          errorDetails(error),
+        );
+        return false;
+      }
+    })().finally(() => {
+      if (this.profileTask === task) this.profileTask = null;
+    });
+    this.profileTask = task;
+    return task;
   }
 
   /** Returns a valid access token, refreshing it through the server if needed. */
@@ -209,6 +271,27 @@ export class ServerClient {
     return this.osu.getUserByName(username);
   }
 
+  private updateTokens(
+    expectedRevision: number,
+    buildNext: (current: OAuthTokenSet | null) => OAuthTokenSet | null,
+  ): Promise<boolean> {
+    const run = async (): Promise<boolean> => {
+      if (expectedRevision !== this.authRevision) return false;
+      const current = this.deps.getTokens();
+      const next = buildNext(current);
+      if (!next) return false;
+      if (expectedRevision !== this.authRevision) return false;
+      await this.deps.setTokens(next);
+      return expectedRevision === this.authRevision;
+    };
+    const task = this.tokenWriteChain.then(run, run);
+    this.tokenWriteChain = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
   private refresh(): Promise<string> {
     if (this.refreshTask) return this.refreshTask;
     const tokens = this.deps.getTokens();
@@ -220,17 +303,26 @@ export class ServerClient {
         method: 'POST',
         body: { refreshToken: tokens.refreshToken },
       });
-      const next: OAuthTokenSet = {
-        accessToken: payload.accessToken,
-        refreshToken: payload.refreshToken,
-        expiresAt: Date.parse(payload.expiresAt),
-        userId: tokens.userId,
-        username: tokens.username,
-      };
       if (revision !== this.authRevision) throw new Error('login session changed');
-      await this.deps.setTokens(next);
-      if (revision !== this.authRevision) throw new Error('login session changed');
-      return next.accessToken;
+      const expiresAt = Date.parse(payload.expiresAt);
+      let accessToken: string | null = null;
+      const saved = await this.updateTokens(revision, (current) => {
+        const base = current ?? tokens;
+        const next: OAuthTokenSet = {
+          accessToken: payload.accessToken,
+          refreshToken: payload.refreshToken,
+          expiresAt,
+          userId: base.userId,
+          username: base.username,
+          avatarUrl: normalizeAvatarUrl(base.avatarUrl),
+        };
+        accessToken = next.accessToken;
+        return next;
+      });
+      if (!saved || !accessToken || revision !== this.authRevision) {
+        throw new Error('login session changed');
+      }
+      return accessToken;
     })().finally(() => {
       if (this.refreshTask === task) this.refreshTask = null;
     });
@@ -244,6 +336,7 @@ export class ServerClient {
       authenticated: true,
       username: tokens.username,
       userId: tokens.userId,
+      avatarUrl: normalizeAvatarUrl(tokens.avatarUrl),
       expiresAt: new Date(tokens.expiresAt).toISOString(),
     };
   }
@@ -254,6 +347,7 @@ export class ServerClient {
       authenticated: false,
       username: null,
       userId: null,
+      avatarUrl: null,
       expiresAt: null,
     };
   }
@@ -303,6 +397,12 @@ export class ServerClient {
   private diag(level: LogLevel, scope: LogScope, message: string, details?: string): void {
     this.deps.onDiagnostic?.(level, scope, message, details);
   }
+}
+
+function normalizeAvatarUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return /^https:\/\//i.test(trimmed) ? trimmed : null;
 }
 
 function errorMessage(error: unknown): string {

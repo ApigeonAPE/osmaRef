@@ -9,6 +9,7 @@ export interface OAuthTokenSet {
   expiresAt: number;
   userId: number;
   username: string;
+  avatarUrl?: string | null;
 }
 
 /**

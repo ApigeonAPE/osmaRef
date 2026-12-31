@@ -87,6 +87,7 @@ export interface MatchTransport {
   listRooms(): Promise<string[]>;
   createRoom(request: CreateRoomRequest): Promise<RoomSnapshot>;
   joinRoom(roomId: string): Promise<RoomSnapshot>;
+  syncRoom(roomId: string): Promise<void>;
   closeRoom(roomId: string): Promise<void>;
   invitePlayer(roomId: string, user: UserRef): Promise<void>;
   kickPlayer(roomId: string, user: UserRef): Promise<void>;

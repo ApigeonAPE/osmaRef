@@ -316,6 +316,8 @@ export interface BanchoRoomState {
   beatmapTitle: string | null;
   /** Keyed by lower-cased username. */
   players: Map<string, BanchoPlayer>;
+  /** Tracks a `!mp settings` roster burst so departed players are pruned cleanly. */
+  pendingRoster: { expected: number; keys: Set<string>; joined: Set<string> } | null;
   lastRoll: { username: string; value: number } | null;
   startedAt: string | null;
 }
@@ -334,6 +336,7 @@ export function createBanchoRoomState(roomId: string): BanchoRoomState {
     beatmapId: null,
     beatmapTitle: null,
     players: new Map(),
+    pendingRoster: null,
     lastRoll: null,
     startedAt: null,
   };
@@ -353,7 +356,15 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       }
       if (event.winCondition) state.winCondition = event.winCondition;
       if (event.slots !== undefined) state.size = event.slots;
-      if (event.players !== undefined) state.playerCount = event.players;
+      if (event.players !== undefined) {
+        state.playerCount = event.players;
+        if (event.players <= 0) {
+          state.players.clear();
+          state.pendingRoster = null;
+        } else {
+          state.pendingRoster = { expected: event.players, keys: new Set(), joined: new Set() };
+        }
+      }
       return;
     case 'lock_state':
       state.locked = event.locked;
@@ -392,9 +403,25 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       state.beatmapId = event.beatmapId;
       state.beatmapTitle = event.title;
       return;
-    case 'roster':
-      state.players.set(event.player.username.toLowerCase(), event.player);
+    case 'roster': {
+      const key = event.player.username.toLowerCase();
+      state.players.set(key, event.player);
+      if (state.pendingRoster) {
+        state.pendingRoster.keys.add(key);
+        if (state.pendingRoster.keys.size >= state.pendingRoster.expected) {
+          for (const existingKey of [...state.players.keys()]) {
+            if (
+              !state.pendingRoster.keys.has(existingKey) &&
+              !state.pendingRoster.joined.has(existingKey)
+            ) {
+              state.players.delete(existingKey);
+            }
+          }
+          state.pendingRoster = null;
+        }
+      }
       return;
+    }
     case 'player_joined': {
       const key = event.username.toLowerCase();
       const existing = state.players.get(key);
@@ -406,11 +433,17 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
         mods: existing?.mods ?? [],
         ready: existing?.ready ?? false,
       });
+      if (state.pendingRoster) {
+        state.pendingRoster.joined.add(key);
+      }
       return;
     }
-    case 'player_left':
-      state.players.delete(event.username.toLowerCase());
+    case 'player_left': {
+      const key = event.username.toLowerCase();
+      state.players.delete(key);
+      state.pendingRoster?.joined.delete(key);
       return;
+    }
     case 'player_moved': {
       const player = state.players.get(event.username.toLowerCase());
       if (player) player.slot = event.slot;
@@ -429,6 +462,9 @@ export function applyBanchoEvent(state: BanchoRoomState, event: BanchoEvent): vo
       return;
     case 'all_ready':
       for (const player of state.players.values()) player.ready = true;
+      return;
+    case 'match_closed':
+      state.pendingRoster = null;
       return;
     default:
       return;

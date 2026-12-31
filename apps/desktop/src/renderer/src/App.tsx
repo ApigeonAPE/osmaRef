@@ -4,7 +4,9 @@ import { I18nProvider, useI18n } from './i18n';
 import { SettingsProvider } from './settings';
 import { ThemeProvider } from './theme';
 import { ToastProvider } from './toast';
+import { UpdateProvider, useUpdate } from './update';
 import { UpdateDialog } from './UpdateDialog';
+import { Icon } from './components/Icon';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { WorkbenchPage } from './pages/WorkbenchPage';
 import { CreateRoomPage } from './pages/CreateRoomPage';
@@ -29,10 +31,12 @@ export function App() {
       <ThemeProvider>
         <I18nProvider>
           <ToastProvider>
-            <ModelProvider>
-              <Shell />
-            </ModelProvider>
-            <UpdateDialog />
+            <UpdateProvider>
+              <ModelProvider>
+                <Shell />
+              </ModelProvider>
+              <UpdateDialog />
+            </UpdateProvider>
           </ToastProvider>
         </I18nProvider>
       </ThemeProvider>
@@ -70,6 +74,8 @@ function Shell() {
             <StatusRow kind="chat" label="Chat (osu!web)" />
           </div>
 
+          <SidebarUpdate />
+
           <SidebarUser onOpen={() => setPage('login')} />
         </aside>
       ) : null}
@@ -99,15 +105,50 @@ function Shell() {
   );
 }
 
+function SidebarUpdate() {
+  const { state, openDialog } = useUpdate();
+  const { t } = useI18n();
+
+  if (!state.update || (state.status !== 'downloading' && state.status !== 'downloaded')) {
+    return null;
+  }
+
+  const percent = state.progress?.percent ?? 0;
+  const ready = state.status === 'downloaded';
+
+  return (
+    <button
+      type="button"
+      className={`sidebar-update${ready ? ' ready' : ''}`}
+      onClick={openDialog}
+    >
+      <span className="sidebar-update-head">
+        <span className="sidebar-update-title">
+          {ready ? `v${state.update.version}` : t('Downloading update')}
+        </span>
+        <span className="sidebar-update-meta">
+          {ready ? t('Restart to install') : `${Math.round(percent)}%`}
+        </span>
+      </span>
+      {ready ? null : (
+        <span className="update-progress-track">
+          <span className="update-progress-fill" style={{ width: `${percent}%` }} />
+        </span>
+      )}
+    </button>
+  );
+}
+
 function SidebarUser({ onOpen }: { onOpen: () => void }) {
   const model = useModel();
   const { t } = useI18n();
   const user = model.state?.user ?? null;
+  const avatarSrc = user ? (user.avatarUrl || `https://a.ppy.sh/${user.userId}`) : null;
   const [avatarFailed, setAvatarFailed] = useState(false);
 
   useEffect(() => {
     setAvatarFailed(false);
-  }, [user?.userId]);
+  }, [avatarSrc]);
 
   return (
     <button
@@ -118,12 +159,15 @@ function SidebarUser({ onOpen }: { onOpen: () => void }) {
     >
       {user ? (
         <>
-          {avatarFailed ? (
-            <span className="sidebar-avatar sidebar-avatar-fallback" aria-hidden="true" />
+          {avatarFailed || !avatarSrc ? (
+            <span className="sidebar-avatar sidebar-avatar-fallback" aria-hidden="true">
+              <Icon name="person" size="sm" filled />
+            </span>
           ) : (
             <img
+              key={avatarSrc}
               className="sidebar-avatar"
-              src={`https://a.ppy.sh/${user.userId}`}
+              src={avatarSrc}
               alt=""
               onError={() => setAvatarFailed(true)}
             />

@@ -772,3 +772,409 @@ describe('IRC heartbeat and reconnect', () => {
     }
   });
 });
+
+describe('IRC send rate limiting', () => {
+  it('spaces outgoing PRIVMSG and NOTICE lines by 100ms by default and observes right before write', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const observed: string[] = [];
+      const client = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        connectSocket: async () => socket as unknown as net.Socket,
+        onWireMessage: (message) => observed.push(`${message.command}:${message.text}`),
+      });
+
+      const connecting = client.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+      socket.sent.length = 0;
+
+      const p1 = client.privmsg('#mp_1', 'first\nsecond');
+      const p2 = client.notice('#mp_1', 'third');
+
+      expect(socket.sent).toEqual(['PRIVMSG #mp_1 :first\r\n']);
+      expect(observed).toEqual(['PRIVMSG:first']);
+
+      await vi.advanceTimersByTimeAsync(99);
+      expect(socket.sent).toEqual(['PRIVMSG #mp_1 :first\r\n']);
+      expect(observed).toEqual(['PRIVMSG:first']);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(socket.sent).toEqual(['PRIVMSG #mp_1 :first\r\n', 'PRIVMSG #mp_1 :second\r\n']);
+      expect(observed).toEqual(['PRIVMSG:first', 'PRIVMSG:second']);
+      await p1;
+
+      await vi.advanceTimersByTimeAsync(99);
+      expect(socket.sent).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(socket.sent).toEqual([
+        'PRIVMSG #mp_1 :first\r\n',
+        'PRIVMSG #mp_1 :second\r\n',
+        'NOTICE #mp_1 :third\r\n',
+      ]);
+      expect(observed).toEqual(['PRIVMSG:first', 'PRIVMSG:second', 'NOTICE:third']);
+      await p2;
+
+      client.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends immediately after being idle for at least 100ms', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const client = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+
+      const connecting = client.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+      socket.sent.length = 0;
+
+      await client.privmsg('#mp_1', 'one');
+      expect(socket.sent).toEqual(['PRIVMSG #mp_1 :one\r\n']);
+
+      await vi.advanceTimersByTimeAsync(100);
+      await client.privmsg('#mp_1', 'two');
+      expect(socket.sent).toEqual(['PRIVMSG #mp_1 :one\r\n', 'PRIVMSG #mp_1 :two\r\n']);
+
+      client.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('respects custom sendIntervalMs and allows disabling with 0', async () => {
+    vi.useFakeTimers();
+    try {
+      const customSocket = new FakeIrcSocket();
+      const customClient = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        sendIntervalMs: 250,
+        connectSocket: async () => customSocket as unknown as net.Socket,
+      });
+      const connecting = customClient.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      customSocket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+      customSocket.sent.length = 0;
+
+      const pCustom = Promise.all([
+        customClient.privmsg('#mp_1', 'a'),
+        customClient.privmsg('#mp_1', 'b'),
+      ]);
+      expect(customSocket.sent).toEqual(['PRIVMSG #mp_1 :a\r\n']);
+      await vi.advanceTimersByTimeAsync(249);
+      expect(customSocket.sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await pCustom;
+      expect(customSocket.sent).toEqual(['PRIVMSG #mp_1 :a\r\n', 'PRIVMSG #mp_1 :b\r\n']);
+      customClient.disconnect();
+
+      const fastSocket = new FakeIrcSocket();
+      const fastClient = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        sendIntervalMs: 0,
+        connectSocket: async () => fastSocket as unknown as net.Socket,
+      });
+      const fastConnecting = fastClient.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      fastSocket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await fastConnecting;
+      fastSocket.sent.length = 0;
+
+      await Promise.all([
+        fastClient.privmsg('#mp_1', 'x'),
+        fastClient.privmsg('#mp_1', 'y'),
+      ]);
+      expect(fastSocket.sent).toEqual(['PRIVMSG #mp_1 :x\r\n', 'PRIVMSG #mp_1 :y\r\n']);
+      fastClient.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects queued messages without writing or observing when disconnected', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const observed: string[] = [];
+      const client = new IrcClient({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        connectSocket: async () => socket as unknown as net.Socket,
+        onWireMessage: (message) => observed.push(message.text),
+      });
+
+      const connecting = client.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+      socket.sent.length = 0;
+
+      const p1 = client.privmsg('#mp_1', 'sent-now');
+      const p2 = client.privmsg('#mp_1', 'dropped-1');
+      const p3 = client.notice('#mp_1', 'dropped-2');
+      await p1;
+
+      client.disconnect();
+      await expect(p2).rejects.toThrow('IRC socket is not connected');
+      await expect(p3).rejects.toThrow('IRC socket is not connected');
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(socket.sent).toEqual(['PRIVMSG #mp_1 :sent-now\r\n', 'QUIT :leaving\r\n']);
+      expect(observed).toEqual(['sent-now']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shares the FIFO 100ms queue across IrcChatTransport and IrcMatchTransport', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const transport = new IrcMatchTransport({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+
+      const connecting = transport.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+      const chat = new IrcChatTransport(transport.irc, 'referee');
+      socket.sent.length = 0;
+
+      const editTask = transport.editBeatmap('42', {
+        beatmapId: 12345,
+        rulesetId: 0,
+        requiredMods: ['NF'],
+        freemod: true,
+      });
+      const chatTask = chat.send('#mp_42', 'glhf');
+
+      expect(socket.sent).toEqual(['PRIVMSG #mp_42 :!mp map 12345 0\r\n']);
+
+      await vi.advanceTimersByTimeAsync(100);
+      expect(socket.sent).toEqual([
+        'PRIVMSG #mp_42 :!mp map 12345 0\r\n',
+        'PRIVMSG #mp_42 :!mp mods NF Freemod\r\n',
+      ]);
+      await editTask;
+
+      await vi.advanceTimersByTimeAsync(100);
+      expect(socket.sent).toEqual([
+        'PRIVMSG #mp_42 :!mp map 12345 0\r\n',
+        'PRIVMSG #mp_42 :!mp mods NF Freemod\r\n',
+        'PRIVMSG #mp_42 :glhf\r\n',
+      ]);
+      await chatTask;
+
+      await transport.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends a single !mp set when updating teamMode/winCondition with size, or !mp size for size only', async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeIrcSocket();
+      const transport = new IrcMatchTransport({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+
+      const connecting = transport.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+
+      const internal = transport as unknown as {
+        rooms: Map<string, ReturnType<typeof createBanchoRoomState>>;
+      };
+      const state = createBanchoRoomState('99');
+      state.matchType = 'team_versus';
+      state.winCondition = 'ScoreV2';
+      state.size = 8;
+      state.players.set('alice', {
+        userId: 1,
+        username: 'Alice',
+        slot: 0,
+        team: 'red',
+        mods: [],
+        ready: false,
+      });
+      internal.rooms.set('99', state);
+      socket.sent.length = 0;
+
+      // Size-only patch sends only `!mp size`.
+      await transport.changeSettings('99', { maxParticipants: 12 });
+      expect(socket.sent).toEqual(['PRIVMSG #mp_99 :!mp size 12\r\n']);
+      expect(transport.snapshot('99').maxParticipants).toBe(12);
+
+      socket.sent.length = 0;
+      await vi.advanceTimersByTimeAsync(100);
+
+      // Team mode + win condition + size sends a single `!mp set` command.
+      await transport.changeSettings('99', {
+        teamMode: 'head_to_head',
+        winCondition: 'accuracy',
+        maxParticipants: 6,
+      });
+      expect(socket.sent).toEqual(['PRIVMSG #mp_99 :!mp set 0 1 6\r\n']);
+      const updated = transport.snapshot('99');
+      expect(updated.matchType).toBe('head_to_head');
+      expect(updated.winCondition).toBe('Accuracy');
+      expect(updated.maxParticipants).toBe(6);
+      expect(updated.players[0]?.team).toBeNull();
+
+      // syncRoom sends `!mp settings` and the resulting Players/Slot burst prunes departed players.
+      socket.sent.length = 0;
+      await vi.advanceTimersByTimeAsync(100);
+      await transport.syncRoom('99');
+      expect(socket.sent).toEqual(['PRIVMSG #mp_99 :!mp settings\r\n']);
+
+      const internalBot = transport as unknown as {
+        handleBotMessage: (from: string, target: string, text: string) => void;
+      };
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Players: 1');
+      // Still keeps the existing roster until all expected slots arrive.
+      expect(transport.snapshot('99').players.map((p) => p.username)).toEqual(['Alice']);
+      internalBot.handleBotMessage(
+        'BanchoBot',
+        '#mp_99',
+        'Slot 2  Ready     https://osu.ppy.sh/u/2 Bob [Team Blue]',
+      );
+      expect(transport.snapshot('99').players.map((p) => p.username)).toEqual(['Bob']);
+
+      // Players: 0 clears stale players immediately.
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Players: 0');
+      expect(transport.snapshot('99').players).toEqual([]);
+
+      // Interleaved BanchoBot notices and joins during `!mp settings` do not cancel stale pruning.
+      state.players.set('ghost', {
+        userId: 9,
+        username: 'Ghost',
+        slot: 0,
+        team: null,
+        mods: [],
+        ready: false,
+      });
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Players: 2');
+      internalBot.handleBotMessage(
+        'BanchoBot',
+        '#mp_99',
+        'Slot 1  Ready     https://osu.ppy.sh/u/1 Alice',
+      );
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Countdown ends in 10 seconds');
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'All players are ready');
+      internalBot.handleBotMessage('BanchoBot', '#mp_99', 'Charlie joined in slot 3.');
+      internalBot.handleBotMessage(
+        'BanchoBot',
+        '#mp_99',
+        'Slot 2  Not Ready https://osu.ppy.sh/u/2 Bob',
+      );
+      expect(transport.snapshot('99').players.map((p) => p.username)).toEqual([
+        'Alice',
+        'Bob',
+        'Charlie',
+      ]);
+
+      await transport.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cleans up timed-out createRoom entries without unhandled rejections', async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const socket = new FakeIrcSocket();
+      const transport = new IrcMatchTransport({
+        host: 'irc.ppy.sh',
+        port: 6667,
+        username: 'referee',
+        password: 'token',
+        sendIntervalMs: 30_000,
+        pingIntervalMs: 600_000,
+        connectSocket: async () => socket as unknown as net.Socket,
+      });
+
+      const connecting = transport.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(':cho.ppy.sh 001 referee :Welcome');
+      await connecting;
+
+      // Occupy the send interval so `!mp make` waits longer than the 25s timeout.
+      await transport.irc!.privmsg('#lobby', 'occupy');
+      const firstCreate = transport.createRoom({
+        name: 'First',
+        rulesetId: 0,
+        teamMode: 'team_versus',
+        winCondition: 'score_v2',
+        maxParticipants: 8,
+      });
+      const firstAssertion = expect(firstCreate).rejects.toThrow(
+        'Bancho did not confirm room creation.',
+      );
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await firstAssertion;
+      expect(unhandled).toEqual([]);
+
+      // A subsequent room creation must not consume the expired pending entry.
+      await vi.advanceTimersByTimeAsync(30_000);
+      const secondCreate = transport.createRoom({
+        name: 'Second',
+        rulesetId: 0,
+        teamMode: 'team_versus',
+        winCondition: 'score_v2',
+        maxParticipants: 8,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      socket.pushLine(
+        ':BanchoBot!cho@ppy.sh PRIVMSG referee :Created the tournament match https://osu.ppy.sh/mp/55555 Second',
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      const snapshot = await secondCreate;
+      expect(snapshot.roomId).toBe('55555');
+
+      await transport.disconnect();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      vi.useRealTimers();
+    }
+  });
+});

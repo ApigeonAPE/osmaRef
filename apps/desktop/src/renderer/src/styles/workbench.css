@@ -314,17 +314,6 @@
   flex: 1;
 }
 
-.room-status-card {
-  display: flex;
-  flex-direction: column;
-}
-
-.room-status-actions {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
 .room-list {
   display: flex;
   flex-direction: column;
@@ -377,10 +366,6 @@ input.compact-input {
   height: var(--control-h-sm);
   padding: 0 8px;
   font-size: 12px;
-}
-
-.wb-right .room-status-card {
-  flex: none;
 }
 
 /* DOM order keeps the two cards together; `order` puts Results above Mappool. */

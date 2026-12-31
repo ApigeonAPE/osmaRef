@@ -12,6 +12,7 @@ import {
   findStageForMatch,
   findTeam,
   isRoomOpen,
+  isTeamModeAllowed,
   labelSlots,
   matchTeamIds,
   buildRoomName,
@@ -45,11 +46,13 @@ import {
   type MpCommandResult,
   type PlayerScore,
   type RoomSnapshot,
+  type ServerStatus,
   type SessionEvent,
   type SessionEventCategory,
   type SessionEventType,
   type Tournament,
   type TournamentMode,
+  type UpdateRoomSettingsInput,
   type Webhook,
   sessionEventCategory,
   toLobbyLogSession,
@@ -73,6 +76,7 @@ import {
   automationActionsFor,
   expandAutomationMessages,
   formatResultMessages,
+  isSlotSizeAllowed,
   type TemplateContext,
   linkRoom,
   normalizeBestOf,
@@ -114,6 +118,7 @@ import {
   type MatchTransport,
   type MplinkGame,
   type MpContext,
+  type RoomSettingsPatch,
   type TransportEvent,
 } from '@osmaref/adapters';
 import type { AppStore } from './store';
@@ -266,7 +271,7 @@ export class ConnectionManager {
   private readonly discardedSessions = new Set<string>();
 
   private activeSessionId: string | null = null;
-  private serverUser: { userId: number; username: string } | null = null;
+  private serverUser: { userId: number; username: string; avatarUrl: string | null } | null = null;
   private autoConnectAttempted = false;
   private readonly scoreRuns = new Map<string, ScoreRun>();
   /** Per-session scores reported by Bancho for the current map. */
@@ -334,11 +339,15 @@ export class ConnectionManager {
     this.emitState();
   }
 
-  async refreshServerStatus(): Promise<void> {
-    const status = await this.server.status();
+  async refreshServerStatus(preloaded?: ServerStatus): Promise<void> {
+    const status = preloaded ?? (await this.server.status());
     this.serverUser =
       status.authenticated && status.userId && status.username
-        ? { userId: status.userId, username: status.username }
+        ? {
+            userId: status.userId,
+            username: status.username,
+            avatarUrl: status.avatarUrl ?? null,
+          }
         : null;
     this.emitState();
   }
@@ -612,7 +621,13 @@ export class ConnectionManager {
       throw new Error('sign in to the companion server before connecting to the Referee Hub');
     }
     this.serverUser =
-      status.userId && status.username ? { userId: status.userId, username: status.username } : null;
+      status.userId && status.username
+        ? {
+            userId: status.userId,
+            username: status.username,
+            avatarUrl: status.avatarUrl ?? null,
+          }
+        : null;
 
     const hub = new RefereeHubTransport({
       baseUrl: this.settings.get().hubBaseUrl,
@@ -1367,6 +1382,100 @@ export class ConnectionManager {
 
   async kickPlayer(input: { sessionId: string; userId: number }): Promise<void> {
     await this.applyPlayerAction(input, 'kick');
+  }
+
+  async syncRoom(sessionId: string): Promise<void> {
+    const session = this.requireSession(sessionId);
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
+    if (!session.roomId) throw new Error('the session has no room');
+    const transport = session.transport === 'irc' ? this.irc : this.hub;
+    if (!transport) {
+      throw new Error(
+        session.transport === 'irc'
+          ? 'connect to IRC first'
+          : 'connect to the Referee Hub first',
+      );
+    }
+    await transport.syncRoom(session.roomId);
+  }
+
+  async sendLastMapResult(sessionId: string): Promise<void> {
+    const session = this.requireSession(sessionId);
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
+    const lastResult = session.results.at(-1);
+    if (!lastResult) throw new Error('no map result to send');
+    const tournament = this.tournamentForSession(session);
+    if (!tournament) throw new Error('tournament not found');
+
+    const context = this.automationContext(tournament, session, 'beatmap_completed', {
+      winner: lastResult.winner ?? '',
+      slot: lastResult.slotLabel,
+      beatmap_id: String(lastResult.beatmapId),
+    });
+    const hasMapScores = lastResult.scores.length > 0;
+    const messages = formatResultMessages(context, hasMapScores, session.matchKind !== 'lobby');
+    // Validate chat transport up front so a disconnected session fails fast.
+    this.chatTargetFor(session);
+
+    const previous = this.automationQueues.get(session.id) ?? Promise.resolve();
+    const sendTask = previous.then(async () => {
+      const target = this.chatTargetFor(session);
+      for (const message of messages) {
+        await target.transport.send(target.channelId, message);
+        if (session.transport !== 'irc' || !target.channelId.startsWith('#')) {
+          this.appendLocalChat(session, message, target.channelId, session.transport);
+        }
+        this.log('info', 'automation', `sent manual result: ${message}`);
+      }
+    });
+    const queued = sendTask.catch(() => undefined);
+    this.automationQueues.set(session.id, queued);
+    void queued.finally(() => {
+      if (this.automationQueues.get(session.id) === queued) {
+        this.automationQueues.delete(session.id);
+      }
+    });
+    await sendTask;
+  }
+
+  async updateRoomSettings(input: UpdateRoomSettingsInput): Promise<void> {
+    const session = this.requireSession(input.sessionId);
+    if (!isRoomOpen(session)) throw new Error('the room is no longer active');
+    if (!session.roomId) throw new Error('the session has no room');
+    const transport = session.transport === 'irc' ? this.irc : this.hub;
+    if (!transport) {
+      throw new Error(
+        session.transport === 'irc'
+          ? 'connect to IRC first'
+          : 'connect to the Referee Hub first',
+      );
+    }
+    const platform = session.transport === 'referee_hub' ? 'lazer' : 'stable';
+    const patch: RoomSettingsPatch = {};
+    if (input.teamMode !== undefined) {
+      if (!isTeamModeAllowed(platform, input.teamMode)) {
+        throw new Error(`team mode ${input.teamMode} is not supported on ${platform}`);
+      }
+      patch.teamMode = input.teamMode;
+    }
+    if (input.winCondition !== undefined) {
+      if (session.transport !== 'irc') {
+        throw new Error('win condition is only available on stable');
+      }
+      patch.winCondition = input.winCondition;
+    }
+    if (input.maxParticipants !== undefined) {
+      if (!isSlotSizeAllowed(session.transport, input.maxParticipants)) {
+        throw new Error(
+          session.transport === 'referee_hub'
+            ? 'room size must be 0 or between 2 and 16'
+            : 'room size must be between 1 and 16',
+        );
+      }
+      patch.maxParticipants = input.maxParticipants;
+    }
+    if (Object.keys(patch).length === 0) return;
+    await transport.changeSettings(session.roomId, patch);
   }
 
   private async applyPlayerAction(
@@ -3626,7 +3735,10 @@ export class ConnectionManager {
         );
       }
     }
-    if (this.serverUser) users.set(this.serverUser.userId, this.serverUser);
+    const selfSummary = this.serverUser
+      ? { userId: this.serverUser.userId, username: this.serverUser.username }
+      : null;
+    if (selfSummary) users.set(selfSummary.userId, selfSummary);
     for (const user of this.resolvedUsers.values()) users.set(user.userId, user);
     for (const player of snapshot?.players ?? []) {
       const username = player.username ?? this.userNameCache.get(player.userId);
@@ -3636,7 +3748,7 @@ export class ConnectionManager {
     return {
       room: snapshot,
       users: [...users.values()],
-      self: this.serverUser,
+      self: selfSummary,
       defaultRulesetId: tournament ? resolveTournamentRuleset(tournament.mode, pool?.slots ?? []) : 0,
       defaultBeatmapId: pool?.slots[0]?.beatmapId ?? null,
       defaultMatchType:

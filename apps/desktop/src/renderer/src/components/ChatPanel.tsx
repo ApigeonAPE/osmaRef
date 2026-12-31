@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatMessage, LabeledMappoolSlot, MappoolSlot, RoomPlayer } from '@osmaref/contracts';
 import { checkBanchoSlotMessage, type SlotCheckContext } from '@osmaref/domain';
 import { buildSlotMatcher } from '../chat-slots';
@@ -9,6 +9,7 @@ import { useModel } from '../useOsmaRef';
 import { useI18n } from '../i18n';
 import { useSettings } from '../settings';
 import { errorText } from '../errors';
+import { Icon } from './Icon';
 import { formatTime } from '../ui';
 
 export function ChatPanel({
@@ -40,6 +41,7 @@ export function ChatPanel({
   const { settings } = useSettings();
   const listRef = useRef<HTMLDivElement | null>(null);
   const stickToBottom = useRef(true);
+  const lastClientHeight = useRef<number | null>(null);
   const splitText = useMemo(() => buildSlotMatcher(slots ?? []), [slots]);
   const resolveAuthorTeam = useMemo(
     () => buildChatTeamResolver(players ?? [], transport),
@@ -83,8 +85,9 @@ export function ChatPanel({
     return -1;
   }, [messages]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     stickToBottom.current = true;
+    lastClientHeight.current = listRef.current?.clientHeight ?? null;
   }, [sessionId]);
 
   useEffect(() => {
@@ -103,12 +106,28 @@ export function ChatPanel({
     }
   }, [sessionId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = listRef.current;
-    if (element && stickToBottom.current) {
+    if (!element) return;
+    lastClientHeight.current = element.clientHeight;
+    if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, sessionId, slotCheckContext]);
+
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    lastClientHeight.current = element.clientHeight;
+    const observer = new ResizeObserver(() => {
+      lastClientHeight.current = element.clientHeight;
+      if (stickToBottom.current) {
+        element.scrollTop = element.scrollHeight;
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const submit = async () => {
     const value = text.trim();
@@ -161,6 +180,13 @@ export function ChatPanel({
         ref={listRef}
         onScroll={(event) => {
           const element = event.currentTarget;
+          const heightChanged =
+            lastClientHeight.current !== null && element.clientHeight !== lastClientHeight.current;
+          lastClientHeight.current = element.clientHeight;
+          if (heightChanged && stickToBottom.current) {
+            element.scrollTop = element.scrollHeight;
+            return;
+          }
           stickToBottom.current =
             element.scrollHeight - element.scrollTop - element.clientHeight < 40;
         }}
@@ -269,7 +295,7 @@ export function ChatPanel({
           aria-label={t('Send')}
           title={t('Send')}
         >
-          <span className="chat-send-icon" aria-hidden="true" />
+          <Icon name="send" size="md" />
         </button>
       </form>
     </section>

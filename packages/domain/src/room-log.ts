@@ -68,12 +68,14 @@ export function diffRoomSnapshots(
         previous: {
           name: previous.name,
           matchType: previous.matchType,
+          winCondition: previous.winCondition,
           maxParticipants: previous.maxParticipants,
           locked: previous.locked,
         },
         next: {
           name: next.name,
           matchType: next.matchType,
+          winCondition: next.winCondition,
           maxParticipants: next.maxParticipants,
           locked: next.locked,
         },
@@ -89,6 +91,11 @@ function describeSettingChanges(previous: RoomSnapshot, next: RoomSnapshot): str
   if (previous.name !== next.name) changes.push(`name "${previous.name}" -> "${next.name}"`);
   if (previous.matchType !== next.matchType) {
     changes.push(`match type ${previous.matchType} -> ${next.matchType}`);
+  }
+  if (previous.winCondition !== next.winCondition) {
+    changes.push(
+      `win condition ${previous.winCondition ?? 'none'} -> ${next.winCondition ?? 'none'}`,
+    );
   }
   if (previous.maxParticipants !== next.maxParticipants) {
     changes.push(`max participants ${previous.maxParticipants} -> ${next.maxParticipants}`);

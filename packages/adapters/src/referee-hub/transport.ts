@@ -142,6 +142,10 @@ export class RefereeHubTransport implements MatchTransport {
     return snapshot;
   }
 
+  async syncRoom(roomId: string): Promise<void> {
+    await this.joinRoom(roomId);
+  }
+
   async closeRoom(roomId: string): Promise<void> {
     await this.invoke('CloseRoom', toHubNumber(roomId));
     this.rooms.delete(roomId);

@@ -30,6 +30,7 @@ describe('IRC wire observer', () => {
       port: 6667,
       username: 'Me',
       password: 'token',
+      sendIntervalMs: 0,
       onWireMessage: (message) => {
         seen.push(message);
         sentOrder.push(seen.length);
@@ -51,6 +52,7 @@ describe('IRC wire observer', () => {
       port: 6667,
       username: 'Me',
       password: 'token',
+      sendIntervalMs: 0,
       onWireMessage: (message) => seen.push(message),
     });
     connectFake(client);
@@ -67,6 +69,7 @@ describe('IRC wire observer', () => {
       port: 6667,
       username: 'Me',
       password: 'token',
+      sendIntervalMs: 0,
       onWireMessage: (message) => seen.push(message),
     });
     connectFake(client);
