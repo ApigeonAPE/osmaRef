@@ -66,3 +66,15 @@
 - Some visual changes | by @ApigeonAPE
 - Upgrade to tournament file v10 & database v7 | by @ApigeonAPE
 - Various fix | by @ApigeonAPE
+
+:: v0.8.1
+
+## New features
+
+- Add Tools tab | by @ApigeonAPE
+
+## Other changes
+
+- Switch to M3 symbols | by @ApigeonAPE
+- Add IRC rate limit | by @ApigeonAPE
+- Various fix | by @ApigeonAPE
